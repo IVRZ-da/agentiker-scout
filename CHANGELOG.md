@@ -1,5 +1,37 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.11] — 2026-11-23
+
+### 🐛 Interop: `analysis(op=deadcode|security)` erreichte code_intel nicht
+
+Befund aus Bughunt Runde 5 (code_intel): Beide Ops lieferten
+`Unknown tool: code_unused_finder`. Der Alias existiert seit der Fusion
+(`shared/tool_alias.py`), der Fallback in `registry.dispatch` ebenfalls —
+trotzdem kam kein Ergebnis.
+
+- **Ursache:** `PluginContext.dispatch_tool` ruft
+  `tools.registry.dispatch(name, args, scope=<eigener Plugin-Scope>)`. Ein
+  fremdes Plugin-Tool (code_intel) liegt in einem anderen Scope und ist
+  darüber grundsätzlich nicht erreichbar — jeder Dispatch endet in
+  `Unknown tool`. Alias und Fallback liefen beide in denselben Scope-Fehler.
+- **Fix:** `Registry._dispatch_hermes_tool` dispatcht zuerst über die
+  Host-Registry **ohne** Plugin-Scope (`tools.registry.registry.dispatch`)
+  und nutzt den Context nur noch als Rückfallebene. Ist
+  `tools.registry` auf das Plugin selbst geshimt (Tests), wird der Host-Pfad
+  übersprungen statt in eine Rekursion zu laufen.
+- **Nebenbefund gleicher Klasse:** `shared/paths.py::_hermes_home()` fragte
+  nur `hermes_constants` und ignorierte `$HERMES_HOME`. Im Standalone-Betrieb
+  (Skripte, Tests, Unterprozesse) landeten die Nutzdaten damit immer in
+  `~/.hermes` — der rote Test `test_scout_paths_home` zeigte es. Die
+  Env-Variable gewinnt jetzt, wie in code_intel (dort F12).
+
+Tests: `tests/test_alias_fallback.py` (5) bildet den Host-Zustand nach —
+Scope-Dispatch kennt fremde Tools nicht — und prüft den ganzen Weg bis
+`_call_tool_direct`, dem Aufrufpfad von `analysis(op=deadcode)`.
+
+Hinweis: Im laufenden Agent-Prozess greift der Fix erst nach einem Neustart
+(Plugins werden beim Start geladen).
+
 ## [0.6.10] — 2026-11-20
 
 ### 🔒 Hermes-Katalog-Review (PR #157391) — 4 Blocker + 2 Empfehlungen

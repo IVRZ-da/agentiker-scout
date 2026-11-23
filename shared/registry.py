@@ -139,6 +139,25 @@ class Registry:
         self._context = ctx
 
     def _dispatch_hermes_tool(self, name: str, args: dict, **kwargs: Any) -> Any:
+        """Dispatch an ein Host-Tool — ohne den eigenen Plugin-Scope.
+
+        ``context.dispatch_tool`` uebergibt ``scope=<eigener Plugin-Scope>`` an
+        ``tools.registry.dispatch``. Ein fremdes Plugin-Tool (code_intel) liegt
+        in einem anderen Scope und ist darueber nie erreichbar — jeder Aufruf
+        endet in ``Unknown tool``. Deshalb zuerst die Host-Registry direkt,
+        ohne Scope; der Context bleibt Rueckfallebene.
+        """
+        host = hermes_registry()
+        if host is self or host is registry:
+            # Test-Shim: ``tools.registry`` zeigt auf dieses Modul selbst —
+            # dann waere der „Host"-Dispatch eine Rekursion in den eigenen
+            # Context-Pfad.
+            host = None
+        if host is not None:
+            try:
+                return host.dispatch(name, args, **kwargs)
+            except Exception as e:  # noqa: BLE001 — Host-Tool fehlt/deaktiviert
+                logger.debug("scout.registry: host dispatch %s failed: %s", name, e)
         if self._context is None:
             return None
         try:

@@ -89,10 +89,17 @@ def is_doc_path(path: str) -> bool:
     return name.lower().endswith(DOC_EXTENSIONS)
 
 
-def run_cmd(cmd: list[str], timeout: int = 30, cwd: str | None = None) -> subprocess.CompletedProcess:
-    """Run a command and return the CompletedProcess. Handles errors gracefully."""
+def run_cmd(cmd: list[str], timeout: int = 30, cwd: str | None = None,
+            env: dict | None = None) -> subprocess.CompletedProcess:
+    """Run a command and return the CompletedProcess. Handles errors gracefully.
+
+    ``env`` muss durchgereicht werden: ohne das Argument erbte pytest das
+    PYTHONPATH der aufrufenden Shell, und die Coverage-Auswertung scheiterte
+    an nicht ladbaren Modulen (derselbe Fehler wie im code_intel-Hook).
+    """
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd or REPO_ROOT)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                              cwd=cwd or REPO_ROOT, env=env)
     except FileNotFoundError:
         return subprocess.CompletedProcess(cmd, 127, "", f"Command not found: {cmd[0]}")
     except subprocess.TimeoutExpired:
@@ -819,13 +826,18 @@ def check_coverage() -> bool:
     args = [VENV_PYTHON, "-m", "pytest", "-q", "--tb=line",
             "--cov", "--cov-config=" + cov_config, "--cov-fail-under=69"]
     env = {**os.environ, "PYTHONPATH": os.path.expanduser("~/.hermes/plugins")}
-    r = run_cmd(args, timeout=180, cwd=REPO_ROOT)
+    # 600 s: der Lauf braucht ~75 s, unter Last (xdist-Start, kalter Cache)
+    # reichten 180 s nicht — der Abbruch meldete dann faelschlich "unter 81%".
+    r = run_cmd(args, timeout=600, cwd=REPO_ROOT, env=env)
 
     if r.returncode == 0:
-        print(f"  ✅ Coverage-Gate bestanden (≥81%)")
+        print(f"  ✅ Coverage-Gate bestanden (≥69%)")
         return True
     else:
-        print(f"  ❌ Coverage unter 81% — Commit abgebrochen")
+        tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-3:]
+        print(f"  ❌ Coverage-Gate fehlgeschlagen (rc={r.returncode}) — Commit abgebrochen")
+        for ln in tail:
+            print(f"     {ln.strip()}")
         print(f"  (git commit --no-verify zum Überspringen)")
         return False
 

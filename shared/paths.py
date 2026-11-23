@@ -45,7 +45,16 @@ ENV_DATA_DIR = "SCOUT_DATA_DIR"
 
 
 def _hermes_home() -> Path:
-    """Hermes-Home aus dem Host, sonst der Default ``~/.hermes``."""
+    """Hermes-Home: ``$HERMES_HOME`` vor Host-Modul, sonst ``~/.hermes``.
+
+    Die Env-Variable gewinnt, weil sie auch ohne Host gilt (Skripte, Tests,
+    Unterprozesse). Vorher fragte die Funktion nur ``hermes_constants``; im
+    Standalone-Betrieb fiel sie auf ``~/.hermes`` zurueck und ``HERMES_HOME``
+    war wirkungslos — derselbe Fehler wie in code_intel (Bughunt F12).
+    """
+    raw = os.environ.get("HERMES_HOME", "").strip()
+    if raw:
+        return Path(raw).expanduser()
     try:  # noqa: PLC0415 - Host-Modul, im Standalone-Betrieb nicht vorhanden
         from hermes_constants import get_hermes_home
     except Exception:  # noqa: BLE001 - kein Host = Default
