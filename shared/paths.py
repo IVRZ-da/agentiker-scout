@@ -121,25 +121,81 @@ def _all_dirs() -> tuple[Path, ...]:
 
 
 def migrate_legacy_root() -> Path | None:
-    """Verschiebt ``~/.hermes/data/scout`` einmalig in die neue Wurzel.
+    """Verschiebt ``~/.hermes/data/scout`` in die neue Wurzel.
 
     Ohne Migration waeren nach dem Wechsel auf ``plugin-data`` alle bisherigen
     Sessions und Recherchen unsichtbar. Laeuft nur, wenn kein
-    ``SCOUT_DATA_DIR`` gesetzt ist, die alte Wurzel existiert und die neue
-    noch nicht. Gibt das neue Verzeichnis zurueck, wenn verschoben wurde.
+    ``SCOUT_DATA_DIR`` gesetzt ist und die alte Wurzel existiert.
+
+    Zwei Wege:
+
+    * Ziel fehlt → das ganze Verzeichnis wird verschoben.
+    * Ziel existiert schon (erster Start mit neuem Code, oder ein anderer
+      Prozess hat es angelegt) → die fehlenden Dateien werden einzeln
+      nachgezogen. Frueher wurde in diesem Fall **nichts** migriert: der
+      gesamte Legacy-Store blieb unsichtbar, ohne Warnung (Bughunt: Sessions
+      vom 25.11. lagen weiter unter ``data/scout``, waehrend ``plugin-data``
+      seit dem 20.11. existierte).
+
+    Gleichnamige Dateien werden nie ueberschrieben — die Datei im Ziel gilt
+    als die neuere Quelle und die Legacy-Datei bleibt liegen (samt Warnung),
+    damit nichts verloren geht.
+
+    Gibt das neue Verzeichnis zurueck, wenn etwas uebernommen wurde.
     """
     if os.environ.get(ENV_DATA_DIR, "").strip():
         return None
-    if not LEGACY_ROOT.is_dir() or DATA_ROOT.exists() or LEGACY_ROOT == DATA_ROOT:
+    if not LEGACY_ROOT.is_dir() or LEGACY_ROOT == DATA_ROOT:
         return None
-    try:
-        DATA_ROOT.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(LEGACY_ROOT), str(DATA_ROOT))
-    except OSError as exc:  # pragma: no cover - nur bei kaputten Rechten
-        logger.warning("scout: Migration von %s fehlgeschlagen: %s", LEGACY_ROOT, exc)
+    if not DATA_ROOT.exists():
+        try:
+            DATA_ROOT.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(LEGACY_ROOT), str(DATA_ROOT))
+        except OSError as exc:  # pragma: no cover - nur bei kaputten Rechten
+            logger.warning("scout: Migration von %s fehlgeschlagen: %s", LEGACY_ROOT, exc)
+            return None
+        logger.info("scout: Nutzdaten von %s nach %s verschoben", LEGACY_ROOT, DATA_ROOT)
+        return DATA_ROOT
+
+    moved = _merge_legacy_files(LEGACY_ROOT, DATA_ROOT)
+    if not moved:
         return None
-    logger.info("scout: Nutzdaten von %s nach %s verschoben", LEGACY_ROOT, DATA_ROOT)
+    logger.info("scout: %d Datei(en) aus %s nach %s nachgezogen", moved, LEGACY_ROOT, DATA_ROOT)
     return DATA_ROOT
+
+
+def _merge_legacy_files(src_root: Path, dst_root: Path) -> int:
+    """Zieht fehlende Dateien aus dem alten Store nach, ohne etwas zu ueberschreiben."""
+    moved = 0
+    for src in sorted(src_root.rglob("*")):
+        if not src.is_file():
+            continue
+        dst = dst_root / src.relative_to(src_root)
+        if dst.exists():
+            logger.warning(
+                "scout: %s existiert bereits im neuen Store — Legacy-Datei bleibt liegen: %s", dst, src
+            )
+            continue
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            moved += 1
+        except OSError as exc:  # pragma: no cover - nur bei kaputten Rechten
+            logger.warning("scout: konnte %s nicht uebernehmen: %s", src, exc)
+
+    # Nur leere Verzeichnisse aufraeumen: was wegen Namenskonflikten liegen blieb, bleibt.
+    for directory in sorted(
+        (p for p in src_root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True
+    ):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+    try:
+        src_root.rmdir()
+    except OSError:
+        pass
+    return moved
 
 
 def ensure_dirs() -> list[Path]:

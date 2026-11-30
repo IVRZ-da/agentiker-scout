@@ -54,6 +54,62 @@ def test_migration_moves_legacy_store(monkeypatch, tmp_path):
     assert not legacy.exists()
 
 
+def test_migration_merges_into_existing_root(monkeypatch, tmp_path):
+    """Ziel existiert bereits (z. B. vom ersten Start mit neuem Code) — dann wurde bisher
+    NICHTS migriert: der ganze Legacy-Store blieb unsichtbar, ohne Warnung.
+    """
+    legacy = tmp_path / "legacy-scout"
+    (legacy / "bughunt" / "sessions").mkdir(parents=True)
+    (legacy / "bughunt" / "sessions" / "alt.json").write_text('{"a": 1}', encoding="utf-8")
+    new_root = tmp_path / "plugin-data" / "agentiker-scout"
+    (new_root / "bughunt" / "sessions").mkdir(parents=True)
+    (new_root / "bughunt" / "sessions" / "neu.json").write_text('{"b": 2}', encoding="utf-8")
+
+    monkeypatch.delenv(_paths.ENV_DATA_DIR, raising=False)
+    monkeypatch.setattr(_paths, "LEGACY_ROOT", legacy)
+    monkeypatch.setattr(_paths, "DATA_ROOT", new_root)
+
+    merged = _paths.migrate_legacy_root()
+
+    assert merged == new_root
+    assert (new_root / "bughunt" / "sessions" / "alt.json").exists(), "Legacy-Session blieb liegen"
+    assert (new_root / "bughunt" / "sessions" / "neu.json").read_text(encoding="utf-8") == '{"b": 2}'
+    assert not (legacy / "bughunt" / "sessions" / "alt.json").exists(), "Datei wurde kopiert statt verschoben"
+
+
+def test_migration_does_not_overwrite_newer_session(monkeypatch, tmp_path):
+    """Gleichnamige Datei im Ziel gewinnt — sie ist die neuere Quelle."""
+    legacy = tmp_path / "legacy-scout"
+    (legacy / "bughunt" / "sessions").mkdir(parents=True)
+    (legacy / "bughunt" / "sessions" / "gleich.json").write_text('{"alt": true}', encoding="utf-8")
+    new_root = tmp_path / "plugin-data" / "agentiker-scout"
+    (new_root / "bughunt" / "sessions").mkdir(parents=True)
+    (new_root / "bughunt" / "sessions" / "gleich.json").write_text('{"neu": true}', encoding="utf-8")
+
+    monkeypatch.delenv(_paths.ENV_DATA_DIR, raising=False)
+    monkeypatch.setattr(_paths, "LEGACY_ROOT", legacy)
+    monkeypatch.setattr(_paths, "DATA_ROOT", new_root)
+
+    _paths.migrate_legacy_root()
+
+    assert (new_root / "bughunt" / "sessions" / "gleich.json").read_text(encoding="utf-8") == '{"neu": true}'
+
+
+def test_migration_with_existing_root_is_idempotent(monkeypatch, tmp_path):
+    legacy = tmp_path / "legacy-scout"
+    (legacy / "bughunt" / "sessions").mkdir(parents=True)
+    (legacy / "bughunt" / "sessions" / "s1.json").write_text("{}", encoding="utf-8")
+    new_root = tmp_path / "plugin-data" / "agentiker-scout"
+    new_root.mkdir(parents=True)
+
+    monkeypatch.delenv(_paths.ENV_DATA_DIR, raising=False)
+    monkeypatch.setattr(_paths, "LEGACY_ROOT", legacy)
+    monkeypatch.setattr(_paths, "DATA_ROOT", new_root)
+
+    assert _paths.migrate_legacy_root() == new_root
+    assert _paths.migrate_legacy_root() is None
+
+
 def test_migration_is_idempotent(monkeypatch, tmp_path):
     monkeypatch.delenv(_paths.ENV_DATA_DIR, raising=False)
     monkeypatch.setattr(_paths, "LEGACY_ROOT", tmp_path / "missing")

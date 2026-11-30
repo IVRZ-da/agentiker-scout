@@ -91,6 +91,22 @@ class TestBugHuntHistory:
         assert result["status"] == "ok"
         assert result["session"]["project"] == "/test"
 
+    def test_history_ignores_hermes_session_id(self, monkeypatch):
+        """Hermes reicht seine eigene Session-ID ('local-…') als Argument durch, auch wenn das
+        Tool ohne sie aufgerufen wird. Das ist keine Bughunt-Session — sie darf `history` nicht
+        mit „Session … nicht gefunden" abbrechen lassen, sonst ist das Tool unbenutzbar.
+        """
+        s = _mock_core(monkeypatch)
+        from bughunt_core import BugHuntSession
+        sess = BugHuntSession(project="/test")
+        s[sess.session_id] = sess.to_dict()
+
+        result = _ok(bug_hunt_history({"session_id": "local-b347b7fba24802a702fc5feeb5eb62b96c5ad6a02ab0df482ceba7579cdd1368", "limit": 5}))
+
+        assert result["status"] == "ok"
+        assert result["count"] == 1
+        assert result["sessions"][0]["project"] == "/test"
+
     def test_history_list(self, monkeypatch):
         s = _mock_core(monkeypatch)
         from bughunt_core import BugHuntSession

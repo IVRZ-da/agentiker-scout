@@ -10,6 +10,11 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
     """
     core = base._get_core()
     session_id = args.get("session_id", "").strip()
+    # Hermes reicht seine eigene Session-ID (Präfix "local-") als Argument durch, auch wenn das
+    # Tool ohne sie aufgerufen wird. Das ist keine Bughunt-Session und kein Tippfehler des
+    # Nutzers — ohne diese Ausnahme antwortet history immer mit "Session … nicht gefunden".
+    if session_id.startswith("local-"):
+        session_id = ""
     if session_id:
         session = core.load_session(session_id)
         if not session:
