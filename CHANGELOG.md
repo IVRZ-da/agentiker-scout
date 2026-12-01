@@ -1,5 +1,34 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.13] — 2026-12-01
+
+### 🔴 Zwei Befunde an derselben Stelle: der zweite verschwand still
+
+Der Duplikat-Schlüssel in `BugHuntSession.add_finding` war
+`file + line + pattern_id` — **ohne den Titel**. Zwei verschiedene Befunde an
+derselben Datei/Zeile galten damit als derselbe Eintrag: der zweite wurde nicht
+gespeichert, der Aufrufer bekam die `finding_id` des ersten zurück — mit
+`status: open`, also wie ein neuer Eintrag. Einziges Symptom: `total_findings`
+stieg nicht. In einer Runde hat das zwei Befunde gekostet (der P2-Sammelbefund
+überschrieb den Direction-Enum-Befund).
+
+Jetzt:
+
+- Der Titel (whitespace-/case-normalisiert) gehört zum Schlüssel. Zwei Befunde
+  an derselben Stelle mit unterschiedlichem Titel sind zwei Einträge.
+- Ein echtes Duplikat meldet sich: `created: false`, `duplicate: true`, der
+  Status des bestehenden Eintrags und ein Hinweis, den Titel zu variieren —
+  statt eines scheinbaren Erfolgs.
+- Letzte Sicherung gegen eine zufällig doppelte `uuid8`: die ID wird neu
+  gezogen, statt einen fremden Eintrag zu überschreiben.
+
+`add_finding()` bleibt als dünne Hülle erhalten (gibt weiter nur die ID zurück);
+neu ist `add_finding_unique()` mit `(id, created)`.
+
+Tests: `tests/test_bughunt/test_store_collision.py` (5 Tests: gleiche Stelle
+verschiedener Titel, echtes Duplikat, geschlossener Altbefund erlaubt neuen,
+ID-Kollision, 50 IDs eindeutig).
+
 ## [0.6.12] — 2026-11-23
 
 ### 🔴 Migration liess den Altbestand liegen, sobald das Ziel existierte

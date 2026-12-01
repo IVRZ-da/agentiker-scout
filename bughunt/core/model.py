@@ -48,6 +48,11 @@ FINDING_CATEGORIES = [
 ]
 
 
+def _title_key(title: str) -> str:
+    """Titel als Vergleichsschluessel: Whitespace/Case egal."""
+    return " ".join(str(title or "").split()).casefold()
+
+
 # ======================================================================
 # Datenmodell: Finding
 # ======================================================================
@@ -125,24 +130,41 @@ class BugHuntSession:
             setattr(s, k, v)
         return s
 
-    def add_finding(self, finding: Finding) -> str:
-        """Finding hinzufügen (mit Duplikat-Prüfung).
+    def add_finding_unique(self, finding: Finding) -> tuple[str, bool]:
+        """Finding hinzufügen; gibt ``(finding_id, created)`` zurück.
 
-        Duplikat = gleicher file + line + pattern_id + Status nicht fixed/verified.
-        Nur wenn mindestens file oder pattern_id gesetzt ist (sonst kein eindeutiges ID-Merkmal).
-        Gibt finding_id zurück (neu oder existierend).
+        Duplikat = gleicher file + line + pattern_id **und gleicher Titel** und
+        Status nicht abgeschlossen. Der Titel gehörte vorher nicht zum
+        Schlüssel: zwei verschiedene Befunde an derselben Datei/Zeile (etwa
+        "Enum-Union fehlt" und "Sammelbefund P2") galten als derselbe Eintrag,
+        der zweite verschwand still und der Aufrufer bekam die id des ersten
+        zurueck (Befund 66223f0b).
+
+        ``created=False`` sagt dem Aufrufer, dass nichts gespeichert wurde.
         """
+        key = _title_key(finding.title)
         has_id_fields = bool(finding.file or finding.pattern_id)
         if has_id_fields:
             for existing in self.findings:
                 if (existing.get("file") == finding.file
                         and existing.get("line") == finding.line
                         and existing.get("pattern_id") == finding.pattern_id
-                        and existing.get("status") not in ("fixed", "verified", "false_positive")):
-                    return existing["id"]
+                        and _title_key(existing.get("title", "")) == key
+                        and existing.get("status") not in
+                        ("fixed", "verified", "false_positive")):
+                    return existing["id"], False
         d = finding.to_dict()
+        # Letzte Sicherung: eine zufaellig doppelte uuid8 darf keinen fremden
+        # Eintrag ueberschreiben oder den neuen verschlucken.
+        taken = {f.get("id") for f in self.findings}
+        while d["id"] in taken:
+            d["id"] = str(uuid.uuid4())[:8]
         self.findings.append(d)
-        return d["id"]
+        return d["id"], True
+
+    def add_finding(self, finding: Finding) -> str:
+        """Finding hinzufügen (mit Duplikat-Prüfung). Gibt die finding_id zurück."""
+        return self.add_finding_unique(finding)[0]
 
     def update_finding(self, finding_id: str, updates: dict) -> bool:
         """Finding aktualisieren. Returns True bei Erfolg."""

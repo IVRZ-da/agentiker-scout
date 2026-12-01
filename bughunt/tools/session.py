@@ -72,7 +72,7 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         pattern_id=args.get("pattern_id", ""), suggested_fix=args.get("suggested_fix", ""),
         status=args.get("status", "open"),
     )
-    finding_id = session.add_finding(finding)
+    finding_id, created = session.add_finding_unique(finding)
     core.save_session(session)
     tracker = core.get_tracker()
     if finding.file:
@@ -80,9 +80,21 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     instruction = ""
     if finding.severity in ("P0", "P1"):
         instruction = "P0/P1 Finding. Triage via bug_hunt_triage() oder Fix via bug_hunt_verify()."
-    return base._ok({"finding_id": finding_id, "title": title, "severity": severity,
-                "status": "open", "total_findings": len(session.findings),
-                "instruction": instruction})
+    payload = {"finding_id": finding_id, "title": title, "severity": severity,
+               "status": "open", "created": created,
+               "total_findings": len(session.findings),
+               "instruction": instruction}
+    if not created:
+        # Vorher kam hier "status: open" mit der id des bestehenden Eintrags —
+        # der Aufrufer hielt den neuen Befund fuer gespeichert (66223f0b).
+        existing = next((f for f in session.findings if f.get("id") == finding_id), {})
+        payload["status"] = existing.get("status", "open")
+        payload["duplicate"] = True
+        payload["note"] = (
+            "an identical finding (same file, line, pattern_id and title) already "
+            "exists — nothing was stored. Vary the title to add a separate finding."
+        )
+    return base._ok(payload)
 
 
 def bug_hunt_list(args: dict, **kwargs) -> str:
