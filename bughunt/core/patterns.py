@@ -97,8 +97,14 @@ def _validate_custom_pattern(data: dict) -> Optional[str]:
     if not data.get("name", "").strip():
         return "name ist erforderlich"
     scan_type = data.get("scan_type", "")
-    if scan_type not in ("grep", "code_search", "code_diagnostics"):
-        return "scan_type muss eine sein von: grep, code_search, code_diagnostics"
+    # code_search bleibt als Altform gueltig (Alt-Patterns in user-Daten), wird
+    # aber als grep ausgefuehrt. code_duplicates/code_unused_finder gehen an
+    # code_intel (code_review op=duplicates|unused_finder) und brauchen keine
+    # scan_query.
+    if scan_type not in ("grep", "code_search", "code_diagnostics",
+                         "code_duplicates", "code_unused_finder"):
+        return ("scan_type muss eine sein von: grep, code_search, code_diagnostics, "
+                "code_duplicates, code_unused_finder")
     if scan_type in ("grep", "code_search") and not data.get("scan_query", "").strip():
         return "scan_query ist erforderlich für grep/code_search"
     sev = data.get("severity", "P2").upper()

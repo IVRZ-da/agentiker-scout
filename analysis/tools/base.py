@@ -145,12 +145,14 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
         # umschreiben (code_security_scan -> code_review/op=security_scan).
         tool_name, args = resolve_tool_call(name, kwargs, registry_is_available())
 
-        # code_intel liefert ohne ``_raw`` ein rich-Panel (fuer Menschen). Das ist
-        # kein JSON, ``json.loads`` scheitert und die Aufrufer sehen leere Listen.
-        # ``_raw=True`` gibt es nur bei einem Teil der Tools -> Fallback unten.
-        wants_raw = "_raw" not in args
-        if wants_raw:
-            args["_raw"] = True
+        # code_intel liefert ohne JSON-Modus ein rich-Panel (fuer Menschen). Das
+        # ist kein JSON, ``json.loads`` scheitert und die Aufrufer sehen leere
+        # Listen. Ab 0.6.42 heisst der Schalter ``format="json"``; aeltere
+        # Versionen und der Legacy-Modus kennen nur ``_raw=True``. Deshalb wird
+        # zuerst ``format`` gesendet und bei Bedarf stufenweise zurueckgefallen.
+        wants_json = "format" not in args and "_raw" not in args
+        if wants_json:
+            args["format"] = "json"
 
         # Dispatch in Thread mit Timeout
         future = _timeout_executor.submit(registry.dispatch, tool_name, args)
@@ -160,12 +162,7 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
             logger.warning("tool call %s timed out after %ds", tool_name, timeout)
             return {"error": f"timeout after {timeout}s", "tool": name}
 
-        if wants_raw and "unexpected keyword argument '_raw'" in str(result):
-            retry_args = {k: v for k, v in args.items() if k != "_raw"}
-            try:
-                result = registry.dispatch(tool_name, retry_args)
-            except Exception as e:  # noqa: BLE001
-                logger.debug("retry ohne _raw fuer %s fehlgeschlagen: %s", tool_name, e)
+        result = _retry_for_json_support(tool_name, args, result, wants_json)
 
         if isinstance(result, str):
             try:
@@ -176,6 +173,38 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
     except Exception as e:
         logger.warning("tool call %s failed: %s", name, e)
         return {"error": str(e), "tool": name}
+
+
+def _retry_for_json_support(tool_name: str, args: dict[str, Any], result: Any,
+                            wants_json: bool) -> Any:
+    """Stufenplan, wenn das Ziel-Tool den JSON-Schalter nicht kennt.
+
+    1. ``format="json"``  (code_intel >= 0.6.42, Dispatcher)
+    2. ``_raw=True``      (code_intel < 0.6.42, Legacy-Einzeltools)
+    3. ohne Schalter      (Tool kann beides nicht — Panel bleibt Panel)
+    """
+    if not wants_json:
+        return result
+
+    from scout.shared.registry import registry
+
+    if "unexpected keyword argument" in str(result):
+        retry_args = {k: v for k, v in args.items() if k != "format"}
+        retry_args["_raw"] = True
+        try:
+            result = registry.dispatch(tool_name, retry_args)
+        except Exception as e:  # noqa: BLE001
+            logger.debug("retry mit _raw fuer %s fehlgeschlagen: %s", tool_name, e)
+            return result
+
+        if "unexpected keyword argument '_raw'" in str(result):
+            try:
+                result = registry.dispatch(
+                    tool_name, {k: v for k, v in args.items() if k != "format"}
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.debug("retry ohne Schalter fuer %s fehlgeschlagen: %s", tool_name, e)
+    return result
 
 
 def _call_tool_direct(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -> Any:
@@ -198,12 +227,11 @@ def _call_tool_direct(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs:
         from scout.shared.tool_alias import registry_is_available, resolve_tool_call
 
         tool_name, args = resolve_tool_call(name, kwargs, registry_is_available())
-        wants_raw = "_raw" not in args
-        if wants_raw:
-            args["_raw"] = True
+        wants_json = "format" not in args and "_raw" not in args
+        if wants_json:
+            args["format"] = "json"
         result = registry.dispatch(tool_name, args)
-        if wants_raw and "unexpected keyword argument '_raw'" in str(result):
-            result = registry.dispatch(tool_name, {k: v for k, v in args.items() if k != "_raw"})
+        result = _retry_for_json_support(tool_name, args, result, wants_json)
         if isinstance(result, str):
             try:
                 return json.loads(result)

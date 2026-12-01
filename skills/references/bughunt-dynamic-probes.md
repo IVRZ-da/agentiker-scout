@@ -65,6 +65,69 @@ am Verdachtspunkt.
 | Prototype-Keys als Eingabe | `constructor`, `toString`, `__proto__`, `hasOwnProperty` durch den Parser schicken | erst prüfen, ob der Lookup vorher schon auf die geerbte Funktion fällt — dann ist es kein Bug |
 | Cache/TTL wird nicht invalidiert | Fehlerantwort (401) injizieren und Aufruf wiederholen | zweiter Aufruf muss einen neuen Token/Request auslösen, sonst hängt der Ausfall bis zum TTL-Ende |
 
+## Python-Probes
+
+Gleiches Vorgehen, nur ohne `npx`: Skript im Scratch-Verzeichnis, Module per
+`sys.path.insert(0, "/pfad/zum/plugin")`, Aufruf mit `python3 /pfad/probe.py`.
+
+### Zustandsbehaftete Stores: Temp-Instanz, nie das Original
+
+Ein Plugin mit SQLite-/JSON-Store wird **niemals** gegen die Produktionsdatei geprobt —
+ein Probe, der `DELETE`, `purge` oder „Reindex" nachstellt, löscht echte Daten.
+`tempfile.mkdtemp()` plus `Store(os.path.join(tmp, "t.db"))`, am Ende
+`shutil.rmtree(tmp, ignore_errors=True)`. Der Produktionsbestand dient nur der
+Grössenordnung im Finding-Text („~21.000 von 21.090 Zeilen wären betroffen"), nicht dem
+Test selbst.
+
+### `except`-Zweige auf Erreichbarkeit prüfen
+
+Der häufigste stille Defekt ist der Handler, der die falsche Klasse fängt. Eine
+`FakeConn`, die **genau** die Verdachtsklasse wirft, beweist das in wenigen Zeilen:
+
+```python
+class FakeConn:
+    def execute(self, *a, **k):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+real = store._connect
+store._connect = lambda: FakeConn()
+try:
+    store.search("port")
+except Exception as exc:
+    print("RAISED", type(exc).__name__)   # Handler greift nicht
+store._connect = real
+```
+
+Immer mit Gegenprobe: dieselbe Konstruktion mit der Klasse, die der Code angeblich
+fängt (`OperationalError`), und dann prüfen, ob `last_error`/Log gesetzt wird. Ohne
+Gegenprobe ist nicht unterscheidbar, ob der Handler generell tot ist. Vorher die
+Hierarchie klären (`issubclass(sqlite3.OperationalError, sqlite3.DatabaseError)` ist
+`True`, umgekehrt `False`) — ein `except OperationalError` fängt also **kein**
+`malformed`, und der Kommentar im Code, der genau diesen Fall ankündigt, ist toter Code.
+
+### Thread-lokalen Zustand nach `close()` prüfen
+
+`threading.local`-Verbindungen bleiben nach einem `close()` im Main-Thread als Referenz
+stehen. Worker per `queue.Queue` am Leben halten, im Main schliessen, im Worker erneut
+zugreifen. Ein `Thread(...).join()`-Probe sieht den Fehler nicht, weil beide Aktionen im
+selben Thread landen und `close()` dort korrekt aufräumt.
+
+### Vor dem Melden den Aufrufer-Vertrag lesen
+
+Ein Bug in Code, der einen fremden Hook oder eine fremde API konsumiert, ist meistens
+keiner. Vor dem Integrations-Finding die **aufrufende** Stelle im Framework-Quellcode
+lesen (`grep -rn "on_<hook>" <framework>/agent/`) und prüfen, was dort tatsächlich
+tibergeben wird — inklusive der Frage, ob das Feld nur zufällig denselben Namen trägt wie
+der Suchargument-Wert. Ein einziger widerlegter P1 kostet mehr Vertrauen als zehn belegte
+P3 einbringen; verworfene Kandidaten deshalb mit Begründung in den Report.
+
+### Reihenfolge- und Zeitbefunde
+
+Immer Fehlerfall **und** Gegenprobe: greift das Rollover-Limit, findet die Suche bei
+intaktem Index, ist der Reindex wirklich idempotent. Ohne Gegenprobe ist „liefert
+nichts" nicht von „Index ist kaputt" zu unterscheiden — und das sind zwei verschiedene
+Findings mit zwei verschiedenen Fixes.
+
 ## Ablauf vor dem Report
 
 1. Kandidatenliste aus Scan + Subagenten + eigener Lektüre zusammenführen.
@@ -73,7 +136,14 @@ am Verdachtspunkt.
 3. Pro verbleibendem P1/P2: Probe schreiben oder bewusst als „Code-Befund, nicht
    ausgeführt" kennzeichnen.
 4. Findings per `bug_hunt_finding` eintragen (Beleg = Probe-Ausgabe oder Zeile).
+   `category`/`severity` sind Enums — siehe SKILL.md, ein Tippfehler dort kostet
+   eine Runde und blockiert den ganzen Block.
 5. Alle geprüften IDs in EINEM `bug_hunt_triage(status="verified")` markieren.
 6. Report: Befund, Stelle, Root Cause, konkreter Fehlerfall, Fix, Quelle
    (`verifiziert` vs. `Subagent, nicht gegengeprüft`). Die Quellen-Spalte ist Pflicht —
    sie sagt dem Leser, wie viel Vertrauen jede Zeile verdient.
+7. **Grüne Suite ist kein Gegenbeweis.** Eine Suite mit 100 % Coverage und 200 grünen
+   Tests misst ausgeführte Zeilen, nicht Verhalten — sie kann jeden Befund dieser Liste
+   enthalten, weil kein Test den Vertrag prüft (leerer `keep`-Satz, Exception-Klasse,
+   Nachbarschaft über ID-Bereich). Die Suite als Baseline laufen lassen, nie als
+   Entwarnung.

@@ -28,7 +28,7 @@ scout/                          # Plugin-Root
 │   ├── patterns.py             # Shared Pattern Repository (CRUD + Migration)
 │   └── patterns_research.py    # Research-Patterns (4 Vorlagen)
 │
-├── analysis/                   # Code-Analyse (25 analysis_* Tools)
+├── analysis/                   # Code-Analyse (20 analysis_* Tools)
 │   ├── analysis_core.py        # Session-Management + Honcho-Integration
 │   ├── analysis_intent.py      # Intent-Erkennung (Legacy, von shared/intent.py abgelöst)
 │   ├── analysis_session.py     # AnalysisSession-Klasse
@@ -55,7 +55,7 @@ scout/                          # Plugin-Root
 │       # migration.py entfernt (0.6.0: code_migration direkt nutzen)
 │
 ├── bughunt/                    # Bug-Scans (13 bug_hunt_* Tools)
-├── research/                   # Web-Recherche (9 research_* Tools)
+├── research/                   # Web-Recherche (17 research_* Tools)
 │   ├── planner.py              # Fragen zerlegen, Budget verteilen (pure)
 │   ├── fetcher.py              # Firecrawl-Client (urllib, Retry, Degradation)
 │   ├── orchestrator.py         # suchen -> parallel lesen -> Fundstellen extrahieren
@@ -66,7 +66,7 @@ scout/                          # Plugin-Root
 │   ├── bughunt_fix.py          # Auto-Fix Prompt Generation
 │   └── _fmt.py                 # Bughunt-spezifische Formatierung (rich)
 │
-├── research/                   # Web-Recherche (9 research_* Tools)
+├── research/                   # Web-Recherche (17 research_* Tools)
 │   ├── research_tools.py       # Legacy Shim (re-exportiert tools/)
 │   ├── research_hooks.py       # Firecrawl-Tracking + Honcho-Persistenz
 │   └── tools/                  # Subpackage mit 4 Modulen
@@ -95,7 +95,7 @@ research_start(pattern=...) → patterns_research.get() ←┘
 research_save → findings → _auto_deduce_patterns() ────┘
 ```
 
-## Tools (3 Dispatcher, 42 Ops)
+## Tools (3 Dispatcher, 50 Ops)
 
 Seit v0.6.5 sind die 50 Einzel-Tools zu **drei Namespace-Dispatchern** fusioniert
 (Analogie zu code_intel v0.6.25). Jeder Dispatcher nimmt `op` plus die Parameter des
@@ -110,7 +110,7 @@ Session, in der es das Tool nicht gibt (und umgekehrt).
 |---|---:|---|
 | `analysis` | 20 | Code- & Architektur-Analyse |
 | `bughunt` | 13 | Vulnerability-Scanning, Findings, Fixes |
-| `research` | 9 | Web-Recherche + Honcho-Synthese |
+| `research` | 17 | Web-Recherche + Honcho-Synthese |
 
 ```python
 analysis(op="inspect", path="/srv/app", depth=3)
@@ -121,7 +121,7 @@ research(op="start", query="...", depth=3)
 
 Die alten Namen (`analysis_inspect`, `bug_hunt_scan`, …) funktionieren weiter als
 `op`-Wert — nicht mehr als eigener Tool-Name. `SCOUT_NAMESPACES=0` stellt die
-1:1-Registrierung aller 42 Tools wieder her (deferred, ohne Core-Rebind).
+1:1-Registrierung aller 50 Tools wieder her (deferred, ohne Core-Rebind).
 
 **Scan-Typen (op=`scan`):** grep, code_security_scan, code_search_by_error, code_todo_finder, code_duplicates, code_merge_conflict, code_search, code_diagnostics
 
@@ -130,6 +130,33 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
 
 ### 🔴 Bug-Hunt-Session: Nutzungsregeln (sonst unbrauchbarer Report)
 
+- **`op=fix` markiert nichts.** Es liefert nur einen fertig formulierten
+  Fix-Prompt zurück ("Führe delegate_task(goal=fix_prompt) aus") und ändert
+  keinen Status. Danach stehen die Findings unverändert im Report. Der
+  Statuswechsel läuft ausschließlich über
+  `bughunt(op="triage", session_id=…, finding_ids=[…], status="fixed", notes="…")`
+  — mehrere IDs in einem Call.
+- **`op=report`/`op=export` filtern nicht nach Status.** Ein gefixtes Finding
+  steht weiter im Report. Nach dem Fix einen Nachtrag in die exportierte Datei
+  setzen, sonst liest sich der Report wie "alles offen".
+
+- **`op=scan` ohne `patterns` bricht ab** (`scan: Pflichtparameter fehlt: patterns`).
+  Kategorien (`["security"]`) und Einzel-IDs (`["S024"]`) gehen beide; den Katalog
+  selbst zeigt `bughunt(op="pattern")`.
+- **`op` gehört in JEDEN Dispatcher-Call, auch beim Bündeln.** Wer fünf `op=finding`-Calls in
+  einem Turn absetzt, lässt `op` leicht in allen fünf weg und bekommt fünfmal
+  `Pflichtparameter 'op' fehlt` — eine verschwendete Runde samt Loop-Warnung. `op` steht
+  nicht im gemeinsamen Schema, sondern je Call.
+- **Vor dem Scan die Sprach-Deckung des Katalogs prüfen, statt die Trefferzahl zu lesen.**
+  Der Katalog ist TypeScript/Node-lastig: `scan_file_glob` ist bei den meisten Patterns
+  `**/*.ts`, die Suchfragen lauten `execSync`, `res.redirect`, `execFile`. Gegen ein
+  **Python- oder Go-Ziel** liefert ein Security-Lauf deshalb fast nur Fixture-Rauschen
+  (Grössenordnung: 68 Treffer, 64 davon in `tests/`) plus ein paar
+  Hash-Falschtreffer — das ist eine Aussage über den Katalog, nicht über das Ziel, und
+  gehört so in den Report. Die eigentliche Fläche für Nicht-TS-Ziele
+  (subprocess-Argumentlisten, ast-grep-Flags, Pfad-Traversal beim *Schreiben*,
+  ReDoS, Cache-Persistenz, verschluckte Exceptions) deckt der Katalog nicht ab; sie
+  kommt aus paralleler Tiefenanalyse und ist dort hinzusteuern.
 - **`bug_hunt_scan(path=…)` zeigt auf das Projekt, wie es ist.** Fremdcode und
   Build-Ausgaben sind seit 0.6.1 ausgeschlossen (`shared/scan_paths.py`:
   `node_modules`, `dist`, `.venv`, `.git`, Lockfiles, `*.min.js`); der Scan über
@@ -147,13 +174,54 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   den Treffer entkräftet>)` schließen. Ein P0, den das SDK selbst abfängt
   (z. B. validierte `redirect_uri`), kostet sonst das Vertrauen in den ganzen
   Report.
+- **Wiederkehrende Falschtreffer-Klasse: S024 (SHA1/MD5) feuert auf jeden
+  Dedupe-/Content-Hash.** Ein SHA1 als `UNIQUE(hash, origin)`-Schlüssel oder als
+  „hat sich der Text geändert"-Vergleich ist keine Kryptographie, sondern eine
+  Mengenoperation: kein Secret, keine Signatur, kein MAC, kein Angreifer, der aus
+  einer Kollision etwas gewinnt (er würde nur seinen eigenen Chunk deduplizieren).
+  Also `false_positive` mit dieser Begründung — **nicht** „auf SHA-256 migrieren"
+  empfehlen, das kostet einen Vollreindex und Hash-Grösse ohne Sicherheitsgewinn.
+  Prüfen, wer den Hash liest: geht er in einen Vergleich/Store, ist er Dedupe; geht
+  er in ein Token, einen Cookie oder eine Signaturprüfung, ist der Treffer echt.
+- **S020/S005 feuern systematisch auf Fixtures, nicht auf Code.** `test/`, `scripts/demo*`,
+  `mock-*` enthalten absichtlich Testtokens, `test-graph-token`-Seeds und openssl-Aufrufe des
+  Harness. Nicht einzeln begründen: alle in EINEM `op=triage(finding_ids=[…],
+  status="false_positive")` mit dem Pfadmuster als Begründung schliessen („ausschliesslich in
+  test/ und scripts/demo, kein Treffer in src/ oder .env-Pfaden"). Ein Repo, dessen Scan nur
+  Testdateien meldet, ist kein Befund — aber die Abwesenheit von Treffern in `src/` gehört in
+  den Report, sonst liest sich „14 Treffer" wie ein verseuchtes Projekt.
+- **C004 (Timer-Leak) ist auf Server-Code ein Falschtreffer.** Ein `setInterval(...).unref()`
+  mit `sweep()` über ablaufende Sets ist gewollt: die Instanz lebt prozesslang, es gibt keinen
+  React-Unmount. Prüfen, ob `.unref()` gesetzt ist und der Callback nur aufräumt — dann
+  `false_positive`, nicht `clearInterval` empfehlen (das würde die Aufräumfunktion abschalten).
+- **Ein SDK-abgefangener Treffer wird durch den Fremdcode belegt, nicht durch Bauchgefühl.**
+  `search_files` im `node_modules`-Paket nach der Validierung suchen und die Datei:Zeile
+  zitieren (z. B. `authorize.js: showLimitForPID`, `redirectUriMatches`) — der Triage-Text
+  trägt nur mit Fundstelle.
 - **`bug_hunt_list` ist gekürzt** (`findings_truncated`). Bei vielen Treffern
   zuerst filtern (`severity`, `file`, `status`) oder die Noise-Quelle per
   eigenem `path` ausschließen, statt sich auf die angezeigte Liste zu verlassen.
+- **Für Massen-Triage die Session-JSON direkt lesen, nicht die Listen-Ausgabe.**
+  `~/.hermes/data/scout/bughunt/sessions/<session_id>.json`, Feld `findings`, je
+  Eintrag `id`, `severity`, `file`, `line`, `pattern_id`. Mit Python nach Pfad
+  filtern (`'/tests/' not in f['file']`) und die IDs sammeln — dann alle in EINEM
+  `op=triage` schliessen. Vollständig, ohne Truncation und billiger als jede
+  Tool-Ausgabe; die Session-ID steht in der Antwort von `op=start`.
 - **Findings sofort mit `bug_hunt_finding` festhalten** (Severity, `file`,
   `line`, `evidence` als echter Code/Befehl, `suggested_fix`). Sammeln und am
   Ende schreiben verliert die Belege bei Kontextkompression. Mehrere Findings
   gehören in EINEN `tool_call`-Block (ein Call pro Finding) — nicht in N Runden.
+- **`category` und `severity` sind geschlossene Enums, keine Freitextfelder.** Ein
+  Finding mit `category="data-integrity"` oder `severity="P4"` wird abgelehnt
+  („Ungültige category") und kostet eine Runde pro Versuch — bei vier Findings im
+  Block sind das vier Fehlschläge. Gültige Kategorien: `code-quality`, `security`,
+  `custom`, `cpp`, `go`, `java`, `medusa-admin-ui`, `react-next`, `ruby`, `rust`,
+  `typescript`. Severity nur `P0`, `P1`, `P2`, `P3`, `INFO` — **ein P4 gibt es
+  nicht**, Härtung und Kosmetik laufen als `INFO`. Die Liste zur Laufzeit holen:
+  `bughunt(op="pattern", action="list_categories")`. Die Kategorie des *Patterns*
+  (S0xx → `security`) ist nicht die Kategorie des *Findings*: ein Logik- oder
+  Datenverlust-Befund bleibt `code-quality`, auch wenn der Scan ihn unter
+  `security` gefunden hat.
 - **Ein Bug-Hunt beginnt immer mit `bug_hunt_start`.** Auch wenn die Aufgabe
   „nur" ein fremdes Repo betrifft und du sofort lesen könntest: erst Session
   öffnen, `bug_hunt_scan` laufen lassen, dann Tiefenanalyse. Ein manueller Hunt
@@ -183,6 +251,42 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
 - **Verifikation in einem Rutsch abschließen:** alle geprüften IDs mit
   `bug_hunt_triage(finding_ids=[…], status="verified", notes="…")` in EINEM
   Call markieren — nicht 17 einzelne `bug_hunt_verify`-Aufrufe.
+
+### Runde N+1 auf einem bereits gejagten Projekt
+
+Wenn ein Projekt schon mehrere Runden hinter sich hat (`BUGHUNT-R*.md`, alle Findings
+angeblich behoben), ist der fruchtbarste Code **der eigene Fix-Code**: der Diff der letzten
+Runde ist der jüngste, am wenigsten geprüfte Code — im Referenzfall waren 2 von 4 P1 einer
+Runde Regressionen der Fixes der Runde davor.
+
+1. **Basislinie belegen, bevor du einen Befund meldest.** Typecheck und Suite als reine
+   `&&`-Kette ohne Pipe: `npx tsc -p tsconfig.json --noEmit && npx tsx test/smoke-test.ts`.
+   Ein `npx tsc … | tail -5 && echo RC=$?` zeigt den Exit-Code von `tail`; „tsc sauber" ist
+   damit unbelegt, und ein Hunt auf falscher Basislinie ist wertlos. Die Testzahl notieren
+   (sie wächst pro Runde) und in den Report schreiben.
+2. **Diff-first:** `git diff <tag-der-letzten-runde>..HEAD -- src/` vollständig lesen und
+   jede Änderung als Regressionskandidat behandeln — Reihenfolge von Prüfungen, neue
+   Grenzwerte in Schemas, geänderte Fehlertexte, neue Buckets/Keys, erhöhte Timeouts.
+3. **Die Tiefenanalysen auf genau diesen Diff steuern.** Drei Subagenten nach Schicht
+   (Graph / Tools / Auth+HTTP) parallel starten und jedem per
+   `delegate_task(action="steer", subagent_id=…, message=…)` die Fix-Stellen seiner Schicht
+   als Pflicht-Prüfpunkte mitgeben. Ohne Steering lesen sie den aktuellen Code als „so
+   gewollt" und übersehen die Regression, weil die Regression wie eine Absicht aussieht.
+4. **Der Session-Scan ist nur Vorsortierung.** Bei dieser Reife liefert `op=scan` überwiegend
+   Falschtreffer; die echten Befunde kommen aus Schritt 2–3 und aus dynamischen Probes
+   ([references/bughunt-dynamic-probes.md](references/bughunt-dynamic-probes.md)).
+5. **Ist das Ziel selbst ein Werkzeug (MCP-Server, CLI, Plugin), ist seine Aufruf-Fläche der
+   beste Test.** Nicht Code lesen, sondern jede Operation mit Grenzargumenten aufrufen und
+   Antwortgröße wie Inhalt prüfen: leere Datei (0 Byte), syntaktisch kaputte Datei,
+   Verzeichnis statt Datei, `format=json` (muss `json.loads` überstehen), ungültiges Regex,
+   `max_results=0`, `max_results=10**9`, nicht existierender Pfad. Der Großteil der
+   Altbefunde lässt sich so in Minuten bestätigen oder als erledigt streichen — und die
+   Unit-Suite bleibt dabei grün, weil sie genau diese Fehlerpfade nicht anfasst.
+6. **Ein Parameter-Fix gilt erst als fertig, wenn JEDER Einstiegspfad ihn zeigt.** Ein
+   `format`-Schalter, der pro Datei statt pro Verzeichnis wirkt, sieht im Test der Autoren
+   korrekt aus und liefert im echten Aufruf mehrere JSON-Objekte hintereinander — für den
+   Agenten unlesbar. Verzeichnis-Ops deshalb auf beiden Ebenen probieren (Einzeldatei und
+   Verzeichnis) und `json.loads` wirklich ausführen, statt die Ausgabe anzusehen.
 
 ### 🔴 Nach dem Hunt: Fix-Runde (Report → Plan → grüne Suite)
 
@@ -217,6 +321,20 @@ Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
   Datei-Allowlists brechen bestehende Tests und Erwartungen: Default sicher
   wählen, Fehlermeldung nennt die Variable zum Freischalten, betroffenen Test
   auf das neue Verhalten umschreiben, dem Nutzer die Änderung am Ende nennen.
+- **Ein grüner Test, der die alte Semantik festhält, ist kein Beweis — er ist die
+  Fehlermeldung.** Wenn ein Fix das Verhalten bewusst dreht (Vorschau bricht ab statt zu
+  warnen, Cache liest am Eintrag vorbei, Warnung nur bei vorhandenen Einträgen), zuerst
+  prüfen, ob ein Test genau das alte Verhalten behauptet. Dann den Test umdrehen und die
+  Begründung in den Testkopf schreiben — nicht den Fix verbiegen, damit der alte Test grün
+  bleibt. Folge: eine Suite kann vollständig grün sein und den Fehler trotzdem zementieren.
+- **„Behoben" im Report einer Vorrunde ist eine Behauptung.** Vor dem Fortschreiben gegen
+  Code plus laufenden Test prüfen. Widerspricht der Report dem Code, gilt der Code; den
+  Report korrigieren, statt den Befund stillschweigend als erledigt zu führen.
+- **Die Testliste muss sich selbst kontrollieren.** Ein fest verdrahtetes `run-all.ts`
+  lässt eine neue Suite still nie laufen. Liste in ein eigenes Modul ziehen, gegen
+  `readdir` vergleichen (`missing` = läuft nie, `unknown` = Tippfehler, Abbruch vor dem
+  ersten Suite-Start) und jeder Suite ein Timeout geben. Die Wächter-Datei gehört selbst
+  in die Liste, nicht in die Helfer-Ausnahme — sonst prüft der Wächter sich nicht mehr.
 
 → Ablauf, Test-Rezepte (Timeout, Body-Limit 413, Apply-then-Fail) und
 Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round.md)
@@ -270,6 +388,67 @@ python3 scripts/generate_readme.py                # README
 `tests/test_registry_drift.py` scheitert, sobald Registrierung, Konsolidat,
 Manifest oder README auseinanderlaufen — nachgewiesen per Mutation (ein
 entferntes Tool macht 5 Tests rot).
+
+**Zwei Fehlerklassen, die diese Struktur still macht:**
+
+- **`data/` im `.gitignore` löscht eine ganze Domäne.** Das Muster ohne Anker
+  ignoriert `bughunt/data/` und `research/data/` mit — die Schemas kommen nie ins
+  Repo, `collect()` sieht nur noch `analysis`, und für Katalog-Nutzer registriert
+  die Domäne gar nicht (kein Fehler, nur ein fehlendes Tool). Auf `/data/` ankern,
+  ebenso `/data/sessions/` und `/data/patterns/`. `bughunt/data/patterns_data.json`
+  ist dagegen Code (die Built-in-Patterns) und bleibt versioniert.
+- **Eine unvollständige JSON schrumpft das `op`-Enum still.** Die Datei ist die
+  einzige Op-Quelle: stehen 9 Einträge drin, während `research/tools/__init__.py`
+  17 Handler exportiert, sind 8 Ops unerreichbar — ohne Fehler, ohne Warnung.
+  Nach jeder Tool-Änderung `len(exportierte Handler)` gegen `len(JSON-Einträge)`
+  stellen, dann `scripts/gen_tool_registry.py` und `scripts/generate_readme.py`
+  nachziehen (sonst ist der Drift-Test rot). Beim Nachziehen Zähl-Pins in Tests
+  und Lint (`== 42`, Domain-Map `{analysis, bughunt, research}`) mittziehen.
+
+### Nutzdaten und Grenzen (seit 0.6.10)
+
+- Wurzel: `get_hermes_home()/plugin-data/agentiker-scout` (`shared/paths.py`),
+  Override `SCOUT_DATA_DIR`. `ensure_dirs()` → `migrate_legacy_root()` übernimmt den
+  Altstand aus `~/.hermes/data/scout` (nur ohne Env-Variable): fehlt das Ziel, wird das
+  ganze Verzeichnis verschoben; existiert es schon, werden fehlende Dateien einzeln
+  nachgezogen, nichts überschrieben, Konflikt-Dateien bleiben mit Warnung liegen.
+  **Bis 0.6.11 brach die Migration ab, sobald das Ziel existierte** — das ist der
+  Normalfall (das Zielverzeichnis entsteht beim ersten Start mit neuem Code), also blieb
+  der gesamte Altbestand unsichtbar. Diagnose bei „Session nicht gefunden": `SESSIONS_DIR`
+  ausdrucken und beide Pfade vergleichen
+  (`~/.hermes/plugin-data/agentiker-scout/bughunt/sessions` gegen
+  `~/.hermes/data/scout/bughunt/sessions`), erst danach Datenverlust annehmen. Nach dem
+  Fix lässt sich der Altbestand per `migrate_legacy_root()` im Python-Einzeiler
+  nachziehen (`sys.path.insert(0, '~/.hermes/plugins')`, dann `scout.shared.paths`) —
+  vorher eine Kopie in den Scratch-Ordner legen.
+- **`session_id` mit Präfix `local-` ist Hermes' eigene Session, keine Bug-Hunt-Session.**
+  Der Host reicht sie als Argument in jedes Tool durch, auch wenn keines übergeben wurde;
+  `bug_hunt_history` antwortete deshalb immer mit „Session … nicht gefunden". Die
+  Tool-Seite ignoriert sie — jedes eigene Tool, das `session_id` auswertet, muss das
+  ebenfalls tun (nur `local-` schlucken, echte Tippfehler weiter melden).
+- **Plugin-Fixes wirken erst nach einem Hermes-Neustart.** Der laufende Prozess hält die
+  alten Module im Speicher; eine grüne Suite belegt den Code, nicht das Live-Verhalten.
+  Dem Nutzer sagen, statt denselben Fehler erneut zu jagen.
+- `bug_hunt_export` schreibt **standardmässig** unter `EXPORTS_DIR`
+  (`bughunt/exports`): relative Pfade werden dorthin aufgelöst, `../` und Ziele wie
+  `~/.bashrc` sind gesperrt. Ein **absoluter Pfad wird in der geprüften Version
+  akzeptiert** und landet exakt dort — so lässt sich der Report neben den
+  untersuchten Code legen (mit `ls`/`git status` gegenprüfen, statt der Ablage zu
+  vertrauen; das Verhalten ist versionsabhängig).
+- **`format` bestimmt den Inhalt, nicht die Dateiendung** — der Default ist `json`.
+  `export(output="…/REPORT.md")` ohne `format="markdown"` schreibt JSON in eine
+  `.md`-Datei. Nach dem Schliessen der Session (`op="close"` mit `summary`) erneut
+  exportieren, damit Status und Zusammenfassung im Report stehen.
+- `research_verify` prüft nur `http`/`https`, jede URL gegen
+  `tools.url_safety.is_safe_url` (lokaler Fallback mit DNS-Prüfung im
+  Standalone-Betrieb) und verfolgt **keine** Redirects — 3xx kommt als
+  `status: redirect` mit Code zurück, weil das Ziel sonst ungeprüft wäre.
+- grep-Scans übergeben das Muster als `-e <pattern>` mit `--` vor dem Pfad, sonst
+  liest grep ein gespeichertes Pattern, das mit `-` beginnt, als Option.
+- Schema-Budget: 18.000 Zeichen eager im Pre-Commit; der Op-Kurzindex der
+  Dispatcher-Beschreibung ist auf `_OP_DESC_LIMIT = 45` Zeichen gekürzt. Jeder neue
+  Op kostet dort sofort Budget — vor dem Commit `scripts/tool_schema_audit.py`
+  laufen lassen, es gilt die Zahl, die der Hook druckt.
 
 ### Scan-Performance (seit 0.6.0)
 
@@ -424,7 +603,7 @@ Drei Fallen beim Aufruf fremder Plugins:
 Dispatch-Pfad und in der Datenform — die findet nur ein Aufruf ueber die echte
 Registrierung:
 
-1. `scripts/debug_all_tools.py` ruft jeden der 42 Ops mit Fixture-Argumenten ueber
+1. `scripts/debug_all_tools.py` ruft jeden der 50 Ops mit Fixture-Argumenten ueber
    `shared.tool_registry.collect()` auf und schreibt Status, Laufzeit, Ausgabegroesse
    und Vorschau nach `/tmp/scout_debug_report.json`. `SCOUT_TIMEOUT` begrenzt einzelne
    Ops, `analysis|bughunt|research` als Argument filtert auf eine Domain.

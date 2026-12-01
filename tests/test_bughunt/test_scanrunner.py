@@ -321,13 +321,16 @@ class TestBatchScansWithCodeIntel:
 
 
 class TestCodeSearchPatternsAreDispatched:
-    """Patterns mit scan_type=code_search tragen ein Regex, kein AST-Pattern.
+    """Regex-Patterns laufen als grep — und heissen seit 0.6.12 auch so.
 
-    Sie muessen als grep laufen — vorher wurden sie nie ausgefuehrt, weil
-    code_search ein AST-Tool ist und mit einem Regex nichts anfaengt.
+    Vorher trugen sie ``scan_type="code_search"``, obwohl ``scan_query`` ein
+    Regex war (code_search ist ein AST-Tool). Der Sonderfall im Scanrunner
+    kaschierte das. Der Umbau hat die 13 Eintraege auf ``grep`` umgestellt;
+    diese Tests halten beide Seiten fest: grep laeuft, und das falsche Label
+    kommt nicht zurueck.
     """
 
-    def test_code_search_patterns_run_as_grep(self, tmp_path):
+    def test_grep_patterns_run_as_grep(self, tmp_path):
         import json
         from pathlib import Path as _Path
 
@@ -341,9 +344,9 @@ class TestCodeSearchPatternsAreDispatched:
         groups = data["patterns"] if isinstance(data["patterns"], dict) else {"_": data["patterns"]}
         candidates = [
             p for group in groups.values() for p in group
-            if p.get("scan_type") == "code_search" and p.get("scan_query")
+            if p.get("scan_type") in ("grep", "code_search") and p.get("scan_query")
         ]
-        assert candidates, "keine code_search-Patterns in der Bibliothek"
+        assert candidates, "keine grep-Patterns in der Bibliothek"
 
         (tmp_path / "app.ts").write_text("console.log('x');\nexecSync('ls');\n")
         result = batch_grep_scans(candidates[:3], str(tmp_path))
@@ -353,3 +356,63 @@ class TestCodeSearchPatternsAreDispatched:
             if "automatisch erfasst" in m or "Keine Treffer (grep)" in m
         ]
         assert len(status) == len(candidates[:3]), result["manual_instructions"]
+
+    def test_library_has_no_mislabelled_code_search(self):
+        """Regex-Patterns tragen nicht mehr das AST-Label."""
+        import json
+        from pathlib import Path as _Path
+
+        patterns_file = (
+            _Path(__file__).resolve().parent.parent.parent
+            / "bughunt" / "data" / "patterns_data.json"
+        )
+        data = json.loads(patterns_file.read_text(encoding="utf-8"))
+        groups = data["patterns"] if isinstance(data["patterns"], dict) else {"_": data["patterns"]}
+        mislabelled = [
+            p.get("pattern_id") for group in groups.values() for p in group
+            if p.get("scan_type") == "code_search"
+        ]
+        assert not mislabelled, f"noch als code_search deklariert: {mislabelled}"
+
+
+class TestStructuralScansUseCodeIntel:
+    """C021/C024 suchten vorher per grep nach dem Tool-Namen selbst."""
+
+    def test_scan_map_has_structural_scans(self):
+        from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP as M
+
+        assert M["code_duplicates"]["tool"] == "code_review"
+        assert M["code_duplicates"]["op"] == "duplicates"
+        assert M["code_unused_finder"]["tool"] == "code_review"
+        assert M["code_unused_finder"]["op"] == "unused_finder"
+
+    def test_duplicates_extractor(self):
+        from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP as M
+
+        payload = {"duplicates": [{"size": 2, "functions": [
+            {"name": "f", "file": "a.py", "line": 10},
+            {"name": "f", "file": "b.py", "line": 20},
+        ]}]}
+        findings = M["code_duplicates"]["finding_extractor"](payload)
+        assert len(findings) == 1
+        assert findings[0]["file"] == "a.py"
+        assert findings[0]["line"] == 10
+        assert "f (a.py:10)" in findings[0]["evidence"]
+
+    def test_unused_extractor(self):
+        from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP as M
+
+        payload = {"files": [{"file": "x.py", "unused": [
+            {"name": "os", "line": 1, "statement": "import os"},
+        ]}]}
+        findings = M["code_unused_finder"]["finding_extractor"](payload)
+        assert len(findings) == 1
+        assert findings[0]["file"] == "x.py"
+        assert findings[0]["evidence"] == "import os"
+
+    def test_extractors_survive_empty_payload(self):
+        from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP as M
+
+        for scan_type in ("code_duplicates", "code_unused_finder"):
+            assert M[scan_type]["finding_extractor"]({}) == []
+            assert M[scan_type]["finding_extractor"](None) == []

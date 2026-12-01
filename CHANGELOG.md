@@ -1,5 +1,55 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.12] — 2026-11-23
+
+### 🔴 Migration liess den Altbestand liegen, sobald das Ziel existierte
+
+`migrate_legacy_root()` brach ab, wenn `~/.hermes/plugin-data/agentiker-scout` schon
+existierte — ohne Warnung. Betroffen war der Normalfall: Das neue Wurzelverzeichnis
+entsteht beim ersten Start mit neuem Code, der alte Store füllt sich danach weiter
+(beobachtet: Session vom 25.11. unter `data/scout`, während `plugin-data` seit dem 20.11.
+bestand). Folge: Sessions, Recherchen und Custom-Patterns waren unsichtbar, obwohl sie
+auf der Platte lagen.
+
+- Ziel fehlt weiterhin: ganzes Verzeichnis verschieben.
+- Ziel existiert: fehlende Dateien einzeln nachziehen; nichts überschreiben (die Datei im
+  Ziel gilt als die neuere Quelle und der Konflikt bleibt mit Warnung liegen), leere
+  Verzeichnisse aufräumen.
+- `bug_hunt_history` ignoriert Hermes' eigene Session-ID (`local-…`), die als Argument
+  durchgereicht wird — vorher antwortete das Tool immer mit „Session … nicht gefunden".
+
+### 🔴 Brücke zu code_intel: JSON-Schalter statt wirkungslosem `_raw`
+
+`_call_tool`/`_call_tool_direct` sendeten `_raw=True`. Der Namespace-Dispatcher
+kannte das Argument nicht, lieferte ein Rich-Panel, `json.loads` scheiterte und
+`_summarize_symbols("panel-text")` gab `[]` zurück — jede Analyse war leer,
+ohne Fehlermeldung (`analysis inspect` auf einer 161-Zeilen-Datei mit 7
+Symbolen: 0 Symbole).
+
+- Sendet jetzt `format="json"` (code_intel >= 0.6.42).
+- Dreistufige Leiter bei `unexpected keyword argument`: `format` → `_raw`
+  (ältere Versionen / Legacy-Modus) → ohne Schalter. Neue Helper-Funktion
+  `_retry_for_json_support()`.
+- 6 neue Tests in `tests/test_code_intel_bridge.py` (Format-Argument, Alias,
+  beide Rückfallstufen, Aufrufer-Override).
+- Verifikation ohne Hermes: `~/.hermes/scripts/code_intel_bridge_check.py`.
+
+### 🧹 Bug-Hunt: Labels und Ausführung in Übereinstimmung gebracht
+
+- **13 Patterns mit `scan_type="code_search"`** trugen in `scan_query` ein
+  Regex, kein AST-Pattern. Der Scanrunner führte sie als grep aus, das Label
+  behauptete das Gegenteil. 11 davon heißen jetzt `grep`.
+- **C021/C024 waren kaputt**: `scan_query` enthielt den *Tool-Namen*
+  (`code_duplicates`, `code_unused_finder`). Der grep-Scan suchte also nach
+  dem Wort "code_duplicates" im Quellcode und fand nie einen Duplikat-Block.
+  Neu: eigene `scan_type`s, die über `code_review op=duplicates|unused_finder`
+  laufen — mit Extraktoren für die echten Rückgabeformen.
+- `_run_code_intel_scan` sendet jetzt explizit `format="json"`, damit ein
+  späterer Default-Wechsel die Scans nicht wieder in Panel-Text kippt.
+- `_validate_custom_pattern` kennt die neuen scan_types;
+  `test_library_has_no_mislabelled_code_search` verhindert den Rückfall.
+- 2808 Tests grün.
+
 ## [0.6.11] — 2026-11-23
 
 ### 🐛 Interop: `analysis(op=deadcode|security)` erreichte code_intel nicht

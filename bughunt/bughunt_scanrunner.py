@@ -160,6 +160,42 @@ _CODE_INTEL_SCAN_MAP = {
         "kwargs": {},
         "finding_extractor": lambda r: _extract_console_errors(r),
     },
+    # Struktur-Scans: lieferten vorher als scan_type="code_search" eine
+    # grep-Suche nach dem Tool-Namen selbst (C021/C024) — also nie einen Fund.
+    "code_duplicates": {
+        "tool": "code_review",
+        "op": "duplicates",
+        "legacy": "code_duplicates",
+        "kwargs": {"min_lines": 6, "top_n": 20},
+        "finding_extractor": lambda r: [
+            {
+                "file": (g.get("functions") or [{}])[0].get("file", ""),
+                "line": (g.get("functions") or [{}])[0].get("line", 0),
+                "evidence": " == ".join(
+                    f"{f.get('name')} ({f.get('file')}:{f.get('line')})"
+                    for f in g.get("functions", [])
+                )[:200],
+                "severity": "P3",
+            }
+            for g in (r.get("duplicates", []) if isinstance(r, dict) else [])
+        ],
+    },
+    "code_unused_finder": {
+        "tool": "code_review",
+        "op": "unused_finder",
+        "legacy": "code_unused_finder",
+        "kwargs": {"kinds": ["imports"]},
+        "finding_extractor": lambda r: [
+            {
+                "file": u.get("file", f.get("file", "")),
+                "line": u.get("line", 0),
+                "evidence": (u.get("statement") or u.get("name") or "")[:200],
+                "severity": "P3",
+            }
+            for f in (r.get("files", []) if isinstance(r, dict) else [])
+            for u in f.get("unused", [])
+        ],
+    },
     "network_errors": {
         "tool": "mcp_chrome_devtools_list_network_requests",
         "kwargs": {},
@@ -293,6 +329,9 @@ def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
 
     kwargs = dict(scan_config["kwargs"])
     kwargs["path"] = scan_path
+    # code_intel ab 0.6.42 liefert JSON als Default; explizit setzen, damit ein
+    # spaeterer Default-Wechsel die Scans nicht wieder in Panel-Text kippt.
+    kwargs.setdefault("format", "json")
     op = scan_config.get("op")
     if op:
         kwargs["op"] = op
@@ -395,9 +434,10 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
 
     # Alle grep-Patterns in einem Rutsch: ein Subprozess pro --include-Gruppe
     # statt einer pro Pattern (vorher 32 vollstaendige Dateibaum-Scans).
-    # scan_type "code_search" wird von 13 Patterns mit einem *Regex* in
-    # scan_query gefuellt (kein AST-Pattern). Diese Patterns liefen bisher nie,
-    # weil code_search als AST-Tool aufgerufen wurde. Sie sind grep-Scans.
+    # ``code_search`` bleibt als Altform erlaubt (Custom-Patterns in
+    # user-Daten), ist aber in der Bibliothek seit 0.6.12 nicht mehr verwendet:
+    # die 13 Eintraege mit Regex in scan_query heissen jetzt ``grep``, damit
+    # Label und Ausfuehrung uebereinstimmen.
     grep_patterns = [
         p for p in patterns
         if p.get("scan_type") in ("grep", "code_search") and p.get("scan_query")

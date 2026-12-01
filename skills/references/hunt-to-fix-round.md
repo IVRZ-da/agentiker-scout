@@ -116,6 +116,12 @@ Viele Projekte prüfen automatisch:
 Das sind gute Tests — sie schlagen aber bei einem korrekten Fix fehl, wenn die
 Doku fehlt. Im selben Task mitpflegen.
 
+**Die Version steht selten an einer Stelle.** Typisch vier: Code-Konstante
+(`PLUGIN_VERSION` in `__init__.py`), Manifest (`plugin.yaml`), `pyproject.toml`, CHANGELOG-Kopf.
+Drei zu bumpen und den Test rot zu sehen ist der Normalfall — der Drift-Test nennt die vierte.
+Erst alle Quellen suchen (`grep -rn "<alte Version>" .`), dann in einem Rutsch ändern; im
+CHANGELOG denselben Commit-Stil weiterführen (was kaputt war, nicht welche Datei geändert wurde).
+
 ## 5. Verhaltensändernde Fixes
 
 Sicherheitsfixes ändern oft die Bedienung: Überschreiben nur mit `confirm`,
@@ -127,6 +133,21 @@ Dateizugriff nur innerhalb einer Allowlist. Richtig so — aber dann gilt:
 3. Bestehenden Test auf das neue Verhalten umschreiben (nicht löschen) und das
    alte Verhalten negativ prüfen.
 4. Dem Nutzer die Änderung am Ende explizit als Verhaltensänderung nennen.
+
+**🔴 Ein bestehender Test kann den Bug als Absicht festschreiben.** Vor dem Fix den Test
+lesen, der den kaputten Pfad abdeckt: steht dort eine Invariante wie „ausser der erste Treffer
+sprengt es allein", dokumentiert der Test den Fehler als gewollt. Der Fix besteht dann aus
+zwei Teilen — Verhalten korrigieren **und** Assertion verschärfen. Die alte Erwartung zu
+löschen wäre falsch; sie stehen zu lassen macht den Fix rot. Beides im Abschlussbericht als
+bewusst gebrochene Erwartung nennen.
+
+**🔴 Eine grüne Suite mit voller Line-Coverage ist kein Beleg.** Gefundene Bugs überleben 200+
+grüne Tests und 99 % Coverage, weil die Tests die Zeilen ausführen, aber nicht den Fehlerfall
+treffen (gelöschte Tabelle statt „malformed", `None` statt falschem Typ, ein Mock der den alten
+Zustand nachbaut). Coverage misst Zeilen, nicht Verhalten — deshalb jedes Finding **vor** dem
+Fix mit einem Probe-Skript gegen eine Kopie reproduzieren (Temp-Store, `sqlite3.backup()`,
+Read-only-URI `mode=ro`) und den Regressionstest an den reproduzierten Zustand hängen, nicht an
+die Vermutung aus dem Lesen.
 
 ## 6. Struktur-Änderungen mit `patch`, nicht per String-Replace
 
