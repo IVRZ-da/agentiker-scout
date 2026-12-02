@@ -275,7 +275,8 @@ def grep_batch(
             cmd = ["grep", "-rnIEH", *flags, *build_exclude_flags()]
             for pattern in chunk:
                 cmd.extend(["-e", pattern["scan_query"]])
-            cmd.append(project_root)
+            # "--" schuetzt vor Pfaden, die wie eine Option beginnen (C15).
+            cmd.extend(["--", project_root])
             logger.debug("grep batch: %d Patterns", len(chunk))
 
             lines, reason = _run_grep(cmd, timeout)
@@ -301,7 +302,7 @@ def grep_batch(
                     if single_lines is None:
                         # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
                         fixed = ["grep", "-rnIFH", *flags, *build_exclude_flags(),
-                                 "-e", query, project_root]
+                                 "-e", query, "--", project_root]
                         fixed_lines, fixed_reason = _run_grep(fixed, timeout)
                         if fixed_reason in ("timeout", "error"):
                             if status is not None:

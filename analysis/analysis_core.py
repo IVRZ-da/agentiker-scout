@@ -2,7 +2,7 @@
 
 Funktionen:
   - track_tool_call: post_tool_call — trackt relevante Tool-Calls
-  - persist_analysis_session: on_session_end — persistiert im fts5-memory
+  - Persistenz liegt in scout.shared.memory (on_session_finalize)
 
 Der pre_llm_call-Hook lebt zentral in shared/intent.py (ein Hook pro Plugin).
 
@@ -220,32 +220,6 @@ def _build_analysis_summary(session: AnalysisSession) -> str:
     return " | ".join(parts)
 
 
-def persist_analysis_session(**kwargs: Any) -> None:
-    """Session-Ende-Handler.
-
-    Delegiert an ``scout.shared.memory``: ein zweiter Handler mit eigenem
-    Payload im selben Scope wuerde pro Session divergierende Eintraege
-    erzeugen. Bleibt fuer Rueckwaertskompatibilitaet erhalten.
-    """
-    if not _analysis_session.active:
-        return
-
-    try:
-        from scout.shared.memory import persist_analysis
-
-        persist_analysis()
-        logger.debug(
-            "analysis persist: tools=%d files=%d findings=%s",
-            len(_analysis_session.tools_used),
-            len(_analysis_session.files_analyzed),
-            _analysis_session.findings,
-        )
-    except Exception as e:
-        logger.warning(
-            "analysis-plugin: persist_analysis_session error: %s", e,
-        )
-    finally:
-        _analysis_session.reset()
 # ---------------------------------------------------------------------------
 # Re-export from analysis_profiles for backward compatibility
 # Tests and external code rely on these being accessible via analysis_core

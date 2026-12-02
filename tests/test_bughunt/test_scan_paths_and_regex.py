@@ -452,3 +452,46 @@ def test_regex_reports_missing_path(tmp_path):
     regex_batch([{"pattern_id": "MP", "scan_query": r"x"}],
                 str(tmp_path / "nicht-da"), status=status)
     assert status.get("MP") == "missing_path"
+
+
+# ─── C8: Hartbudget (Kanarie, Zeilenkappung, Deadline im Datei-Loop) ─────
+
+def test_slow_pattern_is_skipped_not_silently_empty(tmp_path, monkeypatch):
+    """Ein Muster, das die Kanarie reisst, wird als slow_pattern gemeldet —
+    sonst waere 'uebersprungen' von 'nichts gefunden' nicht zu unterscheiden."""
+    import scout.shared.regex_scan as rs
+
+    monkeypatch.setattr(rs, "CANARY_BUDGET", 0.0)
+    (tmp_path / "a.py").write_text("print(1)\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    result = rs.regex_batch(
+        [{"pattern_id": "SLOW", "scan_query": r"print", "scan_file_glob": "**/*.py"}],
+        str(tmp_path), status=status)
+    assert result["SLOW"] == []
+    assert status["SLOW"] == "slow_pattern"
+
+
+def test_long_line_is_capped_and_reported(tmp_path):
+    """Auf einer 30-KB-Zeile bekam ein Muster mit {0,400} 30.000 Anlaeufe."""
+    from scout.shared.regex_scan import MAX_LINE_CHARS, regex_batch
+
+    assert MAX_LINE_CHARS < 30_000
+    (tmp_path / "big.py").write_text("a" * 30_000 + "ZZZ\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    result = regex_batch(
+        [{"pattern_id": "TAIL", "scan_query": "ZZZ", "scan_file_glob": "**/*.py"}],
+        str(tmp_path), status=status)
+    assert result["TAIL"] == [], "der gekappte Rest darf nicht mehr geprueft werden"
+    assert status["TAIL"] == "line_truncated"
+
+
+def test_short_lines_are_untouched(tmp_path):
+    from scout.shared.regex_scan import regex_batch
+
+    (tmp_path / "ok.py").write_text("a" * 100 + "ZZZ\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    result = regex_batch(
+        [{"pattern_id": "TAIL", "scan_query": "ZZZ", "scan_file_glob": "**/*.py"}],
+        str(tmp_path), status=status)
+    assert len(result["TAIL"]) == 1
+    assert "TAIL" not in status

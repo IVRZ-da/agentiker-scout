@@ -1,29 +1,5 @@
 {
   "CUSTOM_PREFIX": "CUSTOM_",
-  "FRAMEWORK_MAP": {
-    "security": [
-      "*"
-    ],
-    "code-quality": [
-      "*"
-    ],
-    "typescript": [
-      "typescript"
-    ],
-    "go": [
-      "go"
-    ],
-    "rust": [
-      "rust"
-    ],
-    "react-next": [
-      "react",
-      "nextjs"
-    ],
-    "medusa-admin-ui": [
-      "medusa"
-    ]
-  },
   "PRESETS": {
     "medusa-full": {
       "description": "Kompletter Medusa-Stack (Backend + Admin UI)",
@@ -69,11 +45,6 @@
       "categories": [
         "security",
         "code-quality"
-      ],
-      "frameworks": [
-        "python",
-        "fastapi",
-        "django"
       ]
     },
     "typescript-generic": {
@@ -124,8 +95,7 @@
         "updated_at": "2026-06-28T07:32:42.146091+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S002",
@@ -149,8 +119,7 @@
         "updated_at": "2026-06-28T07:32:42.146121+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S003",
@@ -174,8 +143,7 @@
         "updated_at": "2026-06-28T07:32:42.146127+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S004",
@@ -199,8 +167,7 @@
         "updated_at": "2026-06-28T07:32:42.146132+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S005",
@@ -224,8 +191,7 @@
         "updated_at": "2026-06-28T07:32:42.146138+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S006",
@@ -249,8 +215,7 @@
         "updated_at": "2026-06-28T07:32:42.146143+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S007",
@@ -274,8 +239,7 @@
         "updated_at": "2026-06-28T07:32:42.146147+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S008",
@@ -299,8 +263,7 @@
         "updated_at": "2026-06-28T07:32:42.146152+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S009",
@@ -324,8 +287,7 @@
         "updated_at": "2026-06-28T07:32:42.146156+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S010",
@@ -349,8 +311,7 @@
         "updated_at": "2026-06-28T07:32:42.146161+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S011",
@@ -374,8 +335,7 @@
         "updated_at": "2026-06-28T07:32:42.146165+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "S012",
@@ -399,8 +359,7 @@
         "updated_at": "2026-06-28T07:32:42.146170+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       }
     ],
     "QUALITY_PATTERNS": [
@@ -426,8 +385,7 @@
         "updated_at": "2026-06-28T07:32:42.146175+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C002",
@@ -451,8 +409,7 @@
         "updated_at": "2026-06-28T07:32:42.146180+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C003",
@@ -476,8 +433,7 @@
         "updated_at": "2026-06-28T07:32:42.146184+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C004",
@@ -501,8 +457,7 @@
         "updated_at": "2026-06-28T07:32:42.146189+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C005",
@@ -526,8 +481,7 @@
         "updated_at": "2026-06-28T07:32:42.146193+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C006",
@@ -551,8 +505,7 @@
         "updated_at": "2026-06-28T07:32:42.146198+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C007",
@@ -561,7 +514,7 @@
         "severity": "P2",
         "description": "print() statt Logger — kein Timestamp, kein Level, kein Channel",
         "scan_type": "grep",
-        "scan_query": "^print\\(",
+        "scan_query": "\\bprint\\(",
         "scan_file_glob": "**/*.py",
         "scan_language": "",
         "fix_description": "Durch logging.getLogger() ersetzen. print() nur in CLI-Scripts/Tests erlauben.",
@@ -576,8 +529,7 @@
         "updated_at": "2026-06-28T07:32:42.146202+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C008",
@@ -601,8 +553,7 @@
         "updated_at": "2026-06-28T07:32:42.146207+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C009",
@@ -610,8 +561,8 @@
         "category": "code-quality",
         "severity": "P1",
         "description": "except: pass — Fehler werden stumm geschluckt, keine Fehlerbehandlung",
-        "scan_type": "grep",
-        "scan_query": "except(\\s+\\w+)?\\s*:\\s*pass\\s*$",
+        "scan_type": "regex",
+        "scan_query": "(?s)except[^:]*:[ \\t]*\\n[ \\t]*pass\\b",
         "scan_file_glob": "**/*.py",
         "scan_language": "",
         "fix_description": "except Exception as e: logger.error(...) oder mindestens minimales Error-Handling",
@@ -626,8 +577,7 @@
         "updated_at": "2026-06-28T07:32:42.146212+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C010",
@@ -651,8 +601,7 @@
         "updated_at": "2026-06-28T07:32:42.146216+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C011",
@@ -661,7 +610,7 @@
         "severity": "P2",
         "description": "assert statements werden mit python -O deaktiviert → Sicherheitslücke in Production",
         "scan_type": "grep",
-        "scan_query": "^assert ",
+        "scan_query": "\\bassert\\b",
         "scan_file_glob": "**/*.py",
         "scan_language": "",
         "fix_description": "assert nur in Tests verwenden. In Production: if not condition: raise ...",
@@ -676,8 +625,7 @@
         "updated_at": "2026-06-28T07:32:42.146220+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C020",
@@ -701,8 +649,7 @@
         "updated_at": "2026-06-28T07:32:42.146225+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C021",
@@ -726,8 +673,7 @@
         "updated_at": "2026-06-28T07:32:42.146230+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C022",
@@ -751,8 +697,7 @@
         "updated_at": "2026-06-28T07:32:42.146234+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C023",
@@ -776,8 +721,7 @@
         "updated_at": "2026-06-28T07:32:42.146239+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C024",
@@ -801,8 +745,7 @@
         "updated_at": "2026-06-28T07:32:42.146244+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       },
       {
         "pattern_id": "C025",
@@ -826,8 +769,7 @@
         "updated_at": "2026-06-28T07:32:42.146248+00:00",
         "frameworks": [
           "*"
-        ],
-        "frameworks_required": false
+        ]
       }
     ],
     "TYPESCRIPT_PATTERNS": [
@@ -853,8 +795,7 @@
         "updated_at": "2026-06-28T07:32:42.146253+00:00",
         "frameworks": [
           "typescript"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "T002",
@@ -878,8 +819,7 @@
         "updated_at": "2026-06-28T07:32:42.146258+00:00",
         "frameworks": [
           "typescript"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "T003",
@@ -888,7 +828,7 @@
         "severity": "P2",
         "description": "any wird verwendet wo unknown korrekt wäre (unsafe)",
         "scan_type": "grep",
-        "scan_query": ": any[^\\w]|as any[^\\w]",
+        "scan_query": ":\\s*any\\b|\\bas\\s+any\\b",
         "scan_file_glob": "**/*.ts",
         "scan_language": "",
         "fix_description": "unknown erzwingt Type-Check vor Nutzung. any umgeht den Check.",
@@ -903,8 +843,7 @@
         "updated_at": "2026-06-28T07:32:42.146263+00:00",
         "frameworks": [
           "typescript"
-        ],
-        "frameworks_required": true
+        ]
       }
     ],
     "GO_PATTERNS": [
@@ -930,8 +869,7 @@
         "updated_at": "2026-06-28T07:32:42.146268+00:00",
         "frameworks": [
           "go"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "G002",
@@ -955,8 +893,7 @@
         "updated_at": "2026-06-28T07:32:42.146272+00:00",
         "frameworks": [
           "go"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "G003",
@@ -980,8 +917,7 @@
         "updated_at": "2026-06-28T07:32:42.146277+00:00",
         "frameworks": [
           "go"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "G004",
@@ -1005,8 +941,7 @@
         "updated_at": "2026-06-28T07:32:42.146281+00:00",
         "frameworks": [
           "go"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "G005",
@@ -1030,8 +965,7 @@
         "updated_at": "2026-06-28T07:32:42.146286+00:00",
         "frameworks": [
           "go"
-        ],
-        "frameworks_required": true
+        ]
       }
     ],
     "RUST_PATTERNS": [
@@ -1057,8 +991,7 @@
         "updated_at": "2026-06-28T07:32:42.146291+00:00",
         "frameworks": [
           "rust"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "RST002",
@@ -1082,8 +1015,7 @@
         "updated_at": "2026-06-28T07:32:42.146295+00:00",
         "frameworks": [
           "rust"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "RST003",
@@ -1107,8 +1039,7 @@
         "updated_at": "2026-06-28T07:32:42.146300+00:00",
         "frameworks": [
           "rust"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "RST004",
@@ -1132,8 +1063,7 @@
         "updated_at": "2026-06-28T07:32:42.146304+00:00",
         "frameworks": [
           "rust"
-        ],
-        "frameworks_required": true
+        ]
       }
     ],
     "REACT_PATTERNS": [
@@ -1160,8 +1090,7 @@
         "frameworks": [
           "react",
           "nextjs"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "R002",
@@ -1186,8 +1115,7 @@
         "frameworks": [
           "react",
           "nextjs"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "R003",
@@ -1212,8 +1140,7 @@
         "frameworks": [
           "react",
           "nextjs"
-        ],
-        "frameworks_required": true
+        ]
       }
     ],
     "ADMIN_PATTERNS": [
@@ -1239,8 +1166,7 @@
         "updated_at": "2026-06-28T07:32:42.146322+00:00",
         "frameworks": [
           "medusa"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "A002",
@@ -1264,8 +1190,7 @@
         "updated_at": "2026-06-28T07:32:42.146327+00:00",
         "frameworks": [
           "medusa"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "A003",
@@ -1289,8 +1214,7 @@
         "updated_at": "2026-06-28T07:32:42.146331+00:00",
         "frameworks": [
           "medusa"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "A004",
@@ -1314,8 +1238,7 @@
         "updated_at": "2026-06-28T07:32:42.146336+00:00",
         "frameworks": [
           "medusa"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "A005",
@@ -1339,8 +1262,7 @@
         "updated_at": "2026-06-28T07:32:42.146340+00:00",
         "frameworks": [
           "medusa"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "S020",
@@ -1365,7 +1287,6 @@
         "frameworks": [
           "*"
         ],
-        "frameworks_required": false,
         "scan_flags": "i"
       },
       {
@@ -1391,7 +1312,6 @@
         "frameworks": [
           "*"
         ],
-        "frameworks_required": false,
         "scan_flags": "is"
       },
       {
@@ -1417,7 +1337,6 @@
         "frameworks": [
           "*"
         ],
-        "frameworks_required": false,
         "scan_flags": "i"
       },
       {
@@ -1443,7 +1362,6 @@
         "frameworks": [
           "*"
         ],
-        "frameworks_required": false,
         "scan_flags": "i"
       },
       {
@@ -1469,7 +1387,6 @@
         "frameworks": [
           "*"
         ],
-        "frameworks_required": false,
         "scan_flags": "i"
       }
     ],
@@ -1497,7 +1414,6 @@
         "frameworks": [
           "java"
         ],
-        "frameworks_required": true,
         "scan_flags": "i"
       },
       {
@@ -1522,8 +1438,7 @@
         "updated_at": "2026-06-28T07:32:42.146385+00:00",
         "frameworks": [
           "java"
-        ],
-        "frameworks_required": true
+        ]
       },
       {
         "pattern_id": "J003",
@@ -1548,7 +1463,6 @@
         "frameworks": [
           "java"
         ],
-        "frameworks_required": true,
         "scan_flags": "is"
       },
       {
@@ -1574,7 +1488,6 @@
         "frameworks": [
           "java"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       },
       {
@@ -1600,7 +1513,6 @@
         "frameworks": [
           "java"
         ],
-        "frameworks_required": true,
         "scan_flags": "i"
       }
     ],
@@ -1628,7 +1540,6 @@
         "frameworks": [
           "cpp"
         ],
-        "frameworks_required": true,
         "scan_flags": "i"
       },
       {
@@ -1654,7 +1565,6 @@
         "frameworks": [
           "cpp"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       },
       {
@@ -1680,7 +1590,6 @@
         "frameworks": [
           "cpp"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       },
       {
@@ -1706,7 +1615,6 @@
         "frameworks": [
           "cpp"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       },
       {
@@ -1732,7 +1640,6 @@
         "frameworks": [
           "cpp"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       }
     ],
@@ -1760,7 +1667,6 @@
         "frameworks": [
           "ruby"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       },
       {
@@ -1786,7 +1692,6 @@
         "frameworks": [
           "ruby"
         ],
-        "frameworks_required": true,
         "scan_flags": "i"
       },
       {
@@ -1812,7 +1717,6 @@
         "frameworks": [
           "ruby"
         ],
-        "frameworks_required": true,
         "scan_flags": ""
       }
     ]

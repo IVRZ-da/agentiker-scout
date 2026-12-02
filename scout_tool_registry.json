@@ -874,13 +874,25 @@
               "type": "string",
               "description": "Description."
             },
-            "evidence": {
-              "type": "string",
-              "description": "Evidence."
-            },
             "pattern_id": {
               "type": "string",
               "description": "Pattern ID."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "admin-ui",
+                "code-quality",
+                "database",
+                "dependency",
+                "other",
+                "performance",
+                "react-next",
+                "security",
+                "testing",
+                "typescript"
+              ],
+              "description": "Finding category. Values match the handler's FINDING_CATEGORIES."
             }
           },
           "required": [
@@ -1065,11 +1077,11 @@
                 "P3",
                 "INFO"
               ],
-              "description": "Only findings with this severity (P0 highest .. INFO)."
+              "description": "New severity for the selected findings (omit to keep)."
             },
             "status": {
               "type": "string",
-              "description": "Only findings with this workflow status.",
+              "description": "New workflow status for the selected findings.",
               "enum": [
                 "open",
                 "triaged",
@@ -1124,7 +1136,7 @@
       "handler_name": "bug_hunt_fix",
       "schema": {
         "name": "bug_hunt_fix",
-        "description": "Record that a finding was fixed, with the fix description and optional commit reference. Returns the updated finding with status fixed. Use it after applying the patch so the report shows what was resolved, not only what was found. Next: bug_hunt_report.",
+        "description": "Build a fix prompt for one finding (and optionally persist a manual instruction as suggested_fix). The workflow status is NOT changed — nothing is fixed yet. Returns fix_prompt, finding_status and suggested_fix_saved. After the fix is applied, set the status with bug_hunt_triage(status='fixed'). Next: delegate the prompt, then bug_hunt_triage.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1263,6 +1275,14 @@
               ],
               "default": "detailed",
               "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+            },
+            "path": {
+              "type": "string",
+              "description": "File path for the timeline/blame branch."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "Symbol name for the timeline/blame branch."
             }
           }
         }
@@ -1367,6 +1387,10 @@
               "type": "boolean",
               "default": false,
               "description": "action=list: alle Felder jedes Patterns (grosse Antwort)."
+            },
+            "filter_pattern_id": {
+              "type": "string",
+              "description": "Only findings of this pattern (import_from_session)."
             }
           }
         }

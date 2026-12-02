@@ -628,30 +628,6 @@ class TestPersistAnalysisSession:
         finally:
             hermes_cli.plugins.invoke_hook = orig
 
-    def test_persist_outer_exception(self):
-        """Äußere Exception in persist_analysis_session wird abgefangen."""
-        from scout.analysis.analysis_session import _analysis_session
-        _analysis_session.start("code", "Test")
-        _analysis_session.add_tool_call("code_symbols", "path=x.py", 100, "ok")
-
-        # Simuliere Fehler in _build_analysis_summary durch korrupten Session-State
-        # Indem wir _analysis_session.intent = None setzen (sollte nicht crashen)
-        try:
-            core.persist_analysis_session()
-        except Exception:
-            pass
-        # Nach dem finally sollte Session resettet sein
-        # (reset wird in finally aufgerufen, auch bei Fehler)
-        # Aber core._analysis_session könnte anders sein
-        from scout.analysis.analysis_session import _analysis_session as session
-        session.reset()
-        assert session.active is False
-
-
-# ---------------------------------------------------------------------------
-# Tests: _build_analysis_summary
-# ---------------------------------------------------------------------------
-
 class TestBuildAnalysisSummary:
     """Tests für _build_analysis_summary — Zusammenfassung der Analyse."""
 

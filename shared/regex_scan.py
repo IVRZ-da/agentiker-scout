@@ -16,6 +16,7 @@ pro Pattern gibt es eine Obergrenze an Treffern.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 import re
@@ -32,6 +33,17 @@ MAX_FILE_BYTES = 1_000_000
 MAX_MATCHES_PER_PATTERN = 200
 #: Laenge des Evidence-Texts pro Treffer.
 MAX_MATCH_CHARS = 300
+#: C8: Zeilenlaenge, ab der gekappt wird. Ein Muster mit ``[^;]{0,400}?``
+#: bekommt auf einer 1-MB-Zeile an jeder Position 400 Anlaeufe — genau der
+#: Fall, den ``MAX_FILE_BYTES`` nicht abdeckt.
+MAX_LINE_CHARS = 20_000
+#: C8: Kanarien-Probe. Jedes Muster laeuft einmal gegen eine Zeile aus 'a';
+#: braucht es dort laenger als das Budget, wird es als ``slow_pattern``
+#: uebersprungen. Faengt degenerierende Muster aus der eigenen Bibliothek.
+#: Echtes ReDoS (``(a+)+b``) haengt auch die Kanarie — dagegen hilft nur
+#: Prozess-Isolation, die hier bewusst nicht eingebaut ist.
+CANARY_CHARS = 1_024
+CANARY_BUDGET = 0.2
 
 #: ``scan_flags``-Buchstaben → re-Flags. ``m`` ist immer an.
 _FLAG_MAP = {
@@ -126,6 +138,28 @@ def regex_batch(
     globs = {item[0]["pattern_id"]: _glob_matcher(item[0].get("scan_file_glob", ""), glob_root)
              for item in usable}
 
+    # C8: Kanarien-Probe vor dem Baum-Durchlauf. Die Kanarie selbst kann bei
+    # echtem ReDoS haengen — deshalb klein (1 KB) und nur einmal je Muster.
+    canary = "a" * CANARY_CHARS
+    slow: set[str] = set()
+    for pattern, matcher in usable:
+        started = time.monotonic()
+        for _ in itertools.islice(matcher.finditer(canary), 3):
+            pass
+        if time.monotonic() - started > CANARY_BUDGET:
+            pattern_id = pattern["pattern_id"]
+            slow.add(pattern_id)
+            results[pattern_id] = []
+            if status is not None:
+                status[pattern_id] = "slow_pattern"
+            logger.warning("regex_scan: Pattern %s ist zu langsam — uebersprungen",
+                           pattern_id)
+    if slow:
+        usable = [item for item in usable if item[0]["pattern_id"] not in slow]
+        globs = {k: v for k, v in globs.items() if k not in slow}
+    if not usable:
+        return results
+
     # C8: Deadline fuer den ganzen Lauf.
     deadline = time.monotonic() + max(0.0, float(timeout))
     timed_out = False
@@ -138,13 +172,25 @@ def regex_batch(
         text = _read_text(path)
         if text is None:
             continue
+        # C8: Zeilen kappen, bevor ein Muster darauf laeuft (1-MB-Zeilen).
+        truncated = False
+        if len(text) > MAX_LINE_CHARS:
+            lines = text.split("\n")
+            if any(len(line) > MAX_LINE_CHARS for line in lines):
+                text = "\n".join(line[:MAX_LINE_CHARS] for line in lines)
+                truncated = True
         for pattern, matcher in usable:
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
             pattern_id = pattern["pattern_id"]
             if len(results[pattern_id]) >= max_matches:
                 continue
             glob_check = globs[pattern_id]
             if glob_check is not None and not glob_check(path):
                 continue
+            if truncated and status is not None:
+                status.setdefault(pattern_id, "line_truncated")
             for match in matcher.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
                 evidence = " ".join(match.group(0).split())[:MAX_MATCH_CHARS]
@@ -163,8 +209,10 @@ def regex_batch(
         if status is not None:
             for pattern, _ in usable:
                 pid = pattern["pattern_id"]
+                # Ein bereits gemeldeter Status (slow_pattern/line_truncated)
+                # ist die genauere Auskunft — nicht ueberschreiben.
                 if len(results.get(pid) or []) < max_matches:
-                    status[pid] = "timeout"
+                    status.setdefault(pid, "timeout")
 
     return results
 

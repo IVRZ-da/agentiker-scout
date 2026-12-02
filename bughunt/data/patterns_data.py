@@ -34,8 +34,7 @@ class BugPattern:
                  source_finding_id: str = "",
                  match_count: int = 0, tags: Optional[list[str]] = None,
                  created_at: str = "", updated_at: str = "",
-                 frameworks: Optional[list[str]] = None,
-                 frameworks_required: bool = False):
+                 frameworks: Optional[list[str]] = None):
         self.pattern_id = pattern_id
         self.name = name
         self.category = category
@@ -57,7 +56,6 @@ class BugPattern:
         self.created_at = created_at or now
         self.updated_at = updated_at or now
         self.frameworks = frameworks or []
-        self.frameworks_required = frameworks_required
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -91,15 +89,15 @@ _SOURCE_DATA: dict | None = None
 
 def _ensure_loaded() -> None:
     """Stelle sicher dass Pattern-Daten initialisiert sind."""
-    global _SOURCE_DATA, ALL_PATTERNS, PATTERNS_BY_ID, PATTERNS_BY_CATEGORY, PRESETS, FRAMEWORK_MAP
+    global _SOURCE_DATA, ALL_PATTERNS, PATTERNS_BY_ID, PATTERNS_BY_CATEGORY, PRESETS
     if _SOURCE_DATA is not None:
         return
 
     raw = _load_patterns_json()
     _SOURCE_DATA = raw
 
-    # Globale Konstanten
-    FRAMEWORK_MAP.update(raw.get("FRAMEWORK_MAP", {}))
+    # Globale Konstanten. C13: FRAMEWORK_MAP war tote Doku (nie gelesen) und
+    # ist entfernt; der einzige wirksame Filter ist `pattern.frameworks`.
     PRESETS.update(raw.get("PRESETS", {}))
 
     # Pattern-Listen aus JSON erzeugen
@@ -126,5 +124,4 @@ def _ensure_loaded() -> None:
 ALL_PATTERNS: list[BugPattern] = []
 PATTERNS_BY_ID: dict[str, BugPattern] = {}
 PATTERNS_BY_CATEGORY: dict[str, list[BugPattern]] = {}
-FRAMEWORK_MAP: dict[str, list[str]] = {}
 PRESETS: dict[str, dict] = {}

@@ -1,5 +1,61 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.18] — 2026-12-02
+
+### Die fuenf in 0.6.17 offen gebliebenen Punkte
+
+0.6.17 hat die Bilanz korrigiert statt die Punkte zu schliessen. Diese Version
+schliesst sie — damit sind alle 34 Befunde aus Runde 2 bearbeitet.
+
+**A4-Retry.** `bug_hunt_close` setzt den Tracker nur noch zurueck, wenn der
+Endstand wirklich im Memory liegt (oder kein Backend konfiguriert ist). Vorher
+lief der Reset auch bei fehlgeschlagenem Write: der naechste Hook-Lauf fand
+keine aktive Session mehr, der Endstand war endgueltig weg. Die Antwort traegt
+jetzt `retry` und fordert zum erneuten Close auf. Der `off`-Fall meldet eigenen
+Text statt "ACHTUNG: Write fehlgeschlagen".
+
+**Analysis-Supersede.** `analysis` schreibt ueber `store.replace_origins`: ein
+neuer Turn-Stand schliesst den alten (`valid_until`), statt eine zweite gueltige
+Zeile zu erzeugen. `search(scope='analysis')` liefert damit keine konkurrierenden
+Zwischenstaende mehr. Identischer Inhalt zaehlt als gespeichert (kein
+irrefuehrendes "Write fehlgeschlagen" plus Retry, der nichts aendern kann).
+
+**C8-Hartbudget.** Drei Schutzschichten statt einer: Zeilen ueber 20 000 Zeichen
+werden gekappt (Status `line_truncated`, nur fuer Patterns, die die Datei
+wirklich scannen), jedes Muster laeuft einmal gegen eine 1-KB-Kanarie
+(`slow_pattern` bei >200 ms), und die Deadline wird zusaetzlich pro Muster
+geprueft. Ein vorhandener Status wird von `timeout` nicht ueberschrieben.
+Grenze: echtes ReDoS (`(a+)+b`) haengt auch die Kanarie — dagegen hilft nur
+Prozess-Isolation, die bewusst nicht eingebaut ist.
+
+**B11-Schema-Drift.** `bug_hunt_fix` behauptet keinen Statuswechsel mehr: es
+persistiert die Anweisung als `suggested_fix`, laesst den Status und nennt
+`finding_status`/`suggested_fix_saved`. `history` deklariert `path`/`symbol`,
+`pattern` deklariert `filter_pattern_id`. `status`/`suggested_fix`/`evidence`
+und `auto_deduce` sind aus `finding`/`pattern` **entfernt** statt deklariert —
+sonst haette das 8-Parameter-Budget (R5) nicht gehalten; den Status setzt
+`triage`, den Fix `fix`, den Beleg traegt `description`. Das `category`-Enum ist
+jetzt exakt `core.FINDING_CATEGORIES` (vorher geraten: `backend`/`frontend`
+wurden abgelehnt, `code-quality` fehlte).
+
+**A8.** `DOMAINS` ist die einzige Quelle (Loop im Session-Ende, jede Domain mit
+eigenem `try`); `memory_hint` und `persist_analysis_session` sind geloescht.
+Dieselbe Domain hat damit genau einen Handler.
+
+**C13/C14/C15.** `FRAMEWORK_MAP`, `frameworks_required` und das nie gelesene
+`PRESETS.frameworks` sind aus JSON und Code entfernt — `pattern.frameworks` ist
+der einzige wirksame Filter. Vier Anker-Patterns treffen wieder: C007
+`\bprint\(`, C011 `\bassert\b`, T003 `:\s*any\b|\bas\s+any\b`; C009 laeuft
+ueber die Regex-Engine mit `(?s)`, weil `except:` und `pass` in zwei Zeilen
+stehen (grep sieht nur eine). `run_grep_scan` ist ein Duennblech ueber
+`grep_batch` (ERE, `-H`, `--` vor dem Pfad, Glob ohne Pfadanteil bleibt
+rekursiv), die zweite `_parse_grep_line`-Kopie ist geloescht.
+
+### Tests
+
+2925 passed, 41 skipped. Ruff clean, Gate 0, lint_tool_contracts 0 Verstoesse,
+lint_patterns 0 Verstoesse, validate_gate 15/15, Coverage 95 %.
+
 ## [0.6.17] — 2026-12-02
 
 ### Bughunt Runde 2: alle 7 P1 und 14 P2 behoben

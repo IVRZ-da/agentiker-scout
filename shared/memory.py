@@ -105,15 +105,6 @@ def memory_available() -> bool:
         _close_store(store)
 
 
-def memory_hint(scope: str) -> str:
-    """Fertiger Hinweis fuer Antworten — nennt das fts5-Tool statt des Vorgaengers."""
-    return (
-        f"Volltextsuche ueber alle Scout-Ergebnisse: "
-        f"fts5_memory_search(query=..., scope='{scope}'). "
-        f"BM25-geordnet, mit Pfad/Zeile der Quelle."
-    )
-
-
 def _session_key(payload: dict) -> str:
     """Stabile Kennung fuer den Origin: Session-ID, sonst der Aufrufzeitpunkt.
 
@@ -147,7 +138,21 @@ def persist(domain: str, payload: dict, *, store: Any = None) -> bool:
     content = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     origin = f"scout/{domain}/{_session_key(payload)}"
     try:
-        written = store.add(content, source="memory", origin=origin, scope=domain)
+        if domain == "analysis":
+            # A7-Rest: ein neuer Turn-Stand ERSETZT den alten (valid_until),
+            # statt eine zweite gueltige Fassung anzulegen. Sonst liefert
+            # search(scope='analysis') Zwischenstaende als konkurrierende
+            # Wahrheiten. Idempotent: identischer Inhalt schreibt nichts.
+            stats = store.replace_origins(
+                {origin: [{"content": content, "source": "memory", "scope": domain}]})
+            changed = sum(int(stats.get(k, 0) or 0)
+                          for k in ("added", "removed", "superseded", "reactivated"))
+            # Kein Delta heisst: der Stand IST bereits gespeichert. `False` hier
+            # haette on_session_end "Write fehlgeschlagen" loggen lassen und die
+            # Session fuer einen Retry offen gehalten, der nichts aendern kann.
+            written = changed or True
+        else:
+            written = store.add(content, source="memory", origin=origin, scope=domain)
     except Exception as exc:  # noqa: BLE001 - Persistenz darf nichts kippen
         _warn_once(f"add fuer {domain} fehlgeschlagen: {exc}")
         written = None
@@ -354,13 +359,24 @@ def on_session_end(**kwargs: Any) -> None:
     store = _open_store()
     if store is None:
         return  # _open_store hat bereits gewarnt
-    analysis_written = False
+    # A8: DOMAINS ist die einzige Quelle — die drei Aufrufe standen hier
+    # hart kodiert, die Konstante war unbenutzt.
+    _persisters = {
+        "analysis": persist_analysis,
+        "bughunt": persist_bughunt,
+        "research": persist_research,
+    }
+    written: dict[str, bool] = {}
     try:
-        analysis_written = persist_analysis(store=store)
-        persist_bughunt(store=store)
-        persist_research(store=store)
+        for domain in DOMAINS:
+            try:
+                written[domain] = bool(_persisters[domain](store=store))
+            except Exception as exc:  # noqa: BLE001 — eine Domain darf die anderen nicht kippen
+                written[domain] = False
+                logger.debug("scout.memory: persist(%s) fehlgeschlagen: %s", domain, exc)
     finally:
         _close_store(store)
+    analysis_written = written.get("analysis", False)
     # A6: nur nach bestaetigtem Write zuruecksetzen. Vorher verwarf ein
     # transienter Store-Fehler (Lock, disk I/O) die Analyse des Turns endgueltig.
     if analysis_written:

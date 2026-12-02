@@ -27,6 +27,18 @@ class FakeStore:
                            "origin": origin, "scope": scope})
         return len(self.added)
 
+    def replace_origins(self, mapping, seen=None):
+        # A7-Rest: analysis schreibt ueber replace_origins (Supersede).
+        if self.fail:
+            raise RuntimeError("DB gesperrt")
+        added = 0
+        for origin, items in mapping.items():
+            for item in items:
+                self.add(item.get("content", ""), source=item.get("source", "manual"),
+                         origin=origin, scope=item.get("scope", ""))
+                added += 1
+        return {"added": added, "removed": 0, "superseded": 0, "reactivated": 0}
+
     def search(self, query, limit=6, scope="", skill="", include_superseded=False):
         self.searches.append((query, scope, limit))
         return [{"content": "treffer", "scope": scope}]
@@ -134,12 +146,6 @@ def test_search_memory_passes_scope(fake_store):
     hits = memory.search_memory("n1 query", scope="research", limit=3)
     assert hits and fake_store.searches == [("n1 query", "research", 3)]
     assert fake_store.closed is True
-
-
-def test_memory_hint_names_fts5_tool():
-    hint = memory.memory_hint("research")
-    assert "fts5_memory_search" in hint
-    assert "scope='research'" in hint
 
 
 def test_memory_available_reads_and_closes_the_store(fake_store):
@@ -297,3 +303,30 @@ def test_domains_persist_end_to_end(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS" in result.stdout
+
+
+def test_analysis_write_supersedes_the_previous_state(tmp_path):
+    """A7-Rest: ein neuer Turn-Stand ersetzt den alten statt ihn zu verdoppeln."""
+    from fts5_memory.store import Store
+
+    import scout.shared.memory as memory_mod
+    from scout.analysis.analysis_session import _analysis_session
+
+    db = tmp_path / "supersede.db"
+    store = Store(db_path=db)
+    try:
+        _analysis_session.reset()
+        _analysis_session.start("code", "erste Anfrage")
+        assert memory_mod.persist_analysis(store=store) is True
+        assert len(Store(db_path=db).search("analysis", limit=10, scope="analysis")) == 1
+
+        # Neuer Stand derselben Session: der alte wird geschlossen (valid_until).
+        _analysis_session.tools_used.append("code_search")
+        assert memory_mod.persist_analysis(store=store) is True
+        hits = Store(db_path=db).search("analysis", limit=10, scope="analysis")
+        assert len(hits) == 1, hits
+        # tools_used ist die Anzahl, nicht die Namen — der neue Stand hat 1.
+        assert '"tools_used": 1' in hits[0]["content"]
+        _analysis_session.reset()
+    finally:
+        store.close()

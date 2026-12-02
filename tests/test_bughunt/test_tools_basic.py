@@ -314,7 +314,11 @@ class TestBugHuntClose:
         assert loaded.summary == "Done"
 
     def test_close_resets_tracker(self, monkeypatch, tmp_path):
+        """A4: Reset nur nach bestaetigtem Write (oder ohne Backend)."""
         mt = _mock_core(monkeypatch, tmp_path)
+        import scout.shared.memory as memory_mod
+        monkeypatch.setattr(memory_mod, "persist_bughunt",
+                            lambda store=None, session=None: True)
         import bughunt_core as bc
         from bughunt_core import BugHuntSession
         s = BugHuntSession(project="/test")

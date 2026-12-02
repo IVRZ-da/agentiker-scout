@@ -10,7 +10,7 @@ class TestParseGrepLine:
     """_parse_grep_line — einzelne grep-Zeile parsen."""
 
     def test_normal_line(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         result = _parse_grep_line("src/file.ts:42:const x = 1")
         assert result is not None
         assert result["file"] == "src/file.ts"
@@ -18,7 +18,7 @@ class TestParseGrepLine:
         assert result["match"] == "const x = 1"
 
     def test_line_with_colon_in_path(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         # Windows-Pfad mit Doppelpunkt
         result = _parse_grep_line("C:\\\\src\\\\file.ts:10:hello world")
         assert result is not None
@@ -26,23 +26,23 @@ class TestParseGrepLine:
         assert result["line"] == 10
 
     def test_empty_line(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         assert _parse_grep_line("") is None
 
     def test_binary_file_warning(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         assert _parse_grep_line("Binary file matches") is None
 
     def test_no_match_pattern(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         assert _parse_grep_line("just some text without line number") is None
 
     def test_long_match_truncated(self):
-        from scout.bughunt.bughunt_scanrunner import _parse_grep_line
+        from scout.shared.grep_batch import _parse_grep_line  # C15: eine Quelle
         long = "f.ts:1:" + "x" * 500
         result = _parse_grep_line(long)
         assert result is not None
-        assert len(result["match"]) <= 200
+        assert len(result["match"]) <= 300
 
 
 # ═══════════════════════════════════════════════════════════════════════

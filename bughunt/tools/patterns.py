@@ -77,7 +77,7 @@ def _pattern_save_from_session(args: dict, core) -> str:
     finding_id = args.get("finding_id", "").strip()
     if not finding_id:
         return base._err("finding_id ist erforderlich")
-    auto_deduce = args.get("auto_deduce", True)
+    auto_deduce = True  # B11/R5: kein Parameter mehr (war default True)
 
     session = core.load_session(session_id)
     if not session:

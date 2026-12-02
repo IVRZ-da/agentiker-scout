@@ -86,11 +86,58 @@ def test_close_persists_final_state(core, monkeypatch):
 def test_close_reports_failed_persistence(core, monkeypatch):
     import scout.shared.memory as memory_mod
     monkeypatch.setattr(memory_mod, "persist_bughunt", lambda store=None, session=None: False)
+    monkeypatch.setattr(memory_mod, "backend", lambda: "fts5")
+
+    class SpyTracker:
+        """Nur reset() zaehlt; alles andere (track_file, attach) ist ein No-Op."""
+
+        def __init__(self):
+            self.resets = 0
+
+        def reset(self):
+            self.resets += 1
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    spy = SpyTracker()
+    monkeypatch.setattr(core, "get_tracker", lambda: spy)
 
     sid, _ = _new_session(core)
     result = _call(session_tools.bug_hunt_close, {"session_id": sid})
     assert result["persisted"] is False
     assert "fehlgeschlagen" in result["instruction"]
+    # A4: ohne Write kein Reset — der Tracker bleibt fuer den Retry aktiv.
+    assert "retry" in result
+    assert spy.resets == 0
+
+
+def test_close_resets_tracker_when_backend_is_off(core, monkeypatch):
+    """Ohne Backend gibt es keinen Write zu retten — Reset muss trotzdem laufen."""
+    import scout.shared.memory as memory_mod
+    monkeypatch.setattr(memory_mod, "persist_bughunt", lambda store=None, session=None: False)
+    monkeypatch.setattr(memory_mod, "backend", lambda: "off")
+
+    class SpyTracker:
+        """Nur reset() zaehlt; alles andere (track_file, attach) ist ein No-Op."""
+
+        def __init__(self):
+            self.resets = 0
+
+        def reset(self):
+            self.resets += 1
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    spy = SpyTracker()
+    monkeypatch.setattr(core, "get_tracker", lambda: spy)
+
+    sid, _ = _new_session(core)
+    result = _call(session_tools.bug_hunt_close, {"session_id": sid})
+    assert result["persisted"] is False
+    assert "retry" not in result
+    assert spy.resets == 1
 
 
 # ─── B7: close schweigt nicht ueber offene Findings ──────────────────────

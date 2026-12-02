@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2961%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2966%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.17
+**Version:** 0.6.18
 
-**Tests:** 2961 tests
+**Tests:** 2966 tests
 
 **Tools (50):**
 
@@ -119,7 +119,7 @@ bug_hunt_pattern(action="list_categories")
 | `bug_hunt_scan` | Run the automated pattern scan against a project and create findings from matches. |
 | `bug_hunt_triage` | Classify findings: set a workflow status (triaged, false_positive, fixed, . |
 | `bug_hunt_verify` | Mark findings as verified after you reproduced or confirmed them. |
-| `bug_hunt_fix` | Record that a finding was fixed, with the fix description and optional commit reference. |
+| `bug_hunt_fix` | Build a fix prompt for one finding (and optionally persist a manual instruction as suggested_fix). |
 | `bug_hunt_report` | Render the session report as markdown or JSON, optionally grouped by severity, category or file. |
 | `bug_hunt_export` | Export a session report to a file on disk. |
 | `bug_hunt_history` | List past bug-hunt sessions with project, date, status and finding counts. |
@@ -150,6 +150,27 @@ bug_hunt_pattern(action="list_categories")
 | `research_verify` | Check every source URL of a stored research and flag findings without a URL. |
 
 ### Recent Changelog
+
+## [0.6.18] — 2026-12-02
+
+### Die fuenf in 0.6.17 offen gebliebenen Punkte
+
+0.6.17 hat die Bilanz korrigiert statt die Punkte zu schliessen. Diese Version
+schliesst sie — damit sind alle 34 Befunde aus Runde 2 bearbeitet.
+
+**A4-Retry.** `bug_hunt_close` setzt den Tracker nur noch zurueck, wenn der
+Endstand wirklich im Memory liegt (oder kein Backend konfiguriert ist). Vorher
+lief der Reset auch bei fehlgeschlagenem Write: der naechste Hook-Lauf fand
+keine aktive Session mehr, der Endstand war endgueltig weg. Die Antwort traegt
+jetzt `retry` und fordert zum erneuten Close auf. Der `off`-Fall meldet eigenen
+Text statt "ACHTUNG: Write fehlgeschlagen".
+
+**Analysis-Supersede.** `analysis` schreibt ueber `store.replace_origins`: ein
+neuer Turn-Stand schliesst den alten (`valid_until`), statt eine zweite gueltige
+Zeile zu erzeugen. `search(scope='analysis')` liefert damit keine konkurrierenden
+Zwischenstaende mehr. Identischer Inhalt zaehlt als gespeichert (kein
+irrefuehrendes "Write fehlgeschlagen" plus Retry, der nichts aendern kann).
+
 
 ## [0.6.17] — 2026-12-02
 
@@ -190,27 +211,6 @@ Jetzt:
   ist nichts.
 - Docstring und Zählung nennen wieder die echten 14 Checks (die Aufzählung war
   seit dem Gate-Einbau bei 11 stehengeblieben).
-
-## [0.6.15] — 2026-12-02
-
-### Release-Nacharbeiten zu 0.6.14
-
-Der 0.6.14-Eintrag beschrieb nur die Hälfte des Commits, die README blieb auf
-0.6.13 mit `Tests: ?` stehen, und eine Regeneration hätte das Migrationsgate rot
-gemacht. Nachgezogen:
-
-- `README.md` neu generiert: Version 0.6.15, Testzahl statt `?`. Ursache für das
-  `?` war derselbe PYTHONPATH-Fehler wie im Pre-Commit-Hook — der
-  README-Generator startete pytest ohne gesäuberte Umgebung und erbte das
-  defekte `hypothesis` aus dem Hermes-Install-Venv.
-- Das Gate kennt jetzt **eingebettete Historie**: In der README gilt nur der
-  Abschnitt ab `### Recent Changelog` bis zum Ende des AUTO-Blocks als
-  Historie. Der Rest der Datei wird weiter geprüft — die README ist damit kein
-  Freipass, und „aktuelle README" und „grünes Gate" sind gleichzeitig erreichbar.
-  Der Selftest deckt beide Seiten ab (Verstoß vor dem Block wird gemeldet,
-  Zitat im Block nicht).
-- `skills/SKILL.md`: `grep_batch` lief seit 0.6.14 mit `-E` (ERE) plus
-  Fixed-String-Fallback, stand aber noch als BRE beschrieben — das war der
 
 <!-- END README_AUTO -->
 

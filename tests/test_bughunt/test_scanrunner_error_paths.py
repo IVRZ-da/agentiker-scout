@@ -6,7 +6,6 @@ Die grep-Fehlerpfade muessen degradieren statt zu werfen.
 """
 from __future__ import annotations
 
-import subprocess
 import sys
 
 from scout.bughunt.bughunt_scanrunner import (
@@ -43,38 +42,42 @@ class TestGetResultText:
         assert _get_result_text({"irgendwas": 1}) == ""
 
 
-class TestGrepScanErrorPaths:
-    def test_timeout_returns_empty(self, monkeypatch):
-        def timeout(*args, **kwargs):
-            raise subprocess.TimeoutExpired(cmd="grep", timeout=1)
+class TestGrepScanDelegates:
+    """C15: run_grep_scan ist ein Duennblech ueber die gemeinsame Engine.
 
-        monkeypatch.setattr("scout.bughunt.bughunt_scanrunner.subprocess.run", timeout)
-        assert run_grep_scan("x", "", "/tmp", timeout=1) == []
+    Die Fehlerpfade (Timeout, fehlendes grep, rc=2) liegen in
+    ``shared.grep_batch`` und sind in ``tests/test_grep_batch.py`` geprueft —
+    die Kopie hier hatte eigene (BRE, --include aus dem Pfadanteil, kein -H).
+    """
 
-    def test_missing_binary_returns_empty(self, monkeypatch):
-        def missing(*args, **kwargs):
-            raise FileNotFoundError("kein grep")
+    def test_delegates_to_grep_batch(self, monkeypatch, tmp_path):
+        (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+        import scout.shared.grep_batch as gb
 
-        monkeypatch.setattr("scout.bughunt.bughunt_scanrunner.subprocess.run", missing)
-        assert run_grep_scan("x", "", "/tmp", timeout=1) == []
+        seen = {}
 
-    def test_unexpected_error_returns_empty(self, monkeypatch):
-        def boom(*args, **kwargs):
-            raise OSError("kaputt")
+        def fake_batch(patterns, root, **kwargs):
+            seen["patterns"] = patterns
+            seen["root"] = root
+            return {"_legacy": [{"file": "a.py", "line": 1, "match": "x"}]}
 
-        monkeypatch.setattr("scout.bughunt.bughunt_scanrunner.subprocess.run", boom)
-        assert run_grep_scan("x", "", "/tmp", timeout=1) == []
+        monkeypatch.setattr(gb, "grep_batch", fake_batch)
+        out = run_grep_scan("x", "*.py", str(tmp_path))
 
-    def test_nonzero_exit_returns_empty(self, monkeypatch):
-        class Proc:
-            returncode = 2
-            stdout = ""
-            stderr = "syntax error"
+        assert out == [{"file": "a.py", "line": 1, "match": "x"}]
+        assert seen["root"] == str(tmp_path)
+        # Ein Glob ohne Pfadanteil bleibt rekursiv (Legacy-Vertrag).
+        assert seen["patterns"][0]["scan_file_glob"] == "**/*.py"
 
-        monkeypatch.setattr(
-            "scout.bughunt.bughunt_scanrunner.subprocess.run", lambda *a, **k: Proc()
-        )
-        assert run_grep_scan("x", "", "/tmp", timeout=1) == []
+    def test_glob_with_a_path_is_kept_as_is(self, monkeypatch, tmp_path):
+        import scout.shared.grep_batch as gb
+
+        seen = {}
+        monkeypatch.setattr(gb, "grep_batch",
+                            lambda patterns, root, **kw: seen.setdefault(
+                                "glob", patterns[0]["scan_file_glob"]) and {} or {})
+        run_grep_scan("x", "src/**/*.ts", str(tmp_path))
+        assert seen["glob"] == "src/**/*.ts"
 
 
 class TestMcpAvailability:

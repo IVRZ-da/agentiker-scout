@@ -13,12 +13,10 @@ Treffer aus ``node_modules``, ``dist`` oder ``.venv``.
 import json
 import logging
 import re
-import subprocess
-from typing import Any, Optional
+from typing import Any
 
-from scout.shared.grep_batch import grep_batch
+from scout.shared.grep_batch import grep_batch  # C15: eine Kopie
 from scout.shared.regex_scan import regex_batch
-from scout.shared.scan_paths import build_exclude_flags
 
 logger = logging.getLogger(__name__)
 
@@ -31,66 +29,30 @@ SEVERITY_ICONS = {"P0": "[P0]", "P1": "[P1]", "P2": "[P2]", "P3": "[P3]", "INFO"
 
 def run_grep_scan(scan_query: str, scan_file_glob: str,
                   project_root: str, timeout: int = 30) -> list[dict]:
-    """Execute a grep scan and return structured matches.
+    """Ein Lauf ueber die gemeinsame grep-Engine (C15).
 
-    Args:
-        scan_query: Regex pattern to search for.
-        scan_file_glob: Glob pattern for files to include (e.g. '**/*.ts').
-        project_root: Absolute path to the project root.
-        timeout: Max seconds for grep to run.
+    Delegiert an ``shared.grep_batch``. Die frueheren Eigenheiten (BRE statt
+    ERE, ``--include`` aus dem Pfadanteil, kein ``-H``) traten nur hier auf —
+    und wer diese Funktion aufrief, bekam sie zurueck.
 
     Returns:
-        List of dicts with keys: file, line, match, context
+        Liste von Dicts mit ``file``, ``line``, ``match``.
     """
-    results = []
-    try:
-        # Build --include flags from glob pattern
-        include_flag = []
-        if scan_file_glob:
-            # Handle patterns like **/*.ts → *.ts für grep --include
-            # or **/*.{ts,tsx} → separate includes
-            pattern = scan_file_glob.replace("**/", "")
-            if "{" in pattern and "}" in pattern:
-                # Multiple extensions: {ts,tsx} → --include=*.ts --include=*.tsx
-                parts = pattern.split("{", 1)
-                prefix = parts[0]
-                extensions = parts[1].split("}", 1)[0].split(",")
-                for ext in extensions:
-                    include_flag.extend(["--include", f"{prefix}{ext}"])
-            else:
-                include_flag = ["--include", pattern]
+    from scout.shared.grep_batch import grep_batch  # C15: eine Kopie
 
-        # Review #157391 (Empfehlung): "-e <muster>" + "--" vor dem Pfad, damit ein
-        # gespeichertes Pattern, das mit "-" beginnt, nicht als grep-Option gilt.
-        cmd = ["grep", "-rnI", *include_flag, *build_exclude_flags(),
-               "-e", scan_query, "--", project_root]
-        logger.debug("Scan-Runner: %s", " ".join(str(c) for c in cmd))
-
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-
-        if proc.returncode == 0 or proc.returncode == 1:
-            # 0 = matches found, 1 = no matches (not an error)
-            for line in proc.stdout.splitlines():
-                match = _parse_grep_line(line)
-                if match:
-                    results.append(match)
-        else:
-            logger.warning("grep exit code %d: %s", proc.returncode,
-                           proc.stderr[:200] if proc.stderr else "")
-
-    except subprocess.TimeoutExpired:
-        logger.warning("grep scan timed out after %ds: %s", timeout, scan_query[:50])
-    except FileNotFoundError:
-        logger.warning("grep not found on system")
-    except Exception as e:
-        logger.warning("grep scan failed: %s", e)
-
-    return results
+    # Ein Glob ohne Pfadanteil war hier immer rekursiv ("*.ts" traf auch
+    # src/app.ts). Seit dem Relativpfad-Umbau (C7) trifft "*.ts" nur die
+    # oberste Ebene — fuer den Legacy-Aufruf bleibt der alte Vertrag.
+    file_glob = scan_file_glob
+    if file_glob and "/" not in file_glob:
+        file_glob = f"**/{file_glob}"
+    batch = grep_batch(
+        [{"pattern_id": "_legacy", "scan_query": scan_query,
+          "scan_file_glob": file_glob}],
+        project_root,
+        timeout=float(timeout),
+    )
+    return batch.get("_legacy", [])
 
 
 # ---------------------------------------------------------------------------
@@ -402,32 +364,6 @@ def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
         return {"findings": findings, "tool_status": "ok", "raw_count": len(findings)}
 
     return {"findings": [], "tool_status": last_error or "keine Antwort"}
-
-
-def _parse_grep_line(line: str) -> Optional[dict]:
-    """Parse a single grep output line into a structured result.
-
-    Format: filepath:line:content
-    Handles edge cases like colons in filepaths and binary warnings.
-    """
-    line = line.strip()
-    if not line or "Binary file" in line:
-        return None
-
-    # Find first colon with digits after it (format: file:line:content)
-    match = re.match(r"^(.+?):(\d+):(.*)$", line)
-    if not match:
-        return None
-
-    filepath = match.group(1)
-    line_num = int(match.group(2))
-    content = match.group(3).strip()
-
-    return {
-        "file": filepath,
-        "line": line_num,
-        "match": content[:200],  # Truncate long matches
-    }
 
 
 def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:

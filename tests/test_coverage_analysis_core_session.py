@@ -1,13 +1,13 @@
-"""Findings-Aggregation und Session-Persistenz in ``analysis_core``.
+"""Findings-Aggregation und Session-Zustand in ``analysis_core``.
 
-Zwei Hook-Pfade, die bisher nie liefen:
+Zwei Pfade, die bisher nie liefen:
 
 * ``_aggregate_findings`` für ``code_cycle_detector`` — Zyklen landen als
-  Zähler plus Detail-Liste (max. 5) in der Session;
-* ``persist_analysis_session`` — Guard für inaktive Sessions und Session ohne
-  Tool-Calls (wird verworfen statt persistiert).
+  Zähler plus Detail-Liste (max. 5) in der Session.
 
-Die globale ``_analysis_session`` wird nach jedem Test zurückgesetzt.
+Die globale ``_analysis_session`` wird nach jedem Test zurückgesetzt. Die
+Persistenz liegt seit 0.6.18 ausschliesslich in ``scout.shared.memory``
+(``on_session_finalize``); ``persist_analysis_session`` gibt es nicht mehr.
 """
 
 from __future__ import annotations
@@ -44,23 +44,3 @@ class TestAggregateCycles:
         core._aggregate_findings("code_cycle_detector", {}, {"cycles": []})
 
         assert "cycles" not in core._analysis_session.findings
-
-
-class TestPersistSession:
-    def test_inactive_session_is_ignored(self):
-        """Ohne aktive Session passiert nichts — kein Dispatch, kein Reset."""
-        core._analysis_session.reset()
-
-        core.persist_analysis_session()
-
-        assert core._analysis_session.active is False
-        assert core._analysis_session.tools_used == []
-
-    def test_session_without_tool_calls_is_discarded(self):
-        core._analysis_session.start("code", "nur gestartet, nichts benutzt")
-
-        core.persist_analysis_session()
-
-        assert core._analysis_session.active is False
-        assert core._analysis_session.intent == ""
-        assert core._analysis_session.tools_used == []

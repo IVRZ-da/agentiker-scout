@@ -253,7 +253,9 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   `op=triage` schliessen. Vollständig, ohne Truncation und billiger als jede
   Tool-Ausgabe; die Session-ID steht in der Antwort von `op=start`.
 - **Findings sofort mit `bug_hunt_finding` festhalten** (Severity, `file`,
-  `line`, `evidence` als echter Code/Befehl, `suggested_fix`). Sammeln und am
+  `line`, `description` — dort hinein gehoert der echte Code/Befehl; `evidence`
+  gibt es seit 0.6.18 nicht mehr als Parameter, der Handler setzt es auf
+  `description`. Den Fix-Vorschlag setzt `bug_hunt_fix`). Sammeln und am
   Ende schreiben verliert die Belege bei Kontextkompression. **Schreibvorgaenge
   auf derselben Session serialisieren:** bis 0.6.13 machte jeder Call load →
   mutieren → save auf alles, ohne Locking; zwei parallele `op=finding`/`op=triage`
@@ -265,11 +267,13 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
 - **`category` und `severity` sind geschlossene Enums, keine Freitextfelder.** Ein
   Finding mit `category="data-integrity"` oder `severity="P4"` wird abgelehnt
   („Ungültige category") und kostet eine Runde pro Versuch — bei vier Findings im
-  Block sind das vier Fehlschläge. Gültige Kategorien: `code-quality`, `security`,
-  `custom`, `cpp`, `go`, `java`, `medusa-admin-ui`, `react-next`, `ruby`, `rust`,
-  `typescript`. Severity nur `P0`, `P1`, `P2`, `P3`, `INFO` — **ein P4 gibt es
-  nicht**, Härtung und Kosmetik laufen als `INFO`. Die Liste zur Laufzeit holen:
-  `bughunt(op="pattern", action="list_categories")`. Die Kategorie des *Patterns*
+  Block sind das vier Fehlschläge. Gültige **Finding**-Kategorien: `admin-ui`,
+  `code-quality`, `database`, `dependency`, `other`, `performance`, `react-next`,
+  `security`, `testing`, `typescript` (= `core.FINDING_CATEGORIES`, auch das
+  Schema-Enum). Severity nur `P0`, `P1`, `P2`, `P3`, `INFO` — **ein P4 gibt es
+  nicht**, Härtung und Kosmetik laufen als `INFO`. `pattern action=list_categories`
+  liefert dagegen die **Pattern**-Kategorien (`cpp`, `go`, `java`, `rust`, …) —
+  die sind fuer Findings ungueltig. Die Kategorie des *Patterns*
   (S0xx → `security`) ist nicht die Kategorie des *Findings*: ein Logik- oder
   Datenverlust-Befund bleibt `code-quality`, auch wenn der Scan ihn unter
   `security` gefunden hat.
@@ -355,7 +359,14 @@ Runde Regressionen der Fixes der Runde davor.
   Logik (Glob-Umbau, Escaping, Pfadbau) im Testskript nachtippt, belegt seinen
   Nachbau: beim Nachbau des `--include`-Umbaus fehlte die `{}`-Verzweigung, das
   Ergebnis war 0 Treffer und der Befund waere falsch gewesen. `runner.run_grep_scan(...)`
-  selbst importieren und aufrufen.
+  selbst importieren und aufrufen. Seit 0.6.18 ist der Runner ein Duennblech ueber
+  `shared.grep_batch` (eine Engine, ERE, `-H`, `--` vor dem Pfad) — ein Glob ohne
+  Pfadanteil wird dort zu `**/<glob>`, weil der Legacy-Aufruf rekursiv war.
+- **Eine Pattern-Bibliothek, zwei Engines.** `grep` sieht eine Zeile, `regex`
+  den ganzen Text. Ein Muster wie `except:` + `pass` in der Folgezeile kann
+  strukturell nie per grep treffen — es gehoert auf `scan_type: regex` mit
+  `(?s)`. Und ein Anker auf Spalte 0 (`^print\(`) trifft keinen eingerueckten
+  Code: `\bprint\(`. Jedes Pattern braucht einen Fixture-Test, der es findet.
 - **Im persistenten `execute_code`-Kernel gepatchte Modulglobals zuruecksetzen.**
   `persistence.SESSIONS_DIR = tmp` gilt fuer alle spaeteren Calls desselben Kernels;
   danach antwortet jeder Handler „Session nicht gefunden", was wie Datenverlust
@@ -578,6 +589,16 @@ statt „Pflichtparameter fehlt" — ein Datenverlust-Eindruck statt einer Einga
 erhalten)` zurueckgewiesen — sonst laeuft `None` in `.strip()` des Handlers und wird zum
 AttributeError, den der Dispatcher als Tool-Fehler ausgibt.
 
+**Ein Schema-Parameter kostet Budget — oft ist der Handler-Parameter der Fehler, nicht die
+Deklaration.** `scripts/lint_tool_contracts.py` erzwingt hoechstens 8 Parameter pro Tool (R5).
+Schema-Drift laesst sich deshalb nicht immer durch Nachdeklarieren schliessen: `bug_hunt_finding`
+landete mit `status`/`suggested_fix`/`evidence` bei 11. Dann den Lese-Pfad entfernen (Status setzt
+`triage`, den Fix-Vorschlag `fix`, der Codeauszug faellt auf `description` zurueck) und nur
+deklarieren, was keinen zweiten Weg hat (`path`/`symbol` in `history`, `filter_pattern_id` in
+`pattern`). Vor dem Entfernen die Aufrufer zaehlen (`search_files` nach dem Parameter): ein Filter,
+den ein Test ausuebt, bleibt im Code und im Schema — sonst wird aus Schema-Drift ein
+Funktionsverlust.
+
 ### Store-Umbau: persistence.py (Atomaritaet, Locking, Merge)
 
 Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten daran:
@@ -674,13 +695,23 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   `inspect.signature`), danach im Test mindestens EINEN Pfad gegen das echte Objekt
   fahren (`_analysis_session.start(...)`, `BugHuntSession.from_dict(...)`) statt nur
   gegen ein Fake-Modul: ein Fake mit den erwarteten Attributen zertifiziert die
-  Annahme des Testautors, nicht die API. Dasselbe gilt fuer Werte: `to_dict()` liefert
+  Annahme des Testautors, nicht die API. Das gilt auch fuer den EIGENEN Fix: wer
+  `_get_analysis_session` im Test monkeypatcht und dort `analysis_id`/`started_at`
+  erfindet, pinnt die Attrappe — im echten Pfad fiel der Origin auf den Intent
+  zurueck und die zweite Session wurde still verschluckt. Die Funktion, die gerade
+  repariert wird, im Test nicht ersetzen; den echten Start (`_analysis_session.start(...)`)
+  fahren und die ID von dort lesen. Dasselbe gilt fuer Werte: `to_dict()` liefert
   je nach Modell kein `findings_count`, also aus `len(findings)` rechnen.
 - **Zwei Handler mit unterschiedlichem Payload im selben Scope erzeugen divergierende
-  Eintraege.** `persist_analysis_session` (analysis_core) und `memory.persist_analysis`
-  schrieben beide nach `scope="analysis"` mit verschiedenen Feldern — der eine war nur
-  nie registriert. Alten Handler auf den neuen **delegieren**, nicht den Payload
-  kopieren; sonst entstehen beim Nachregistrieren zwei Eintraege pro Session.
+  Eintraege.** Deshalb gibt es genau einen: `memory.persist_analysis` schreibt nach
+  `scope="analysis"`. Der alte `persist_analysis_session` in `analysis_core` (nie
+  registriert, haette beim Nachregistrieren doppelt geschrieben) und `memory_hint`
+  (nie aufgerufen) sind entfernt. Eine Domain, ein Handler, ein Payload.
+- **Ein neuer Turn-Stand ist kein neuer Fakt.** `analysis` schreibt ueber
+  `store.replace_origins` statt `add`: der alte Stand wird `valid_until`, der neue
+  gueltig. Ohne das liefert `search(scope='analysis')` Zwischenstaende als
+  konkurrierende Wahrheiten. `DOMAINS` ist die einzige Quelle fuer den Loop im
+  Session-Ende — die drei Aufrufe standen vorher hart kodiert daneben.
 - **Nach dem Persistieren die Session zuruecksetzen — aber nur nach bestaetigtem Write.**
   Ohne Reset bleibt sie `active`, und der naechste Lauf schreibt sie mit neuem Origin erneut
   (E2E: zwei Laeufe = zwei Eintraege). Ein Reset im `finally` verwirft die Analyse aber auch
@@ -691,9 +722,12 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   danach keine aktive Session mehr; ohne eigenen Write bleibt der Memory-Eintrag der Stand des
   letzten Turns — `status=closed` und `summary` landen nie, obwohl die Antwort „liegt im Memory"
   behauptet. Payload um `status`/`summary`/`closed_at` erweitern (sonst ist der Endstand nicht vom
-  Zwischenstand einer offenen Session zu unterscheiden), in der Antwort `persisted: false` melden,
+  Zwischenstand einer offenen Session zu unterscheiden),  in der Antwort `persisted: false` melden,
   wenn der Write scheiterte, und bei offenen Findings eine Warnung mitschicken statt „freeze" zu
-  versprechen (Close blockiert keine weiteren Aenderungen).
+  versprechen (Close blockiert keine weiteren Aenderungen). Der Tracker wird nur
+  zurueckgesetzt, wenn der Write bestaetigt ist (oder `memory.backend() == "off"`);
+  nach einem Fehlschlag bleibt er aktiv und die Antwort traegt `retry` — sonst ist
+  der Endstand fuer immer weg, weil der naechste Hook-Lauf keine Session mehr findet.
 - **Json-Antworten duplizieren keine Nutzlast.** `groups` beim Report traegt nur die Finding-IDs;
   die Finding-Dicts stehen bereits unter `findings` — eine zweite Kopie verdoppelt die
   Antwortgroesse einer grossen Session und laesst im `concise`-Modus die Summe der Gruppen von
@@ -839,8 +873,15 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   Runner „ℹ️ Keine Treffer" fuer einen Scan, der nie lief — bei abgelaufenem Budget, bei
   `project_root` ohne Verzeichnis (jeder grep rc=2) und bei unlesbarem Baum. Den Status
   IMMER durchreichen (auch bei Regex-Patterns) und im Report als „KEINE Aussage moeglich"
-  ausweisen; `regex_batch` braucht dafuer ein echtes Zeitbudget, sonst haengt ein
-  backtracking-intensives Muster bis zum Host-Timeout.
+  ausweisen;  `regex_batch` braucht dafuer ein echtes Zeitbudget, sonst haengt ein
+  backtracking-intensives Muster bis zum Host-Timeout. Das Budget hat drei Teile:
+  Zeilen ueber `MAX_LINE_CHARS` (20 000) werden gekappt (Status `line_truncated` —
+  auf einer 1-MB-Zeile bekommt `[^;]{0,400}?` an jeder Position 400 Anlaeufe), jedes
+  Muster laeuft einmal gegen eine 1-KB-Kanarie (`slow_pattern` bei >0,2 s) und die
+  Deadline wird zusaetzlich **pro Muster** geprueft, nicht nur pro Datei. Ehrliche
+  Grenze: echtes ReDoS (`(a+)+b`) haengt auch die Kanarie — dagegen hilft nur
+  Prozess-Isolation. Das gehoert in die Limitations des Releases, nicht als
+  „geloest" in den CHANGELOG.
 - `_timeout_executor` hat 4 Worker statt 1.
 - `scripts/lint_patterns.py` erzwingt `false_positive_notes` (>= 20 Zeichen),
   eindeutige IDs und gueltige Severities. Alle 67 Patterns haben Notes.

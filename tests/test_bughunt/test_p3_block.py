@@ -1,9 +1,9 @@
-"""P3-Block aus Bughunt Runde 2: A7, B8, B9, B10, C9, C10, C11, C12.
+"""P3-Block aus Bughunt Runde 2: A7, B8, B9, B10, B11, C9, C10, C11, C12.
 
-Die uebrigen P3 (A8 memory_hint/DOMAINS, C13 FRAMEWORK_MAP/frameworks_required,
-C14 Anker-Patterns, C15 Legacy-Reste) sind bewusst nicht angefasst: sie sind
-tote Doku/Daten ohne Fehlverhalten, und C11 ist bereits korrekt (der Befund
-bezog sich auf eine aeltere Zerlegung per split(":")).
+A8 (DOMAINS/memory_hint/persist_analysis_session), C13 (FRAMEWORK_MAP/
+frameworks_required), C14 (Anker-Patterns) und C15 (Legacy-grep) sind in
+0.6.18 nachgezogen und in test_pattern_fixtures.py bzw. test_scanrunner*.py
+gepinnt. C11 war bereits korrekt (aeltere Zerlegung per split(":")).
 """
 from __future__ import annotations
 
@@ -243,3 +243,69 @@ def test_analysis_session_exposes_a_stable_id(tmp_path):
     rows = Store(db_path=db).search("analysis", limit=10, scope="analysis")
     assert len(rows) == 2, rows
     _analysis_session.reset()
+
+
+# ─── B11: Schema-Drift ──────────────────────────────────────────────────
+
+def _schema(op: str) -> dict:
+    import json as _json
+
+    path = PLUGIN_ROOT / "bughunt" / "data" / "tool_schemas.json"
+    return {e["name"]: e for e in _json.loads(path.read_text(encoding="utf-8"))}[op]["schema"]
+
+
+def test_fix_persists_the_instruction_but_not_a_status(core):
+    """B11: die Beschreibung versprach 'status fixed', der Handler setzte nichts."""
+    session = core.BugHuntSession(project=str(PLUGIN_ROOT))
+    core.save_session(session)
+    created = _call(session_tools.bug_hunt_finding, {
+        "session_id": session.session_id, "title": "exec", "severity": "P1",
+        "file": "a.py", "line": 3})
+    import json as _json
+
+    from scout.bughunt.tools import scan as scan_mod
+    raw = scan_mod.bug_hunt_fix({
+        "session_id": session.session_id, "finding_id": created["finding_id"],
+        "fix_instruction": "Ersetze exec durch execFile"})
+    out = _json.loads(raw) if isinstance(raw, str) else raw
+
+    assert out["suggested_fix_saved"] is True
+    assert out["finding_status"] == "open", "fix behauptet keinen erledigten Fix"
+    reloaded = core.load_session(session.session_id)
+    finding = next(f for f in reloaded.findings if f["id"] == created["finding_id"])
+    assert finding["suggested_fix"] == "Ersetze exec durch execFile"
+    assert finding["status"] == "open"
+
+
+def test_fix_schema_no_longer_promises_a_status_change():
+    desc = _schema("bug_hunt_fix")["description"]
+    assert "NOT changed" in desc
+    assert "status fixed" not in desc
+
+
+def test_schemas_declare_the_parameters_the_handlers_read():
+    """B11: undeklarierte Lese-Parameter — deklarieren oder den Code entfernen.
+
+    `finding`s status/suggested_fix/evidence und `pattern`s filter_pattern_id/
+    auto_deduce wurden aus dem Code entfernt (Status setzt triage, den Fix
+    fix, den Codeauszug description) — das 8er-Parameter-Budget bleibt so
+    eingehalten. history liest path/symbol und deklariert sie jetzt.
+    """
+    finding = _schema("bug_hunt_finding")["parameters"]["properties"]
+    assert "category" in finding
+    for removed in ("status", "suggested_fix", "evidence"):
+        assert removed not in finding, removed
+    assert len(finding) <= 8
+    history = _schema("bug_hunt_history")["parameters"]["properties"]
+    for key in ("path", "symbol"):
+        assert key in history, key
+    pattern = _schema("bug_hunt_pattern")["parameters"]["properties"]
+    assert "filter_pattern_id" in pattern
+    assert "auto_deduce" not in pattern
+    assert len(pattern) <= 8
+
+
+def test_triage_descriptions_describe_a_write_not_a_filter():
+    tr = _schema("bug_hunt_triage")["parameters"]["properties"]
+    assert "New severity" in tr["severity"]["description"]
+    assert "New workflow status" in tr["status"]["description"]

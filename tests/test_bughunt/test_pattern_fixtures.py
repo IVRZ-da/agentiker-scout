@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from scout.shared.grep_batch import _glob_match, build_include_flags, grep_batch
+from scout.shared.regex_scan import regex_batch
 
 DATA = Path(__file__).resolve().parents[2] / "bughunt" / "data" / "patterns_data.json"
 
@@ -32,7 +33,7 @@ SAMPLES: list[tuple[str, str, str]] = [
     ("S008", "src/app/api/foo/errors.ts", "console.error(err.message); res.status(500)\n"),
     ("C001", "ui/a.tsx", "try { x() } catch { }\n"),
     ("C002", "ui/b.tsx", "console.log('x')\n"),
-    ("C009", "worker.py", "try:\n    x()\nexcept: pass\n"),
+    ("C009", "worker.py", "try:\n    x()\nexcept:\n    pass\n"),
     ("T002", "svc.ts", "const handler = (x: number): void => {\n"),
     ("R001", "components/C.tsx", "useEffect(() => {\n"),
     ("A001", "src/admin/D.tsx", "const p = Promise.resolve(1)\n"),
@@ -65,7 +66,12 @@ def test_every_fixture_is_found(tmp_path):
 
     patterns = _patterns()
     selected = [patterns[pid] for pid, _rel, _text in SAMPLES]
-    result = grep_batch(selected, str(tmp_path))
+    # C14: die Bibliothek mischt Engines — grep zeilenbasiert, regex fuer
+    # mehrzeilige Muster (C009). Jedes Pattern laeuft durch seine Engine.
+    result = grep_batch([p for p in selected if p.get("scan_type") != "regex"],
+                        str(tmp_path))
+    result.update(regex_batch([p for p in selected if p.get("scan_type") == "regex"],
+                              str(tmp_path)))
 
     missing = [pid for pid, _rel, _text in SAMPLES if not result.get(pid)]
     assert missing == [], f"Pattern(s) finden ihr eigenes Beispiel nicht: {missing}"
@@ -97,8 +103,26 @@ def test_c003_does_not_match_payload():
 
 
 def test_ere_semantics_are_active():
-    """C009 nutzt Gruppen/Quantoren — in BRE traf das nie."""
-    assert _patterns()["C009"]["scan_query"].startswith("except(")
+    """C003 nutzt Gruppen/Quantoren — in BRE traf das nie."""
+    query = _patterns()["C003"]["scan_query"]
+    assert "(" in query and "|" in query, query
+
+
+def test_multiline_patterns_use_the_regex_engine():
+    """C14: 'except:' und 'pass' stehen in zwei Zeilen — grep sieht nur eine."""
+    c009 = _patterns()["C009"]
+    assert c009["scan_type"] == "regex"
+    assert "(?s)" in c009["scan_query"]
+
+
+def test_anchored_patterns_do_not_require_column_zero():
+    """C14: '^print(' traf nur Spalte 0 — eingerueckter Code blieb unsichtbar."""
+    import re
+
+    assert re.search(_patterns()["C007"]["scan_query"], '    print("x")')
+    assert re.search(_patterns()["C011"]["scan_query"], "    assert x == 1")
+    t003 = _patterns()["T003"]["scan_query"]
+    assert re.search(t003, "const v = props as any")
 
 
 def test_directory_glob_becomes_basename_include():

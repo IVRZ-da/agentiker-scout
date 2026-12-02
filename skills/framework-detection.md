@@ -166,22 +166,26 @@ BugPattern(
     name="Delete-Stub (Promise.resolve statt API-Call)",
     category="medusa-admin-ui",
     frameworks=["medusa"],           # Nur für Medusa-Projekte
-    frameworks_required=True,        # Nur bei erkanntem Framework aktivieren
     ...
 )
 ```
 
+`frameworks` ist der einzige wirksame Filter (`scan.py`, `_pattern_matches_frameworks`).
+Ein Feld `frameworks_required` und die Tabelle `FRAMEWORK_MAP` gab es bis 0.6.17 —
+beide wurden nie ausgewertet und sind entfernt (C13): sie suggerierten eine
+Steuerung, die nicht existierte.
+
 ### Automatische Framework-Zuordnung (Kategorie-basiert)
 
-| Kategorie | frameworks | frameworks_required |
-|-----------|------------|-------------------|
-| security (S001-S012) | ["*"] | False (generisch) |
-| code-quality (C001-C011) | ["*"] | False (generisch) |
-| typescript (T001-T003) | ["typescript"] | True |
-| go (G001-G005) | ["go"] | True |
-| rust (RST001-RST004) | ["rust"] | True |
-| react-next (R001-R003) | ["react", "nextjs"] | True |
-| medusa-admin-ui (A001-A005) | ["medusa"] | True |
+| Kategorie | frameworks |
+|-----------|------------|
+| security (S001-S012) | ["*"] (generisch) |
+| code-quality (C001-C011) | ["*"] (generisch) |
+| typescript (T001-T003) | ["typescript"] |
+| go (G001-G005) | ["go"] |
+| rust (RST001-RST004) | ["rust"] |
+| react-next (R001-R003) | ["react", "nextjs"] |
+| medusa-admin-ui (A001-A005) | ["medusa"] |
 
 ### Framework-spezifischer Scan
 

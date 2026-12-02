@@ -73,9 +73,11 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     finding = core.Finding(
         title=title, severity=severity, category=category,
         file=args.get("file", ""), line=args.get("line", 0),
-        description=args.get("description", ""), evidence=args.get("evidence", ""),
-        pattern_id=args.get("pattern_id", ""), suggested_fix=args.get("suggested_fix", ""),
-        status=args.get("status", "open"),
+        description=args.get("description", ""), evidence=args.get("description", ""),
+        pattern_id=args.get("pattern_id", ""),
+        # B11/R5: status setzt bug_hunt_triage, den Fix-Vorschlag bug_hunt_fix —
+        # als Parameter hier mitzuzaehlen sprengte das 8er-Budget ohne Mehrwert.
+        suggested_fix="", status="open",
     )
     finding_id, created = session.add_finding_unique(finding)
     core.save_session(session)
@@ -135,12 +137,18 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
     # Hook-Pfad findet danach keine aktive Session mehr, der DB-Eintrag blieb
     # bisher der Stand des letzten Turns — ohne status=closed und summary.
     persisted = False
+    backend_off = False
     try:
         from ...shared import memory as _scout_memory
+        backend_off = _scout_memory.backend() == "off"
         persisted = _scout_memory.persist_bughunt(session=session)
     except Exception as exc:  # noqa: BLE001 — Persistenz darf close nicht kippen
         logger.debug("bug_hunt_close: Persistenz fehlgeschlagen: %s", exc)
-    core.get_tracker().reset()
+    # A4: Reset nur, wenn der Endstand wirklich im Memory liegt (oder gar kein
+    # Backend konfiguriert ist). Sonst bliebe der Write fuer immer verloren: der
+    # naechste Hook-Lauf findet keine aktive Session mehr.
+    if persisted or backend_off:
+        core.get_tracker().reset()
     # B7: Close friert nichts ein — die Schema-Zusage wurde korrigiert (s.
     # tool_schemas.json). Die Antwort nennt jetzt wenigstens, was offen bleibt;
     # vorher schwieg sie und der Agent hielt die Session fuer abgeschlossen.
@@ -154,10 +162,18 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
         "instruction": (
             "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt')."
             if persisted else
+            "Session abgeschlossen. Das Memory-Backend ist abgeschaltet "
+            "(SCOUT_MEMORY_BACKEND=off) — der Endstand liegt nur auf Platte "
+            "(bug_hunt_history)."
+            if backend_off else
             "Session abgeschlossen. ACHTUNG: der Memory-Write ist fehlgeschlagen — "
-            "Endstand liegt nur auf Platte (bug_hunt_history)."
+            "Endstand liegt auf Platte (bug_hunt_history), Retry moeglich."
         ),
     }
+    if not persisted and not backend_off:
+        # A4: kein Reset erfolgt — der naechste Aufruf kann es erneut versuchen.
+        payload["retry"] = ("Tracker bleibt aktiv, damit der Endstand erneut "
+                            "geschrieben werden kann: bug_hunt_close nochmal aufrufen.")
     if open_ids:
         payload["warning"] = (
             f"{len(open_ids)} Finding(s) sind noch nicht abgeschlossen "

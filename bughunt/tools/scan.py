@@ -322,8 +322,14 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
             pattern = pattern_obj.to_dict() if hasattr(pattern_obj, 'to_dict') else pattern_obj.__dict__  # noqa: E501
 
     # Fix-Instruction überschreiben falls manuell angegeben
+    saved = False
     if fix_override:
         finding["suggested_fix"] = fix_override
+        # B11: der Override stand bisher nur im Prompt und war nach dem Turn
+        # weg. `fix` aendert den Status bewusst NICHT — gefixt ist erst, was
+        # der Agent getan und per triage(status='fixed') gemeldet hat.
+        core.save_session(session)
+        saved = True
 
     # Prompt bauen
     fix_mod = base._get_fix_mod()
@@ -337,11 +343,14 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
         "severity": finding.get("severity", "P2"),
         "file": finding.get("file", ""),
         "line": finding.get("line", 0),
+        # Nicht `status`: das ist der Erfolgsstatus der Antwort (base._ok).
+        "finding_status": finding.get("status", "open"),
+        "suggested_fix_saved": saved,
         "fix_prompt": prompt,
         "instruction": (
             f"Führe delegate_task(goal=fix_prompt) aus, um den Fix automatisch "
-            f"anzuwenden. Nach erfolgreichem Fix: bug_hunt_finding("
-            f"session_id='{session_id}', title='{finding.get('title', '')}', "
-            f"status='fixed', ...) aufrufen."
+            f"anzuwenden. Danach den Status setzen: bug_hunt_triage("
+            f"session_id='{session_id}', finding_ids=['{finding_id}'], "
+            f"status='fixed')."
         ),
     })
