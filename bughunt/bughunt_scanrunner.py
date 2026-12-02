@@ -28,29 +28,31 @@ SEVERITY_ICONS = {"P0": "[P0]", "P1": "[P1]", "P2": "[P2]", "P3": "[P3]", "INFO"
 
 
 def run_grep_scan(scan_query: str, scan_file_glob: str,
-                  project_root: str, timeout: int = 30) -> list[dict]:
+                  project_root: str, timeout: int = 30,
+                  status: dict[str, str] | None = None) -> list[dict]:
     """Ein Lauf ueber die gemeinsame grep-Engine (C15).
 
     Delegiert an ``shared.grep_batch``. Die frueheren Eigenheiten (BRE statt
     ERE, ``--include`` aus dem Pfadanteil, kein ``-H``) traten nur hier auf —
     und wer diese Funktion aufrief, bekam sie zurueck.
 
+    ``status`` (optional, out) nimmt die Engine-Diagnose auf, u.a.
+    ``glob_rejected_all:<n>`` (grep fand Zeilen, der Glob verwarf alle).
+
     Returns:
         Liste von Dicts mit ``file``, ``line``, ``match``.
     """
     from scout.shared.grep_batch import grep_batch  # C15: eine Kopie
 
-    # Ein Glob ohne Pfadanteil war hier immer rekursiv ("*.ts" traf auch
-    # src/app.ts). Seit dem Relativpfad-Umbau (C7) trifft "*.ts" nur die
-    # oberste Ebene — fuer den Legacy-Aufruf bleibt der alte Vertrag.
-    file_glob = scan_file_glob
-    if file_glob and "/" not in file_glob:
-        file_glob = f"**/{file_glob}"
+    # Der fruehere Sonderweg (Glob ohne Pfadanteil -> "**/<glob>") ist mit
+    # 0.6.20 in die Engine gewandert: ein Muster ohne "/" matcht dort gegen den
+    # Basisnamen auf jeder Ebene. Eine Regel statt zwei.
     batch = grep_batch(
         [{"pattern_id": "_legacy", "scan_query": scan_query,
-          "scan_file_glob": file_glob}],
+          "scan_file_glob": scan_file_glob}],
         project_root,
         timeout=float(timeout),
+        status=status,
     )
     return batch.get("_legacy", [])
 

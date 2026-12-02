@@ -281,3 +281,141 @@ def test_unreadable_directory_is_reported(tmp_path):
 
     assert result["R1"] == []
     assert status.get("R1") == "unreadable"
+
+
+# ---------------------------------------------------------------------------
+# Glob-Semantik (0.6.20): ein Muster ohne "/" matcht den Basisnamen auf jeder
+# Ebene, ein Muster mit "/" ist relativ zur Wurzel verankert.
+# ---------------------------------------------------------------------------
+
+def _tree(tmp_path):
+    (tmp_path / "top.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "deep.py").write_text("x = 2\n", encoding="utf-8")
+    (tmp_path / "src" / "sub").mkdir()
+    (tmp_path / "src" / "sub" / "deeper.py").write_text("x = 3\n", encoding="utf-8")
+    return tmp_path
+
+
+def _hits(tmp_path, glob):
+    batch = grep_batch(
+        [{"pattern_id": "P", "scan_query": "x = ", "scan_file_glob": glob}],
+        str(tmp_path),
+    )
+    return sorted(h["file"].split("/")[-1] for h in batch["P"])
+
+
+def test_glob_without_slash_matches_every_level(tmp_path):
+    _tree(tmp_path)
+    assert _hits(tmp_path, "*.py") == ["deep.py", "deeper.py", "top.py"]
+
+
+def test_glob_with_slash_stays_anchored(tmp_path):
+    _tree(tmp_path)
+    assert _hits(tmp_path, "src/*.py") == ["deep.py"]
+
+
+def test_leading_slash_anchors_to_root(tmp_path):
+    _tree(tmp_path)
+    assert _hits(tmp_path, "/top.py") == ["top.py"]
+
+
+def test_include_prefilter_and_glob_filter_agree(tmp_path):
+    """Der Vorfilter (grep --include, Basename) und der Nachfilter
+    (_glob_match) muessen dieselbe Menge akzeptieren. Vorher lieferte grep
+    drei Dateien und der Nachfilter warf zwei weg — der Scan meldete
+    "keine Treffer", obwohl er sie gelesen hatte."""
+    _tree(tmp_path)
+    # Trefferzahl == Dateien im Baum, nicht nur die oberste Ebene.
+    assert len(_hits(tmp_path, "*.py")) == 3
+    assert len(_hits(tmp_path, "**/*.py")) == 3
+
+
+def test_legacy_run_grep_scan_stays_recursive(tmp_path):
+    """run_grep_scan reicht den Glob durch; rekursiv kommt aus der Engine."""
+    from scout.bughunt.bughunt_scanrunner import run_grep_scan
+
+    _tree(tmp_path)
+    hits = run_grep_scan("x = ", "*.py", str(tmp_path))
+    assert sorted(h["file"].split("/")[-1] for h in hits) == [
+        "deep.py", "deeper.py", "top.py",
+    ]
+
+
+def test_net_reports_glob_that_swallows_every_hit(tmp_path):
+    """Netz (0.6.20): grep liefert, der Glob verwirft alles -> Status.
+
+    Konstruiert: die Datei liegt in ``src/sub/``, der Glob verlangt sie direkt
+    in ``src/``. Frueher war das von "nichts gefunden" nicht unterscheidbar.
+    """
+    (tmp_path / "src" / "sub").mkdir(parents=True)
+    (tmp_path / "src" / "sub" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    batch = grep_batch(
+        [{"pattern_id": "P", "scan_query": "x = ", "scan_file_glob": "src/*.py"}],
+        str(tmp_path), status=status,
+    )
+    assert batch["P"] == []
+    assert status["P"] == "glob_rejected_all:1"
+
+
+def test_net_stays_quiet_when_the_glob_fits(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    batch = grep_batch(
+        [{"pattern_id": "P", "scan_query": "x = ", "scan_file_glob": "src/*.py"}],
+        str(tmp_path), status=status,
+    )
+    assert len(batch["P"]) == 1
+    assert status == {}
+
+
+def test_net_does_not_fire_when_the_pattern_simply_does_not_occur(tmp_path):
+    """Der Glob passt, das Muster steht nirgends: das ist ein echter Nullbefund."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("y = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    grep_batch(
+        [{"pattern_id": "P", "scan_query": "zzz_absent", "scan_file_glob": "src/*.py"}],
+        str(tmp_path), status=status,
+    )
+    assert status == {}
+
+
+def test_dot_slash_glob_is_anchored(tmp_path):
+    """./a.py ist (wie gitignore) wurzelverankert, nicht irgendwo."""
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    assert _hits(tmp_path, "./a.py") == ["a.py"]
+
+
+def test_character_class_is_supported(tmp_path):
+    """[ab].py muss wie grep --include (fnmatch) treffen — der Vorfilter
+    kennt Zeichenklassen, der Nachfilter darf sie nicht literal nehmen."""
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("x = 2\n", encoding="utf-8")
+    (tmp_path / "c.py").write_text("x = 3\n", encoding="utf-8")
+    assert _hits(tmp_path, "[ab].py") == ["a.py", "b.py"]
+
+
+def test_path_outside_root_is_never_a_hit(tmp_path):
+    from scout.shared.grep_batch import _glob_match
+
+    root = str(tmp_path)
+    assert _glob_match(str(tmp_path.parent / "elsewhere.py"), root, "*.py") is False
+
+
+def test_single_file_with_anchored_glob_does_not_claim_a_filter_problem(tmp_path):
+    """Einzeldatei-Ziel: der relpath ist nur der Basisname, ein verankerter
+    Glob kann dort nie passen — das ist ein Nutzungsfehler, kein Verdacht."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    batch = grep_batch(
+        [{"pattern_id": "P", "scan_query": "x = ", "scan_file_glob": "src/*.py"}],
+        str(tmp_path / "src" / "b.py"), status=status,
+    )
+    assert batch["P"] == []
+    assert status == {}

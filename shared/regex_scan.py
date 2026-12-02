@@ -204,6 +204,13 @@ def regex_batch(
                                 pattern_id, max_matches)
                     break
 
+    # Kein Glob-Netz in dieser Engine: hier gibt es keinen Vorfilter, also
+    # auch keinen Beweis, dass der Glob einen Treffer verschluckt hat. Ein
+    # Glob, auf den keine Datei passt, ist eine Tatsache ueber das Repo
+    # ("kein Java hier") — als Status gemeldet flutet er jeden monolingualen
+    # Lauf (gemessen: 12 Dauerwarnungen bei 67 Patterns). Das Netz lebt in
+    # shared.grep_batch, wo `--include` die Gegenseite belegt.
+
     if timed_out:
         logger.warning("regex_scan: Zeitbudget %.0fs erschoepft — Lauf unvollstaendig", timeout)
         if status is not None:

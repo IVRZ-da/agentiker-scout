@@ -1,5 +1,64 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.20] — 2026-12-02
+
+### Glob-Semantik wie gitignore, plus ein Netz gegen stille Nullbefunde
+
+0.6.17 hat die C7-Konsequenz dokumentiert statt sie zu beheben: ein Glob ohne
+`**/` traf nur die oberste Ebene. Beim Nachmessen zeigte sich, dass das kein
+Dokumentationsproblem war, sondern ein Filterwiderspruch:
+
+```
+grep --include *.py liefert:  top.py, src/deep.py, src/sub/deeper.py   (3)
+_glob_match akzeptierte:      top.py                                    (1)
+```
+
+`--include` matcht gegen den Basisnamen (rekursiv), `_glob_match` gegen den
+relativen Pfad (ein Segment). Der Lauf fand die Dateien also, bezahlte sie und
+warf zwei davon nach dem Lauf weg — gemeldet wurde „keine Treffer". Dieselbe
+Klasse Fehlaussage wie C1–C14, nur im Dateifilter statt im Muster.
+
+**Neue Semantik** (`shared/grep_batch.py::_glob_regex`), dieselbe Regel wie
+`gitignore` und `grep --include`:
+
+| Muster | Bedeutung |
+|---|---|
+| `*.py` | Basisname auf **jeder** Ebene: `a.py`, `src/deep/a.py` |
+| `src/*.py` | relativ zur Wurzel: nur direkt in `src/` |
+| `/a.py` | relativ zur Wurzel verankert: nur oben |
+| `**/*.py` | unverändert (beliebig tief) |
+
+Keines der 67 Built-in-Patterns ändert sein Verhalten — die 60 mit
+Dateifilter beginnen bereits mit `**/`, die 7 ohne Filter (`''`) bleiben
+unverändert. Betroffen waren nur gespeicherte Custom-Patterns und Aufrufe mit
+`*.ts`.
+`run_grep_scan` reicht den Glob jetzt unverändert durch; die frühere
+Sondernormalisierung (`*.py` → `**/*.py`) ist entfallen, weil die Engine die
+Regel selbst kennt — eine Regel statt zwei.
+
+**Netz.** Ein Filter, der alles wegnimmt, darf nicht wie „nichts gefunden"
+aussehen. `grep_batch` meldet `glob_rejected_all:<n>`: `n` Zeilen kamen aus
+grep, der Glob verwarf alle. Das ist möglich, weil `--include` die Gegenseite
+belegt.
+
+In der Regex-Engine gibt es dieses Netz **bewusst nicht**: dort existiert kein
+Vorfilter, also auch kein Beweis, dass der Glob einen Treffer verschluckt hätte.
+Ein Glob, auf den keine Datei passt, ist dort eine Tatsache über das Repo
+(„kein Java hier") — als Status gemeldet flutete er jeden monolingualen Lauf
+(gemessen: 12 Dauerwarnungen bei 67 Patterns).
+
+Das Netz feuert **nicht**, wenn der Glob passt und das Muster einfach nicht
+vorkommt — das bleibt ein echter Nullbefund.
+
+### Tests
+
+2938 passed, 41 skipped (+13). Neu: fuenf Glob-Semantik-Fälle (rekursiv,
+verankert, fuehrender `/`, Vorfilter == Nachfilter, Legacy-Aufruf), drei
+Netz-Fälle (Feuern plus zwei Negativproben) und vier Randfälle aus dem Review
+(`./a.py` verankert, Zeichenklasse `[ab]`, Pfad außerhalb der Wurzel, Einzeldatei
+mit verankertem Glob). Ruff clean, Gate 0, Lint 0
+Verstoesse, Coverage 95 %.
+
 ## [0.6.19] — 2026-12-02
 
 ### Nachtrag zum Release: Enum-Gate, Timing-Test, Doku

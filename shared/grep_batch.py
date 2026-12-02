@@ -56,7 +56,26 @@ def build_include_flags(file_glob: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=256)
 def _glob_regex(glob: str) -> re.Pattern[str]:
-    """Glob → Regex. ``**`` matcht beliebig tief, ``*`` nur innerhalb eines Segments."""
+    """Glob → Regex, mit gitignore-Semantik fuer Pfade.
+
+    Ein Muster **ohne** ``/`` matcht gegen den Basisnamen auf jeder Ebene
+    (``*.py`` trifft ``a.py`` und ``src/deep/a.py``), ein Muster **mit** ``/``
+    ist relativ zur Wurzel verankert (``src/*.py`` trifft nur direkt in
+    ``src/``). Ein fuehrender ``/`` verankert ebenfalls (``/a.py`` = nur oben).
+    Das ist dieselbe Regel, die ``grep --include`` (Basename) und
+    ``gitignore`` verwenden; vorher traf ``*.py`` nur die oberste Ebene,
+    obwohl der Vorfilter rekursiv lieferte — die Treffer wurden nach dem Lauf
+    verworfen.
+
+    ``**`` matcht beliebig tief, ``*`` nur innerhalb eines Segments.
+    """
+    # "./a.py" ist (wie in gitignore) wurzelverankert, nicht "irgendwo".
+    anchored = glob.startswith(("./", "/"))
+    if glob.startswith("./"):
+        glob = glob[2:]
+    glob = glob.lstrip("/")
+    anchored = anchored or "/" in glob
+
     out: list[str] = []
     i = 0
     while i < len(glob):
@@ -72,6 +91,20 @@ def _glob_regex(glob: str) -> re.Pattern[str]:
         elif glob[i] == "?":
             out.append("[^/]")
             i += 1
+        elif glob[i] == "[":
+            end = glob.find("]", i + 1)
+            if end == -1:
+                out.append(re.escape("["))
+                i += 1
+            else:
+                body = glob[i + 1:end]
+                # Ein "-" am Anfang/Ende ist literal; "!" negiert (fnmatch-Stil).
+                negate = body.startswith("!")
+                if negate:
+                    body = body[1:]
+                body = body.replace("\\", "\\\\")
+                out.append("[" + ("^" if negate else "") + body + "]")
+                i = end + 1
         elif glob[i] == "{":
             end = glob.find("}", i)
             if end == -1:
@@ -84,7 +117,8 @@ def _glob_regex(glob: str) -> re.Pattern[str]:
         else:
             out.append(re.escape(glob[i]))
             i += 1
-    return re.compile("^" + "".join(out) + "$")
+    prefix = "" if anchored else "(?:.*/)?"
+    return re.compile("^" + prefix + "".join(out) + "$")
 
 
 def _glob_match(path: str, root: str, glob: str) -> bool:
@@ -98,6 +132,10 @@ def _glob_match(path: str, root: str, glob: str) -> bool:
     rel = rel.replace(os.sep, "/")
     if rel.startswith("./"):
         rel = rel[2:]
+    if rel == ".." or rel.startswith("../"):
+        # Ausserhalb der Projektwurzel: ein Basename-Glob wuerde hier sonst
+        # fremde Pfade akzeptieren.
+        return False
     return _glob_regex(glob).match(rel) is not None
 
 
@@ -205,12 +243,16 @@ def grep_batch(
         ``{pattern_id: [{file, line, match}, ...]}`` — Patterns ohne Treffer
         fehlen im Ergebnis nicht zwangslaeufig, sie haben dann eine leere Liste.
 
-    ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``.
-    Eine leere Liste ist damit eindeutig "nichts gefunden", nicht "nicht gelaufen".
+    ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``
+    und ``"glob_rejected_all:<n>"``. Letzteres ist das Netz gegen stilles
+    Nichts-Finden: grep hat ``n`` Zeilen geliefert, der Glob-Filter hat alle
+    verworfen. Eine leere Liste ist damit eindeutig "nichts gefunden", nicht
+    "durch den Filter gefallen".
     """
     results: dict[str, list[dict]] = {}
     usable: list[dict] = []
     compiled: dict[str, re.Pattern] = {}
+    rejected: dict[str, int] = {}
 
     for pattern in patterns:
         pattern_id = pattern.get("pattern_id") or pattern.get("id") or ""
@@ -312,11 +354,20 @@ def grep_batch(
                     logger.debug("grep Einzellauf %s: %d Zeilen",
                                  pattern["pattern_id"], len(single_lines))
                     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
-                    _assign(single_lines, [pattern], compiled, results, globs, glob_root)
+                    _assign(single_lines, [pattern], compiled, results, globs, glob_root,
+                            None if single_file else rejected)
                 continue
 
             glob_root = os.path.dirname(project_root) or "." if single_file else project_root
-            _assign(lines, chunk, compiled, results, globs, glob_root)
+            _assign(lines, chunk, compiled, results, globs, glob_root,
+                    None if single_file else rejected)
+
+    # Netz (0.6.20): grep hat Zeilen geliefert, der Glob-Filter hat alle
+    # verworfen. Das ist kein "nichts gefunden", sondern ein Verdacht.
+    if status is not None:
+        for pid, n in rejected.items():
+            if n and not results.get(pid):
+                status.setdefault(pid, f"glob_rejected_all:{n}")
 
     return results
 
@@ -328,6 +379,7 @@ def _assign(
     results: dict[str, list[dict]],
     globs: dict[str, str] | None = None,
     project_root: str = "",
+    rejected: dict[str, int] | None = None,
 ) -> None:
     """Ordnet grep-Ausgabezeilen den Patterns zu, die darauf passen.
 
@@ -349,6 +401,11 @@ def _assign(
             if not matcher.search(raw):
                 continue
             if not _glob_match(parsed["file"], project_root, globs.get(pid, "")):
+                # Bei einem Einzeldatei-Ziel ist der relpath nur der Basisname:
+                # ein verankerter Glob ("src/*.py") kann dort strukturell nie
+                # passen. Das ist ein Nutzungsfehler, kein Filterverdacht.
+                if rejected is not None:
+                    rejected[pid] = rejected.get(pid, 0) + 1
                 continue
             # Eigenes dict je Pattern: kein gemeinsames Objekt, das ein
             # Aufrufer spaeter mutiert.

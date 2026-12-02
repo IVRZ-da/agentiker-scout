@@ -495,3 +495,21 @@ def test_short_lines_are_untouched(tmp_path):
         str(tmp_path), status=status)
     assert len(result["TAIL"]) == 1
     assert "TAIL" not in status
+
+
+def test_regex_engine_reports_no_glob_status(tmp_path):
+    """Ohne Vorfilter gibt es keinen Beweis fuer einen verschluckten Treffer:
+    ein Glob, auf den keine Datei passt, ist eine Tatsache ueber das Repo.
+    Ein Status hier flutete jeden monolingualen Lauf (12 Patterns im
+    Python-Repo meldeten Dauerwarnungen)."""
+    from scout.shared.regex_scan import regex_batch
+
+    (tmp_path / "src" / "sub").mkdir(parents=True)
+    (tmp_path / "src" / "sub" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    out = regex_batch(
+        [{"pattern_id": "R", "scan_query": r"x = ", "scan_file_glob": "src/*.py"}],
+        str(tmp_path), status=status,
+    )
+    assert out["R"] == []
+    assert status == {}

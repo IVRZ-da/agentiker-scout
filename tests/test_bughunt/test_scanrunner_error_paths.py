@@ -66,8 +66,9 @@ class TestGrepScanDelegates:
 
         assert out == [{"file": "a.py", "line": 1, "match": "x"}]
         assert seen["root"] == str(tmp_path)
-        # Ein Glob ohne Pfadanteil bleibt rekursiv (Legacy-Vertrag).
-        assert seen["patterns"][0]["scan_file_glob"] == "**/*.py"
+        # Seit 0.6.20 wird der Glob unveraendert durchgereicht: die rekursive
+        # Semantik eines Musters ohne Slash lebt in der Engine (eine Regel).
+        assert seen["patterns"][0]["scan_file_glob"] == "*.py"
 
     def test_glob_with_a_path_is_kept_as_is(self, monkeypatch, tmp_path):
         import scout.shared.grep_batch as gb

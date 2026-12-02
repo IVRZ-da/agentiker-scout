@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.19
+version: 0.6.20
 author: agentiker
 tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
 related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
@@ -62,7 +62,7 @@ scout/                          # Plugin-Root
 │   ├── planner.py              # Fragen zerlegen, Budget verteilen (pure)
 │   ├── fetcher.py              # Firecrawl-Client (urllib, Retry, Degradation)
 │   ├── orchestrator.py         # suchen -> parallel lesen -> Fundstellen extrahieren
-└── tests/                      # 2870 Tests (Stand: scripts/generate_readme.py --check)
+└── tests/                      # Zahl: scripts/generate_readme.py --check
 │   ├── bughunt_hooks.py        # Auto-Pattern-Deduction
 │   ├── bughunt_patterns.py     # 43 Built-in Patterns (7 Kategorien)
 │   ├── bughunt_scanrunner.py   # grep-basierte Scan-Ausführung
@@ -74,7 +74,7 @@ scout/                          # Plugin-Root
 │   ├── research_hooks.py       # Firecrawl-Tracking + Memory-Persistenz
 │   └── tools/                  # Subpackage mit 4 Modulen
 │
-├── tests/                      # 2870 Tests (Stand: scripts/generate_readme.py --check)
+├── tests/                      # Zahl: scripts/generate_readme.py --check
 │   ├── conftest.py             # Shared Mock-Infrastruktur
 │   ├── test_analysis/          # 25 Tool-Tests
 │   ├── test_bughunt/           # 542 Tests
@@ -359,9 +359,17 @@ Runde Regressionen der Fixes der Runde davor.
   Logik (Glob-Umbau, Escaping, Pfadbau) im Testskript nachtippt, belegt seinen
   Nachbau: beim Nachbau des `--include`-Umbaus fehlte die `{}`-Verzweigung, das
   Ergebnis war 0 Treffer und der Befund waere falsch gewesen. `runner.run_grep_scan(...)`
-  selbst importieren und aufrufen. Seit 0.6.18 ist der Runner ein Duennblech ueber
-  `shared.grep_batch` (eine Engine, ERE, `-H`, `--` vor dem Pfad) — ein Glob ohne
-  Pfadanteil wird dort zu `**/<glob>`, weil der Legacy-Aufruf rekursiv war.
+  selbst importieren und aufrufen. Seit 0.6.20 ist der Runner ein Duennblech ueber
+  `shared.grep_batch` (eine Engine, ERE, `-H`, `--` vor dem Pfad) und reicht den
+  Glob unveraendert durch — die rekursive Semantik lebt in der Engine.
+- **Glob-Semantik wie gitignore.** Ein Muster **ohne** `/` matcht den Basisnamen
+  auf jeder Ebene (`*.py` trifft `a.py` und `src/deep/a.py`), eines **mit** `/`
+  ist relativ zur Wurzel verankert (`src/*.py` nur direkt in `src/`), ein
+  fuehrender `/` verankert ebenfalls. Vor 0.6.20 traf `*.py` nur die oberste
+  Ebene, waehrend `grep --include` (Basename) rekursiv lieferte: der Lauf fand
+  die Dateien und der Nachfilter warf sie weg — gemeldet wurde "keine Treffer".
+  Bei gespeicherten Patterns deshalb `**/` nur noch setzen, wenn es wirklich
+  gemeint ist; die Engine braucht es nicht mehr.
 - **Eine Pattern-Bibliothek, zwei Engines.** `grep` sieht eine Zeile, `regex`
   den ganzen Text. Ein Muster wie `except:` + `pass` in der Folgezeile kann
   strukturell nie per grep treffen — es gehoert auf `scan_type: regex` mit
@@ -396,12 +404,34 @@ Runde Regressionen der Fixes der Runde davor.
 
 Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
 
+- **Nach dem Fix-Durchgang eine zweite Review-Runde auf genau die Deltas.** Ein Fix,
+  der eine neue Invariante einführt (Guard, Whitelist, Cache-Update, Status-Spiegel),
+  deckt erfahrungsgemäß nur den Hauptpfad. Vier Klassen, die die eigene Suite nicht
+  sieht, weil sie nur prüft, was der Autor für möglich hielt:
+  (a) **andere Zweige** — der Gesamt-Abbruch spiegelte den neuen Status, der
+  Task-Abbruch nicht;
+  (b) **Fallback-Pfade** — der Cache wurde nach dem Store-Write gezogen, aber nicht
+  nach dem Registry-Fallback;
+  (c) **Bestandsdaten** — eine Zeichen-Whitelist für IDs lehnte 36 von 138 echten
+  (Legacy-)IDs ab, während alle neu erzeugten passten; prüfen, was der Bestand
+  tatsächlich enthält, nicht was der Generator produziert;
+  (d) **Locale** — eine stderr-Heuristik traf nur englische Shell-Meldungen
+  („command not found"), auf einem deutschen Host heißt es „Kommando nicht gefunden".
+  Ein Subagent mit dem Diff als Auftrag findet diese vier in Minuten; ohne ihn bleibt
+  ein P1-Fix mit drei P3-Löchern stehen und wirkt fertig.
 - **Ein Task pro Datei, nicht pro Finding.** Fünf P1/P2 im selben Modul gehören in
   EINEN Task (ein Verify-Lauf statt fünf), Reihenfolge P1 → P2 → P3, linear
   `depends_on` — ein Agent, keine Parallelität auf derselben Datei.
 - **Verify = Typecheck && volle Suite**, als reine `&&`-Kette, nie mit Pipe auf
   `tail` und nie mit `exit $?`-Mask. Monolithische Test-Skripte haben keinen
   Filter — die volle Suite pro Task ist billiger als ein falsch-grüner Task.
+- **Performance-Tests unter Coverage skippen, nicht die Schwelle weiten.** Ein Test, der
+  „500 Patterns in < 1000 ms" behauptet, kippt unter `pytest --cov` allein durch die
+  Instrumentierung. Die Grenze so lange zu heben, bis der Coverage-Lauf gruen ist, entfernt
+  die Aussage; richtig ist
+  `@pytest.mark.skipif("coverage" in sys.modules, reason="Timing unter Coverage-Instrumentierung nicht vergleichbar")`.
+  Dann bleibt die im CHANGELOG genannte Zahl (ohne Coverage gemessen) reproduzierbar und
+  `--cov` ist kein Sonderfall, den man beim Release wegdiskutieren muss.
 - **Retrybare Status im Mock belegen nichts.** Ein `failNext` mit 503/429 wird
   vom Wiederhol-Loop des Clients verbraucht, der zweite Versuch gelingt, der Test
   ist grün ohne den Pfad zu prüfen. „Dauerhaft kaputt" = nicht-wiederholbarer
@@ -606,7 +636,11 @@ Kategorie der meisten Built-in-Patterns. Ein schemakonformer Aufrufer landet dam
 waehrend die fachlich richtige Kategorie nicht angeboten wird — der „ehrliches Schema"-Fix
 erzeugt die naechste Luege. Immer `sorted(core.FINDING_CATEGORIES)` gegen das Enum stellen
 (Frischprozess, nicht aus dem Kopf) und die Doku-Liste im Skill gegen dieselbe Konstante
-pruefen. Zwei Kataloge nebeneinander sind die zweite Falle: `pattern action=list_categories`
+pruefen. Der Contract-Lint prueft das inzwischen selbst als Regel **R8**
+(`scripts/lint_tool_contracts.py::check_enums`): er vergleicht
+`bug_hunt_finding.category` gegen `core.FINDING_CATEGORIES` und nennt bei Abweichung beide
+Differenzmengen — der Hook ruft ihn ohnehin auf, ein geratenes Enum blockt den Commit.
+Ein neues Enum-Feld gehoert in `ENUM_SOURCES`, sonst ist es weiter handgepflegt. Zwei Kataloge nebeneinander sind die zweite Falle: `pattern action=list_categories`
 liefert **Pattern**-Kategorien (`cpp`, `go`, `java`, `rust`), die als **Finding**-Kategorie
 ungueltig sind — wer den Agenten dorthin verweist, schickt ihn in einen Fehlversuch.
 
@@ -883,7 +917,6 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
   `search_by_error` verlangt den Pflichtparameter `error` (ohne ihn: „Scan übersprungen"),
   und `code_lsp op=diagnostics` erwartet eine **Datei** — mit dem Projektordner antwortet
   es `{"status":"ok","warning":"Is a directory"}`, also „sauber" fuer ein P0-Pattern.
-  Solche Ops gehoeren in den Instruction-Zweig („bitte ausfuehren"), nicht in die
   Solche Ops gehoeren in den Instruction-Zweig („bitte ausführen"), nicht in die
   Auto-Scan-Map. **Eine Instruction muss aber selbst ausfuehrbar sein:** Pflichtparameter
   nennen (`code_search op=search_by_error error=<Fehlertext>`) und das richtige Ziel

@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2966%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2979%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.19
+**Version:** 0.6.20
 
-**Tests:** 2966 tests
+**Tests:** 2979 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.20] — 2026-12-02
+
+### Glob-Semantik wie gitignore, plus ein Netz gegen stille Nullbefunde
+
+0.6.17 hat die C7-Konsequenz dokumentiert statt sie zu beheben: ein Glob ohne
+`**/` traf nur die oberste Ebene. Beim Nachmessen zeigte sich, dass das kein
+Dokumentationsproblem war, sondern ein Filterwiderspruch:
+
+```
+grep --include *.py liefert:  top.py, src/deep.py, src/sub/deeper.py   (3)
+_glob_match akzeptierte:      top.py                                    (1)
+```
+
+`--include` matcht gegen den Basisnamen (rekursiv), `_glob_match` gegen den
+relativen Pfad (ein Segment). Der Lauf fand die Dateien also, bezahlte sie und
+warf zwei davon nach dem Lauf weg — gemeldet wurde „keine Treffer". Dieselbe
+Klasse Fehlaussage wie C1–C14, nur im Dateifilter statt im Muster.
+
+**Neue Semantik** (`shared/grep_batch.py::_glob_regex`), dieselbe Regel wie
+`gitignore` und `grep --include`:
+
 ## [0.6.19] — 2026-12-02
 
 ### Nachtrag zum Release: Enum-Gate, Timing-Test, Doku
@@ -192,27 +213,6 @@ Zeile zu erzeugen. `search(scope='analysis')` liefert damit keine konkurrierende
 Zwischenstaende mehr. Identischer Inhalt zaehlt als gespeichert (kein
 irrefuehrendes "Write fehlgeschlagen" plus Retry, der nichts aendern kann).
 
-
-## [0.6.17] — 2026-12-02
-
-### Bughunt Runde 2: alle 7 P1 und 14 P2 behoben
-
-Runde 2 auf v0.6.16 fand 34 Befunde (7× P1, 14× P2, 13× P3, kein P0). Diese
-Version schließt die 7 P1, alle 14 P2 und 7 der 13 P3 (A7, B8, B9, B10, C9,
-C10, C12; C11 war bereits korrekt). Fünf P3 bleiben bewusst offen und stehen
-unter *Limitations*. Jede Welle wurde von einem unabhängigen Subagenten geprüft;
-zwei Reviews liefen auf `passed=false` (Turn-Ende als Persistenz-Hook, A7-Origin,
-Einzeldatei-Scan) und wurden vor dem Release nachgearbeitet.
-
-**Persistenz (A1–A3, A4–A7).** `AnalysisSession.start()` hatte produktiv keinen
-Aufrufer — `analysis` schrieb deshalb nie. `track_tool_call` startet die Session
-jetzt bei `analysis_*`/`code_*` und bei den sechs DB-Tools; `ANALYSIS_TOOLS`
-enthält zusätzlich die sieben code-intel-Dispatcher (sonst 0-Tool-Session).
-`research` liest den Tracker unter `SCOUT_DATA_DIR` und `sources_count` statt
-einer nie gelieferten `sources`-Liste. `_register_hooks` verdrahtet alle drei
-Domains mit eigenem `try`.
-
-**`on_session_end` ist das Turn-Ende, nicht das Session-Ende.** Der Host feuert
 
 <!-- END README_AUTO -->
 
