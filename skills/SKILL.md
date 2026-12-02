@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.3
+version: 0.6.19
 author: agentiker
 tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
 related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
@@ -599,6 +599,17 @@ deklarieren, was keinen zweiten Weg hat (`path`/`symbol` in `history`, `filter_p
 den ein Test ausuebt, bleibt im Code und im Schema — sonst wird aus Schema-Drift ein
 Funktionsverlust.
 
+**Ein Enum im Schema wird aus der Handler-Konstante abgeleitet, nie getippt.** Ein geratenes
+`category`-Enum erlaubte `backend`/`frontend`/`data`/`config`/`docs` (die der Handler mit
+`Ungueltige category: backend — erlaubt: …` ablehnt) und verschwieg `code-quality`, die
+Kategorie der meisten Built-in-Patterns. Ein schemakonformer Aufrufer landet damit im Fehler,
+waehrend die fachlich richtige Kategorie nicht angeboten wird — der „ehrliches Schema"-Fix
+erzeugt die naechste Luege. Immer `sorted(core.FINDING_CATEGORIES)` gegen das Enum stellen
+(Frischprozess, nicht aus dem Kopf) und die Doku-Liste im Skill gegen dieselbe Konstante
+pruefen. Zwei Kataloge nebeneinander sind die zweite Falle: `pattern action=list_categories`
+liefert **Pattern**-Kategorien (`cpp`, `go`, `java`, `rust`), die als **Finding**-Kategorie
+ungueltig sind — wer den Agenten dorthin verweist, schickt ihn in einen Fehlversuch.
+
 ### Store-Umbau: persistence.py (Atomaritaet, Locking, Merge)
 
 Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten daran:
@@ -712,7 +723,18 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   gueltig. Ohne das liefert `search(scope='analysis')` Zwischenstaende als
   konkurrierende Wahrheiten. `DOMAINS` ist die einzige Quelle fuer den Loop im
   Session-Ende — die drei Aufrufe standen vorher hart kodiert daneben.
-- **Nach dem Persistieren die Session zuruecksetzen — aber nur nach bestaetigtem Write.**
+  **Identischer Inhalt ist Erfolg, nicht Fehlschlag:** `replace_origins` meldet dann
+  `{added:0, removed:0, superseded:0, reactivated:0}` und schreibt nichts. Wer daraus
+  `False` macht, laesst `on_session_end` „Write fehlgeschlagen — Session bleibt fuer Retry"
+  loggen und die Session offen halten, obwohl der Stand bereits gespeichert ist. Die
+  Zaehler summieren: `written = sum(...) or True`.
+- **Beim Entfernen einer Funktion die Tests mitnehmen, nicht schlucken lassen.** Ein Test, der
+die geloeschte Funktion in `try: … except Exception: pass` aufruft, bleibt gruen und prueft
+nichts — die Assertion danach laeuft ohnehin, weil ein `finally` die Session zuruecksetzt.
+Nach jedem API-Abbau `search_files` nach dem Namen ueber `tests/` laufen lassen und die
+Aufrufe loeschen oder auf den neuen Pfad umschreiben; ein hangender Docstring-Satz ("wird
+verworfen statt persistiert") ist derselbe Befund in Prosa.
+- **Beim Persistieren die Session zuruecksetzen — aber nur nach bestaetigtem Write.**
   Ohne Reset bleibt sie `active`, und der naechste Lauf schreibt sie mit neuem Origin erneut
   (E2E: zwei Laeufe = zwei Eintraege). Ein Reset im `finally` verwirft die Analyse aber auch
   dann, wenn `persist_analysis()` `False` zurueckgab (Store-Lock, disk I/O) — transienter
@@ -832,12 +854,21 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   Treffer muss bleiben (als root nicht reproduzierbar — dann skip).
 - `scan_type="code_search"` mit Regex in `scan_query` wird als grep ausgefuehrt —
   vorher liefen diese 13 Patterns nie, weil `code_search` ein AST-Tool ist.
-- **Argumentlisten nie sortieren, um einen Gruppenschluessel zu bauen.** `sorted(flags)` fuer
-  `--include`-Paare zerlegt die (Option, Wert)-Tupel zu `('*.js','--include',…)`; grep liest den
-  Glob dann als Datei (`grep: *.js: Datei oder Verzeichnis nicht gefunden`, rc=2, 0 Treffer) und
-  der Fehler steht in keinem Test, der die Gruppierung nicht ausfuehrt. `build_include_flags`
-  liefert bereits eine kanonische Reihenfolge — `tuple(flags)` ist der stabile Key. Gegenprobe:
-  zwei Patterns mit demselben Glob muessen in EINEM Lauf landen und trotzdem Treffer liefern.
+- **Argumentlisten nie sortieren, um einen Gruppenschluessel zu bauen — und `tuple(flags)` ist
+  auch nicht kanonisch.** Zwei Fehler derselben Stelle: `sorted(flags)` zerlegt die
+  (Option, Wert)-Tupel zu `('*.js','--include',…)`, grep liest den Glob dann als Datei
+  (`grep: *.js: Datei oder Verzeichnis nicht gefunden`, rc=2, 0 Treffer). `tuple(flags)`
+  bleibt zwar paarweise intakt, ist aber nur *deterministisch*: `**/*.{ts,tsx}` und
+  `**/*.{tsx,ts}` ergeben verschiedene Tupel und damit zwei Laeufe ueber denselben Baum.
+  Richtig ist ein Key aus **sortierten Paaren** und die flache Reihenfolge erst beim
+  Kommando-Bau:
+  ```python
+  pairs = tuple(sorted(zip(flags[::2], flags[1::2])))      # Gruppenkey
+  flat = tuple(item for pair in pairs for item in pair)     # an grep
+  ```
+  Gegenprobe: zwei Patterns mit gleichwertigen Glob-Schreibweisen muessen in EINEM Lauf
+  landen **und** Treffer liefern — ein Test, der die Gruppierung nicht ausfuehrt, sieht
+  beide Fehler nicht.
 - **Ein einzelnes File ist ein gueltiges Scan-Ziel.** `os.path.isdir` allein lehnt es ab; `-H`
   gehoert in jeden grep-Aufruf, sonst verliert der Einzeldatei-Lauf den Pfad in der Trefferzeile.
   Ein unlesbares Verzeichnis ist ein eigener Status (`unreadable` ueber `os.access(R_OK|X_OK)`) —

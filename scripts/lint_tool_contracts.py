@@ -16,6 +16,7 @@ Regeln (aus Anthropic "Writing effective tools" + AWS "MCP tool design"):
   R5 <= 8 Parameter pro Tool
   R6 required gesetzt, ausser Tool ist als arg-frei deklariert
   R7 Listen-/Report-Tools bieten response_format (concise|detailed)
+  R8 Enum-Felder entsprechen exakt der Handler-Konstante (category)
 
 Usage:
     python3 scripts/lint_tool_contracts.py            # Report + exit code
@@ -26,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -162,6 +164,45 @@ def check_tool(tool: dict) -> list[dict]:
     return issues
 
 
+#: R8: Diese Enum-Felder muessen exakt der Handler-Konstante entsprechen.
+#: Ein geratenes Enum (0.6.18: `backend`/`frontend` erlaubt, `code-quality`
+#: verschwiegen) schickt einen schemakonformen Aufrufer in einen Fehler.
+ENUM_SOURCES = {
+    "bug_hunt_finding.category": ("scout.bughunt.core.model", "FINDING_CATEGORIES"),
+}
+
+
+def check_enums(tools: list[dict]) -> list[dict]:
+    """R8: Schema-Enums gegen die Handler-Konstanten pruefen."""
+    issues: list[dict] = []
+    for tool in tools:
+        for path, (module_name, attr) in ENUM_SOURCES.items():
+            tool_name, field = path.split(".")
+            if tool.get("name") != tool_name:
+                continue
+            props = (tool.get("schema") or {}).get("parameters", {}).get("properties", {})
+            declared = (props.get(field) or {}).get("enum")
+            if declared is None:
+                issues.append({"rule": "R8", "tool": tool_name,
+                               "message": f"{field}: kein enum deklariert"})
+                continue
+            try:
+                module = importlib.import_module(module_name)
+                expected = sorted(getattr(module, attr))
+            except Exception as exc:  # noqa: BLE001
+                issues.append({"rule": "R8", "tool": tool_name,
+                               "message": f"{field}: Konstante nicht lesbar ({exc})"})
+                continue
+            if sorted(declared) != expected:
+                issues.append({
+                    "rule": "R8", "tool": tool_name,
+                    "message": (f"{field}: enum weicht von {module_name}.{attr} ab "
+                                f"(nur im Schema: {sorted(set(declared) - set(expected))}, "
+                                f"nur in der Konstante: {sorted(set(expected) - set(declared))})"),
+                })
+    return issues
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="scout tool contract lint")
     ap.add_argument("--json", action="store_true")
@@ -172,6 +213,7 @@ def main() -> int:
     all_issues: list[dict] = []
     for tool in tools:
         all_issues.extend(check_tool(tool))
+    all_issues.extend(check_enums(tools))
 
     by_rule: dict[str, int] = {}
     for issue in all_issues:

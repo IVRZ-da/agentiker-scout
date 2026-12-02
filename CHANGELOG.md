@@ -1,5 +1,37 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.19] — 2026-12-02
+
+### Nachtrag zum Release: Enum-Gate, Timing-Test, Doku
+
+Der Release-Review zu 0.6.18 war gruen, fand aber vier Stellen, die dieselbe
+Klasse Fehler wieder ermoeglichen:
+
+- **R8 im Contract-Lint.** Das `category`-Enum war in 0.6.18 handgepflegt und
+  nur zufaellig richtig. `scripts/lint_tool_contracts.py` prueft es jetzt gegen
+  `scout.bughunt.core.model.FINDING_CATEGORIES` und nennt bei Abweichung beide
+  Differenzmengen. Der Pre-Commit-Hook ruft den Linter ohnehin auf — ein
+  geratenes Enum blockiert damit den Commit.
+- **Timing-Test unter Coverage.** `test_large_volume_performance` und
+  `test_large_volume_filter_fast` messen 500 Patterns gegen eine feste Grenze;
+  unter `--cov` schlaegt das zu. Beide sind jetzt unter Coverage geskippt statt
+  die Grenze so weit zu heben, bis sie nichts mehr aussagt.
+- **Skill-Frontmatter** stand auf `version: 0.6.3`, waehrend das Plugin 0.6.18
+  war. Kein Gate prueft das Feld; jetzt 0.6.19.
+- **CHANGELOG 0.6.17** fuehrt seine Liste "Limitations (bewusst offen)" — alle
+  sieben Punkte sind mit 0.6.18 geschlossen. Der Header sagt das jetzt; nur die
+  C7-Glob-Semantik (Glob ohne `**/` trifft die oberste Ebene) bleibt als
+  dokumentiertes Verhalten.
+
+Dazu die vier Lessons aus den beiden Reviews (Enum aus der Konstante ableiten,
+`replace_origins`-Idempotenz ist Erfolg, beim API-Abbau die Tests mitnehmen,
+`tuple(flags)` ist deterministisch aber nicht kanonisch) in `skills/SKILL.md`.
+
+### Tests
+
+2925 passed, 41 skipped (ohne Coverage). Unter `--cov` jetzt 43 skipped statt
+eines roten Timing-Tests. Ruff clean, Gate 0, Lint 0 Verstoesse, Coverage 95 %.
+
 ## [0.6.18] — 2026-12-02
 
 ### Die fuenf in 0.6.17 offen gebliebenen Punkte
@@ -116,7 +148,11 @@ Konflikt, `concise` kürzt keine Nutzlastfelder (`report`/`content`/`diagram`),
 `format` wird in `report` und `export` validiert, `preset` + explizite IDs werden
 vereinigt und dedupliziert.
 
-### Limitations (bewusst offen)
+### Limitations (in 0.6.18 geschlossen)
+
+Alle Punkte dieser Liste sind mit 0.6.18 behoben; nur die C7-Glob-Semantik
+(ein Glob ohne `**/` trifft die oberste Ebene) ist dokumentiertes Verhalten
+und bleibt.
 
 - `bug_hunt_close` setzt den Tracker auch bei fehlgeschlagener Persistenz zurück —
   kein Retry-Pfad für den Endstand (die Antwort meldet `persisted=false`).

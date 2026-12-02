@@ -73,9 +73,9 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2966%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2966%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.18
+**Version:** 0.6.19
 
 **Tests:** 2966 tests
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.19] — 2026-12-02
+
+### Nachtrag zum Release: Enum-Gate, Timing-Test, Doku
+
+Der Release-Review zu 0.6.18 war gruen, fand aber vier Stellen, die dieselbe
+Klasse Fehler wieder ermoeglichen:
+
+- **R8 im Contract-Lint.** Das `category`-Enum war in 0.6.18 handgepflegt und
+  nur zufaellig richtig. `scripts/lint_tool_contracts.py` prueft es jetzt gegen
+  `scout.bughunt.core.model.FINDING_CATEGORIES` und nennt bei Abweichung beide
+  Differenzmengen. Der Pre-Commit-Hook ruft den Linter ohnehin auf — ein
+  geratenes Enum blockiert damit den Commit.
+- **Timing-Test unter Coverage.** `test_large_volume_performance` und
+  `test_large_volume_filter_fast` messen 500 Patterns gegen eine feste Grenze;
+  unter `--cov` schlaegt das zu. Beide sind jetzt unter Coverage geskippt statt
+  die Grenze so weit zu heben, bis sie nichts mehr aussagt.
+- **Skill-Frontmatter** stand auf `version: 0.6.3`, waehrend das Plugin 0.6.18
+  war. Kein Gate prueft das Feld; jetzt 0.6.19.
+- **CHANGELOG 0.6.17** fuehrt seine Liste "Limitations (bewusst offen)" — alle
+  sieben Punkte sind mit 0.6.18 geschlossen. Der Header sagt das jetzt; nur die
+
 ## [0.6.18] — 2026-12-02
 
 ### Die fuenf in 0.6.17 offen gebliebenen Punkte
@@ -192,25 +213,6 @@ einer nie gelieferten `sources`-Liste. `_register_hooks` verdrahtet alle drei
 Domains mit eigenem `try`.
 
 **`on_session_end` ist das Turn-Ende, nicht das Session-Ende.** Der Host feuert
-
-## [0.6.16] — 2026-12-02
-
-### Pre-Commit-Hook: die README blieb bei Releases stale
-
-Der README-Aufruf stand im `only_docs`-Zweig. Ein Release-Commit enthält
-VERSION, CHANGELOG **und** Code — `is_doc_path("VERSION")` ist False, also lief
-die Regeneration nie. Deshalb blieb die README auf 0.6.13 mit `Tests: ?`
-stehen, während VERSION bereits 0.6.14 war.
-
-Jetzt:
-
-- Der Aufruf steht **vor** der `only_docs`-Weiche und greift bei `.py`,
-  `README.md`, `VERSION` und `CHANGELOG.md`.
-- Ein Fehler des Generators **blockiert** den Commit. Vorher gab die Funktion in
-  jedem Fehlerfall `True` zurück — der Docstring versprach „blocking", passiert
-  ist nichts.
-- Docstring und Zählung nennen wieder die echten 14 Checks (die Aufzählung war
-  seit dem Gate-Einbau bei 11 stehengeblieben).
 
 <!-- END README_AUTO -->
 

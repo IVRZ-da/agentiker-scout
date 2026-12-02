@@ -19,6 +19,7 @@ Testet:
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -916,6 +917,8 @@ class TestSingleton:
 class TestPerformance:
     """500+ Patterns in <100ms."""
 
+    @pytest.mark.skipif("coverage" in sys.modules,
+                        reason="Timing unter Coverage-Instrumentierung nicht vergleichbar")
     def test_large_volume_performance(self, tmp_path: Path) -> None:
         """500 Patterns in einer Datei sollten in unter 500ms geladen werden."""
         d = tmp_path / "big_patterns"
@@ -945,6 +948,8 @@ class TestPerformance:
         assert len(patterns) == 500
         assert elapsed < 1000, f"Performance-Test: {elapsed:.1f}ms (Grenze: 1000ms)"
 
+    @pytest.mark.skipif("coverage" in sys.modules,
+                        reason="Timing unter Coverage-Instrumentierung nicht vergleichbar")
     def test_large_volume_filter_fast(self, tmp_path: Path) -> None:
         """Filter auf 500 Patterns sollte ebenfalls schnell sein."""
         d = tmp_path / "filter_perf"
