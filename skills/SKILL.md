@@ -541,6 +541,15 @@ einer pruefenden unterscheiden.
 Pruefprozedur, Falltabelle und die Revert-Technik:
 [references/tool-vertrag-pruefen.md](references/tool-vertrag-pruefen.md)
 
+**Ein Dispatcher-Fehler ist im Handler-Test gruen.** `preset` war ueber den Dispatcher
+unerreichbar (`required: ["patterns"]`), waehrend der Handler Presets längst aufloeste —
+ein Test, der `bug_hunt_scan({...})` direkt ruft, ist vor und nach dem Fix gruen und
+beweist nichts. Solche Vertragsfehler auf der Ebene testen, auf der sie sitzen:
+`build_dispatcher("bughunt", tools, resolve)` bauen und dessen Handler aufrufen
+(`from scout import _resolve_handler`; `collect()` liefert `.handler = None`, aufgeloest
+wird ueber `handler_module`/`handler_name`). Dasselbe fuer `group_by`, `response_format`
+und alles, was der Dispatcher vor dem Handler prueft.
+
 ### Store-Umbau: persistence.py (Atomaritaet, Locking, Merge)
 
 Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten daran:
@@ -605,6 +614,14 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   Pre-Commit-Hook haengen (`.githooks/pre-commit` ist ein Symlink auf
   `scripts/pre-commit-hook`), sonst haengt „gruen" daran, dass es jemand von Hand
   startet.
+  **Historien-Freistellung abschnittsweise, nicht dateiweise.** Die README zitiert
+  die letzten CHANGELOG-Eintraege und nennt dabei zwangslaeufig den alten Namen —
+  eine Datei-Freistellung macht daraus einen Dauerpass fuer den ganzen Text, ein
+  hartes Verbot macht „aktuelle README" und „gruenes Gate" unvereinbar (der
+  naechste README-Commit blockt). Richtig: nur den Bereich ab der
+  Changelog-Ueberschrift bis zum AUTO-Endmarker ueberspringen und den Rest der
+  Datei weiter pruefen; der `--selftest` deckt beide Seiten ab (Treffer davor wird
+  gemeldet, Zitat im Block nicht).
 - **Die Migration endet nicht im Plugin.** Die Texte, die der Agent als Preamble
   liest, koennen aus einem archivierten Legacy-Plugin stammen: `archived/legacy/…/
   analysis_profiles.py` sagte weiter „persist in Honcho", waehrend scout schon

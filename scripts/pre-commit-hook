@@ -15,11 +15,16 @@ Führt vor jedem Commit 14 Checks aus:
    7. Secrets/Tokens/Private-Keys (Regex-Detection)
    8. Ruff Lint (F,E,T,W,I rules)
    9. Syntax-Fallback (ast.parse — nur wenn Ruff nicht verfügbar)
-  10. Pytest (selektiv bei 1-2 Modulen, voll bei >2)
-  11. Debug-Statement-Check (breakpoint, pdb, debugger)
+  10. Debug-Statement-Check (breakpoint, pdb, debugger)
+  11. Manifest-Capabilities (provides_tools/-hooks vs. register())
+  12. Schema-Budget der Tool-Fläche (eager Tokens)
+  13. Pytest + Coverage-Gate (bei Code-Änderungen)
+  14. Memory-Migration (kein Altbestand im Baum)
 
-Abbruch bei Fehlern in 7-11 (blocking) oder 12 (Tests).
-1-6 sind Warnungen (kein Abbruch), 11 ist Fallback für 10.
+Dazu nicht blockierend, aber vor der Tests-Weiche: README-Regeneration bei
+Code-, VERSION- oder CHANGELOG-Änderungen.
+
+Abbruch bei Fehlern in 5-14. 1-4 sind Warnungen.
 
 Installation:
   git config core.hooksPath .githooks
@@ -1017,10 +1022,13 @@ def main():
     if not check_schema_budget():
         return 1
 
+    # 11d. README aus der Registrierung regenerieren. Muss VOR der
+    # only_docs-Weiche stehen: ein Release-Commit enthaelt VERSION/CHANGELOG,
+    # galt bisher aber nicht als "Docs only" — die README blieb deshalb stale.
+    _check_readme_tools(staged, REPO_ROOT)
+
     # Bei nur Docs: hier aufhören (keine Tests)
     if only_docs:
-        # Trotzdem README-Tool-Tabelle prüfen wenn README.md gestaged
-        _check_readme_tools(staged, REPO_ROOT)
         print("  📄 Nur Dokumentation geändert — Tests übersprungen")
         return 0
 
@@ -1046,26 +1054,30 @@ def main():
 
 
 def _check_readme_tools(staged: list[str], repo_root: str) -> bool:
-    """Auto-generate README using the per-plugin generate_readme.py."""
+    """README aus der Registrierung regenerieren. Fehler blockieren den Commit."""
     if not any(f.endswith((".py", "README.md")) or f in ("VERSION", "CHANGELOG.md")
                for f in staged):
         return True
-    gen_script = os.path.join(repo_root, "scripts/generate_readme.py")
+    gen_script = os.path.join(repo_root, "scripts", "generate_readme.py")
     if not os.path.exists(gen_script):
         return True
     readme_path = os.path.join(repo_root, "README.md")
     if not os.path.exists(readme_path):
         return True
+    print("  📝 README generieren...", end=" ")
     try:
-        r = run_cmd([VENV_PYTHON, gen_script], timeout=30)
-        if r.returncode == 0:
-            subprocess.run(
-                ["git", "add", "README.md"],
-                capture_output=True, timeout=10, cwd=repo_root,
-            )
-            return True
-    except Exception:
-        pass
+        r = run_cmd([VENV_PYTHON, gen_script], timeout=120)
+    except Exception as exc:  # noqa: BLE001 — Generator darf den Commit nicht haengen
+        print(f"⚠️  nicht ausfuehrbar ({exc})")
+        return True
+    if r.returncode != 0:
+        print("❌")
+        for line in (r.stdout or r.stderr or "").strip().splitlines()[-5:]:
+            print(f"     {line}")
+        return False
+    print("✅")
+    subprocess.run(["git", "add", "README.md"],
+                   capture_output=True, timeout=10, cwd=repo_root)
     return True
 
 

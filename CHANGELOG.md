@@ -1,5 +1,24 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.16] — 2026-12-02
+
+### Pre-Commit-Hook: die README blieb bei Releases stale
+
+Der README-Aufruf stand im `only_docs`-Zweig. Ein Release-Commit enthält
+VERSION, CHANGELOG **und** Code — `is_doc_path("VERSION")` ist False, also lief
+die Regeneration nie. Deshalb blieb die README auf 0.6.13 mit `Tests: ?`
+stehen, während VERSION bereits 0.6.14 war.
+
+Jetzt:
+
+- Der Aufruf steht **vor** der `only_docs`-Weiche und greift bei `.py`,
+  `README.md`, `VERSION` und `CHANGELOG.md`.
+- Ein Fehler des Generators **blockiert** den Commit. Vorher gab die Funktion in
+  jedem Fehlerfall `True` zurück — der Docstring versprach „blocking", passiert
+  ist nichts.
+- Docstring und Zählung nennen wieder die echten 14 Checks (die Aufzählung war
+  seit dem Gate-Einbau bei 11 stehengeblieben).
+
 ## [0.6.15] — 2026-12-02
 
 ### Release-Nacharbeiten zu 0.6.14

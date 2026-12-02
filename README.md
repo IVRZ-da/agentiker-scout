@@ -73,9 +73,9 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2912%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.16-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2912%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.15
+**Version:** 0.6.16
 
 **Tests:** 2912 tests
 
@@ -151,6 +151,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.16] — 2026-12-02
+
+### Pre-Commit-Hook: die README blieb bei Releases stale
+
+Der README-Aufruf stand im `only_docs`-Zweig. Ein Release-Commit enthält
+VERSION, CHANGELOG **und** Code — `is_doc_path("VERSION")` ist False, also lief
+die Regeneration nie. Deshalb blieb die README auf 0.6.13 mit `Tests: ?`
+stehen, während VERSION bereits 0.6.14 war.
+
+Jetzt:
+
+- Der Aufruf steht **vor** der `only_docs`-Weiche und greift bei `.py`,
+  `README.md`, `VERSION` und `CHANGELOG.md`.
+- Ein Fehler des Generators **blockiert** den Commit. Vorher gab die Funktion in
+  jedem Fehlerfall `True` zurück — der Docstring versprach „blocking", passiert
+  ist nichts.
+- Docstring und Zählung nennen wieder die echten 14 Checks (die Aufzählung war
+  seit dem Gate-Einbau bei 11 stehengeblieben).
+
 ## [0.6.15] — 2026-12-02
 
 ### Release-Nacharbeiten zu 0.6.14
@@ -192,27 +211,6 @@ Jetzt:
 - Getter lesen die echten Objekte (`analysis_session._analysis_session`,
   `BugHuntSession.to_dict()` über `get_tracker()`/`load_session`).
 - Fehlschläge sind **einmal pro Prozess als Warnung** sichtbar, nicht mehr nur
-
-## [0.6.13] — 2026-12-01
-
-### 🔴 Zwei Befunde an derselben Stelle: der zweite verschwand still
-
-Der Duplikat-Schlüssel in `BugHuntSession.add_finding` war
-`file + line + pattern_id` — **ohne den Titel**. Zwei verschiedene Befunde an
-derselben Datei/Zeile galten damit als derselbe Eintrag: der zweite wurde nicht
-gespeichert, der Aufrufer bekam die `finding_id` des ersten zurück — mit
-`status: open`, also wie ein neuer Eintrag. Einziges Symptom: `total_findings`
-stieg nicht. In einer Runde hat das zwei Befunde gekostet (der P2-Sammelbefund
-überschrieb den Direction-Enum-Befund).
-
-Jetzt:
-
-- Der Titel (whitespace-/case-normalisiert) gehört zum Schlüssel. Zwei Befunde
-  an derselben Stelle mit unterschiedlichem Titel sind zwei Einträge.
-- Ein echtes Duplikat meldet sich: `created: false`, `duplicate: true`, der
-  Status des bestehenden Eintrags und ein Hinweis, den Titel zu variieren —
-  statt eines scheinbaren Erfolgs.
-- Letzte Sicherung gegen eine zufällig doppelte `uuid8`: die ID wird neu
 
 <!-- END README_AUTO -->
 
