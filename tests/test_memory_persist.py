@@ -18,6 +18,7 @@ class FakeStore:
         self.searches: list[tuple] = []
         self.closed = False
         self.fail = False
+        self.stats_calls = 0
 
     def add(self, content, source="manual", origin="", scope="", skill=""):
         if self.fail:
@@ -29,6 +30,14 @@ class FakeStore:
     def search(self, query, limit=6, scope="", skill="", include_superseded=False):
         self.searches.append((query, scope, limit))
         return [{"content": "treffer", "scope": scope}]
+
+    def stats(self):
+        # A5: memory_available() muss die DB wirklich anfassen, nicht nur das
+        # Store-Objekt konstruieren (__init__ verbindet nicht).
+        self.stats_calls += 1
+        if self.fail:
+            raise RuntimeError("DB nicht lesbar")
+        return {"count": 0}
 
     def close(self):
         self.closed = True
@@ -133,9 +142,17 @@ def test_memory_hint_names_fts5_tool():
     assert "scope='research'" in hint
 
 
-def test_memory_available_closes_its_store(fake_store):
+def test_memory_available_reads_and_closes_the_store(fake_store):
+    """A5: True nur nach echtem Zugriff — nicht nach blosser Konstruktion."""
     assert memory.memory_available() is True
+    assert fake_store.stats_calls == 1, "memory_available hat die DB nie angefasst"
     assert fake_store.closed is True, "memory_available liess den Store offen"
+
+
+def test_memory_available_false_when_store_unreadable(fake_store):
+    fake_store.fail = True
+    assert memory.memory_available() is False
+    assert fake_store.closed is True
 
 
 def test_memory_available_off_opens_nothing(monkeypatch):
@@ -253,3 +270,30 @@ def test_real_store_roundtrip(tmp_path):
         assert json.loads(hits[0]["content"])["session_id"] == "roundtrip"
     finally:
         store.close()
+
+def test_domains_persist_end_to_end(tmp_path):
+    """A1/A2/A3 aus Runde 2: analysis und research schreiben wirklich.
+
+    Frischprozess, weil der laufende Prozess Module cachet und die
+    Session-Singletons teilt — genau deshalb blieben diese Loecher unentdeckt.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    plugin_root = Path(__file__).resolve().parent.parent
+    script = plugin_root / "tests" / "test_bughunt" / "e2e_domains.py"
+    data_dir = tmp_path / "data"
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env.update({
+        "PYTHONPATH": str(plugin_root.parent),
+        "SCOUT_DATA_DIR": str(data_dir),
+        "SCOUT_MEMORY_BACKEND": "fts5",
+    })
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True, text=True, timeout=180, env=env,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PASS" in result.stdout

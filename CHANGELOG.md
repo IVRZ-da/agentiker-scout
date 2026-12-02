@@ -1,5 +1,89 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.17] — 2026-12-02
+
+### Bughunt Runde 2: alle 7 P1 und 14 P2 behoben
+
+Runde 2 auf v0.6.16 fand 34 Befunde (7× P1, 14× P2, 13× P3, kein P0). Diese
+Version schließt die 7 P1, alle 14 P2 und 7 der 13 P3 (A7, B8, B9, B10, C9,
+C10, C12; C11 war bereits korrekt). Fünf P3 bleiben bewusst offen und stehen
+unter *Limitations*. Jede Welle wurde von einem unabhängigen Subagenten geprüft;
+zwei Reviews liefen auf `passed=false` (Turn-Ende als Persistenz-Hook, A7-Origin,
+Einzeldatei-Scan) und wurden vor dem Release nachgearbeitet.
+
+**Persistenz (A1–A3, A4–A7).** `AnalysisSession.start()` hatte produktiv keinen
+Aufrufer — `analysis` schrieb deshalb nie. `track_tool_call` startet die Session
+jetzt bei `analysis_*`/`code_*` und bei den sechs DB-Tools; `ANALYSIS_TOOLS`
+enthält zusätzlich die sieben code-intel-Dispatcher (sonst 0-Tool-Session).
+`research` liest den Tracker unter `SCOUT_DATA_DIR` und `sources_count` statt
+einer nie gelieferten `sources`-Liste. `_register_hooks` verdrahtet alle drei
+Domains mit eigenem `try`.
+
+**`on_session_end` ist das Turn-Ende, nicht das Session-Ende.** Der Host feuert
+es nach *jeder* Nachricht (`agent/turn_finalizer.py`); `on_session_finalize` ist
+das echte Session-Ende (CLI-Exit, `/new`, Gateway). Die Persistenz hing zuerst
+am falschen Hook: jede offene Recherche wurde nach dem ersten Turn als `partial`
+gesichert, der Plan gelöscht, `research_save` antwortete „bereits gespeichert“.
+`memory.on_session_end` und `research_hooks.on_session_end` sind jetzt auf
+`on_session_finalize` registriert (`plugin.yaml` nachgezogen).
+
+**Weitere Persistenz-Fixes.** `bug_hunt_close` persistiert den Endstand
+(status/summary/closed_at) *vor* dem Tracker-Reset. `memory_available()` ruft
+`store.stats()` — `Store.__init__` verbindet nicht, der alte Check meldete auch
+bei kaputter DB `True`; `search_memory` öffnet read-only. Der Reset nach
+fehlgeschlagenem Write entfällt (Retry bleibt möglich), der `off`-Zweig resettet.
+Der Analysis-Origin nutzt eine `session_id` (uuid) je Session — vorher kollidierten
+alle Läufe eines Intents und die zweite Session ging still verloren.
+
+**Scan (C1–C8).** `grep` rc=2 mit gültigem stdout (unlesbares File) wird nicht
+mehr verworfen; die Unterscheidung zum Syntaxfehler ist deterministisch: GNU grep
+kompiliert alle Muster vor dem Scan, bei echtem Syntaxfehler ist stdout leer.
+`code_diagnostics` und `code_search_by_error` sind aus der Auto-Map raus und
+werden als ausführbare Instruction geführt (`code_lsp op=diagnostics path=<Datei>`
+je Datei, `error=<Fehlertext>`), `todo_finder` liest `findings[].text`.
+Timeout, fehlender Pfad und fehlende Rechte sind eigene Statuswerte
+(`timeout`/`missing_path`/`unreadable`) statt „keine Treffer“ — auch im
+Analysis-Pfad. `regex_batch` hat ein Zeitbudget, Globs matchen gegen den relativen
+Pfad, Einzeldateien sind ein gültiges Ziel. Ein explizites Preset wird nicht mehr
+vom Framework-Filter halbiert (`all` lieferte 37 von 67); eine explizit
+übergebene `frameworks`-Liste filtert weiterhin.
+
+**Tool-Vertrag (B1–B10).** `verify` setzt `verified` nur noch aus
+`open`/`triaged`/`in_progress` — `fixed`/`false_positive`/`wont_fix` bleiben
+stehen (`verify_applied=false`), und `verified + remaining + settled == total`.
+`group_by` wirkt auch im JSON-Report (`groups`, nur IDs), `close` warnt über
+offene Findings statt „freeze“ zu versprechen. Pflichtparameter werden nicht mehr
+aus Host-kwargs gefüllt (`session_id="local-…"` erfüllte die Prüfung und der
+Handler meldete „Session nicht gefunden“), `null` heißt „nicht gesetzt“, falsche
+Typen werden als `Typfehler` abgewiesen. Gemergte Enums verschwinden bei
+Konflikt, `concise` kürzt keine Nutzlastfelder (`report`/`content`/`diagram`),
+`format` wird in `report` und `export` validiert, `preset` + explizite IDs werden
+vereinigt und dedupliziert.
+
+### Limitations (bewusst offen)
+
+- `bug_hunt_close` setzt den Tracker auch bei fehlgeschlagener Persistenz zurück —
+  kein Retry-Pfad für den Endstand (die Antwort meldet `persisted=false`).
+- `regex_batch` prüft die Deadline pro Datei; eine einzelne backtracking-intensive
+  Datei kann das Budget überschreiten.
+- `analysis` schreibt jeden Turn-Stand als eigene Zeile (kein Supersede).
+- `run_grep_scan` (Legacy) hat keinen Statuskanal und wird nur noch von Tests
+  aufgerufen; die zweite `_parse_grep_line`-Kopie in `bughunt_scanrunner.py`
+  bleibt vorerst stehen.
+- `FRAMEWORK_MAP`/`frameworks_required` sind weiterhin tote Daten (C13), die
+  Anker-Patterns `^print(`/`^assert ` sind in den Daten nicht mehr enthalten (C14).
+- `memory_hint` (drei Tests hängen daran), die `DOMAINS`-Konstanten und
+  `persist_analysis_session` bleiben als tote API stehen (A8).
+- Die Schema-Beschreibung von `bug_hunt_fix` behauptet weiterhin „Returns the
+  updated finding with status fixed“, obwohl der Handler keinen Status setzt
+  (B11, Schema-Drift).
+- Ein Glob ohne `**/` (etwa `*.py`) trifft seit dem Relativpfad-Umbau **nur die
+  oberste Ebene**; rekursiv braucht es `**/*.py` (C7-Semantik).
+
+### Tests
+
+2919 passed, 42 skipped. Ruff clean, Gate 0, Coverage 95 %.
+
 ## [0.6.16] — 2026-12-02
 
 ### Pre-Commit-Hook: die README blieb bei Releases stale

@@ -393,3 +393,62 @@ class TestCodeIntelDispatch:
 
         result = _run_code_intel_scan("code_security_scan", "/tmp")
         assert "nicht verfügbar" in result["tool_status"]
+
+def test_diagnostics_is_an_instruction_not_an_auto_scan():
+    """C2: code_lsp op=diagnostics braucht eine Datei, nicht den Projektordner.
+
+    Vorher lief es automatisch mit dem Ordner, antwortete "Is a directory" und
+    meldete "sauber" — der P0-Pattern T001 war blind.
+    """
+    from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP
+
+    assert "code_diagnostics" not in _CODE_INTEL_SCAN_MAP
+    assert "code_search_by_error" not in _CODE_INTEL_SCAN_MAP
+
+
+def test_todo_finder_extracts_the_real_response_shape():
+    """C3: code_search op=todo_finder liefert findings[].text (nicht matches)."""
+    from scout.bughunt.bughunt_scanrunner import _CODE_INTEL_SCAN_MAP
+
+    extractor = _CODE_INTEL_SCAN_MAP["code_todo_finder"]["finding_extractor"]
+    findings = extractor({"findings": [
+        {"file": "a.py", "line": 1, "text": "# TODO: pruefen", "marker": "TODO"},
+    ]})
+    assert findings == [{"file": "a.py", "line": 1,
+                         "evidence": "# TODO: pruefen", "severity": "P3"}]
+
+def test_regex_honours_directory_glob(tmp_path):
+    """C7: '**/admin/**/*.tsx' muss gegen den relativen Pfad matchen."""
+    from scout.shared.regex_scan import regex_batch
+
+    admin = tmp_path / "app" / "admin"
+    admin.mkdir(parents=True)
+    (admin / "page.tsx").write_text("const x = 1;\n", encoding="utf-8")
+    (tmp_path / "other.tsx").write_text("const y = 2;\n", encoding="utf-8")
+
+    result = regex_batch(
+        [{"pattern_id": "DIR", "scan_query": r"const\s", "scan_file_glob": "**/admin/**/*.tsx"}],
+        str(tmp_path))
+
+    assert len(result["DIR"]) == 1, result
+    assert result["DIR"][0]["file"].endswith("admin/page.tsx")
+
+
+def test_regex_reports_timeout(tmp_path):
+    """C8: Zeitbudget — ein abgebrochener Lauf ist kein 'nichts gefunden'."""
+    from scout.shared.regex_scan import regex_batch
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    regex_batch([{"pattern_id": "TO", "scan_query": r"x\s*="}],
+                str(tmp_path), timeout=0.0, status=status)
+    assert status.get("TO") == "timeout"
+
+
+def test_regex_reports_missing_path(tmp_path):
+    from scout.shared.regex_scan import regex_batch
+
+    status: dict[str, str] = {}
+    regex_batch([{"pattern_id": "MP", "scan_query": r"x"}],
+                str(tmp_path / "nicht-da"), status=status)
+    assert status.get("MP") == "missing_path"

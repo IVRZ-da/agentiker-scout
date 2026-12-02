@@ -1,5 +1,5 @@
 name: agentiker-scout
-version: 0.6.16
+version: 0.6.17
 description: "Unified analysis, bug-hunt, and web-research plugin. 71 bug patterns, 42 ops in 3 namespace dispatchers (analysis, bughunt, research)."
 author: agentiker
 license: MIT
@@ -15,6 +15,6 @@ provides_tools:
   - bughunt
   - research
 provides_hooks:
-  - on_session_end
+  - on_session_finalize
   - post_tool_call
   - pre_llm_call

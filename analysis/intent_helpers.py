@@ -59,6 +59,10 @@ DEFAULT_ANALYSIS_KEYWORDS: List[str] = [
 ANALYSIS_TOOLS: Set[str] = {
     # code-intel AST
     "code_symbols", "code_search", "code_capsule",
+    # code-intel Dispatcher (seit 0.6.25 die einzigen registrierten Namen —
+    # ohne sie startete der Auto-Start eine Session, zaehlte aber 0 Tools)
+    "code_lsp", "code_graph", "code_edit", "code_review",
+    "code_git", "code_meta",
     "code_callers", "code_callees", "code_highlight",
     "code_complexity", "code_search_by_error", "code_hot_paths",
     "code_cycle_detector", "code_dependency_graph",

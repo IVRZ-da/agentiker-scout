@@ -29,6 +29,10 @@ class AnalysisSession:
         self.findings: Dict[str, Any] = {}
         self.started_at: float = 0.0
         self.original_query: str = ""
+        # A7: stabile Kennung fuer den Memory-Origin. Ohne sie fiel der Origin
+        # auf den Intent zurueck und alle Sessions eines Intents teilten sich
+        # einen Eintrag (zweite Session wurde still verschluckt).
+        self.session_id: str = ""
 
     def start(self, intent: str, query: str) -> None:
         self.active = True
@@ -38,7 +42,9 @@ class AnalysisSession:
         self.files_analyzed = set()
         self.findings = {}
         self.started_at = time.monotonic()
-        logger.debug("analysis session started: intent=%s", intent)
+        import uuid
+        self.session_id = uuid.uuid4().hex[:12]
+        logger.debug("analysis session started: intent=%s id=%s", intent, self.session_id)
 
     def reset(self) -> None:
         self.active = False
@@ -48,6 +54,7 @@ class AnalysisSession:
         self.findings = {}
         self.started_at = 0.0
         self.original_query = ""
+        self.session_id = ""
 
     def add_tool_call(self, name: str, args_summary: str, duration_ms: int, status: str) -> None:
         self.tools_used.append({

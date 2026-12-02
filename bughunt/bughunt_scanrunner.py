@@ -120,30 +120,6 @@ _CODE_INTEL_SCAN_MAP = {
             for f in (r.get("findings", []) if isinstance(r, dict) else [])
         ],
     },
-    "code_search_by_error": {
-        "tool": "code_search",
-        "op": "search_by_error",
-        "legacy": "code_search_by_error",
-        "kwargs": {},
-        "finding_extractor": lambda r: [
-            {"file": e.get("file", ""), "line": e.get("line", 0),
-             "evidence": e.get("evidence", e.get("match", ""))[:200],
-             "severity": "P2"}
-            for e in (r.get("errors", r.get("data", [])) if isinstance(r, dict) else [])
-        ],
-    },
-    "code_diagnostics": {
-        "tool": "code_lsp",
-        "op": "diagnostics",
-        "legacy": "code_diagnostics",
-        "kwargs": {},
-        "finding_extractor": lambda r: [
-            {"file": d.get("file", d.get("path", "")), "line": d.get("line", d.get("range", {}).get("start", {}).get("line", 0) if isinstance(d.get("range"), dict) else 0),
-             "evidence": d.get("message", d.get("text", ""))[:200],
-             "severity": _map_security_severity(d.get("severity", "P3"))}
-            for d in (r.get("diagnostics", r.get("data", [])) if isinstance(r, dict) else [])
-        ],
-    },
     "code_todo_finder": {
         "tool": "code_search",
         "op": "todo_finder",
@@ -151,9 +127,11 @@ _CODE_INTEL_SCAN_MAP = {
         "kwargs": {},
         "finding_extractor": lambda r: [
             {"file": m.get("file", ""), "line": m.get("line", 0),
-             "evidence": m.get("match", m.get("content", ""))[:200],
+             "evidence": (m.get("text") or m.get("match") or m.get("content") or "")[:200],
              "severity": "P3"}
-            for m in (r.get("matches", r.get("data", [])) if isinstance(r, dict) else [])
+            for m in ((r.get("findings") or r.get("matches") or r.get("data") or [])
+                      if isinstance(r, dict) else [])
+            if isinstance(m, dict)
         ],
     },
     "console_errors": {
@@ -336,9 +314,20 @@ def _interpret_code_intel_result(tool_name: str, result: Any) -> tuple[bool, Any
             return False, f"{tool_name}: {result['error']}"
         if str(result.get("status", "")).lower() == "error":
             return False, f"{tool_name}: {result.get('message') or 'status error'}"
+        # C9: ein abgebrochener oder degradierter Lauf ist keine Datengrundlage.
+        if result.get("timed_out"):
+            return False, f"{tool_name}: Timeout — Scan unvollstaendig"
+        if str(result.get("status", "")).lower() in ("partial", "timeout"):
+            return False, f"{tool_name}: status={result.get('status')} — unvollstaendig"
+        if result.get("method") == "fallback":
+            return False, f"{tool_name}: Fallback-Antwort ohne echte Analyse"
         if not result:
             return False, f"{tool_name}: leere Antwort"
-    return True, result
+        return True, result
+    # C9: alles andere (Liste, Zahl, "null") ist keine Tool-Antwort. Vorher
+    # galt es als "ok" und der Scan meldete Sauberkeit ohne Datengrundlage.
+    return False, (f"{tool_name}: unerwartete Antwortform "
+                   f"{type(result).__name__} — Aufruf bitte direkt prüfen")
 
 
 def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
@@ -465,7 +454,13 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
         if p.get("scan_type") in ("grep", "code_search") and p.get("scan_query")
         and "(?" not in p["scan_query"]
     ]
-    grep_results = grep_batch(grep_patterns, project_root) if grep_patterns else {}
+    # C4/C5/C8: Statuskanal — eine leere Trefferliste darf nicht als "sauber"
+    # gelesen werden, wenn der Lauf gar nicht stattfand (Timeout, kaputter Pfad).
+    scan_status: dict[str, str] = {}
+    grep_results = (
+        grep_batch(grep_patterns, project_root, status=scan_status)
+        if grep_patterns else {}
+    )
 
     # Python-Regex-Patterns (scan_type=regex): grep kann sie nicht abbilden
     # (BRE, kein (?x)). Ein Dateibaum-Durchlauf für alle, gleiche Ergebnisform.
@@ -479,7 +474,7 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
              or (p.get("scan_type") in ("grep", "code_search") and "(?" in p["scan_query"]))
     ]
     if regex_patterns:
-        grep_results.update(regex_batch(regex_patterns, project_root))
+        grep_results.update(regex_batch(regex_patterns, project_root, status=scan_status))
 
     for pattern in patterns:
         scan_type = pattern.get("scan_type", "")
@@ -491,6 +486,7 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
 
         if scan_type in ("grep", "code_search", "regex") and scan_query:
             matches = grep_results.get(pattern_id) or []
+            run_status = scan_status.get(pattern_id, "")
             if matches:
                 for m in matches:
                     auto_findings.append({
@@ -506,6 +502,17 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                     })
                 manual_instructions.append(
                     f"✅ {pattern_id} ({name}): {len(matches)} Treffer automatisch erfasst"
+                )
+            elif run_status:
+                # Der Lauf fand nicht statt oder endete vorzeitig — das ist
+                # keine Aussage ueber den Code.
+                label = {
+                    "missing_path": "Projektpfad existiert nicht",
+                    "timeout": "Timeout — Scan unvollständig",
+                    "error": "grep-Fehler",
+                }.get(run_status, run_status)
+                manual_instructions.append(
+                    f"⚠️ {pattern_id} ({name}): {label} — KEINE Aussage möglich"
                 )
             else:
                 manual_instructions.append(
@@ -544,9 +551,27 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                     f"⚠️ {pattern_id} ({name}): {tool_status} — Scan übersprungen"
                 )
 
-        elif scan_type in ("code_search", "code_diagnostics"):
+        elif scan_type == "code_diagnostics":
+            # code_intel prueft Dateien, keine Verzeichnisse: ein Aufruf mit dem
+            # Projektordner antwortet nur "Is a directory".
             manual_instructions.append(
-                f"🔧 {pattern_id} ({name}): Bitte führe `{scan_type}` aus: "
+                f"🔧 {pattern_id} ({name}): `code_lsp op=diagnostics path=<Datei>` "
+                f"je betroffener Datei ausführen ({scan_file_glob or 'alle Dateien'}) — "
+                f"code_intel prüft keine Verzeichnisse."
+            )
+
+        elif scan_type == "code_search_by_error":
+            # Pflichtparameter `error` fehlt ohne echten Fehlertext — der Scan
+            # laeuft nicht automatisch, der Agent muss ihn benennen.
+            manual_instructions.append(
+                f"🔧 {pattern_id} ({name}): `code_search op=search_by_error "
+                f"error=<Fehlertext>` ausführen — der Fehlertext ergibt sich aus "
+                f"dem Code-Pfad ({scan_file_glob or 'alle Dateien'})."
+            )
+
+        elif scan_type == "code_search":
+            manual_instructions.append(
+                f"🔧 {pattern_id} ({name}): Bitte führe `code_search` aus: "
                 f"{scan_query} (Dateien: {scan_file_glob or 'alle'})"
             )
 

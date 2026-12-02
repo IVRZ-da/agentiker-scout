@@ -118,6 +118,10 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
     props: dict[str, Any] = {}
     declared_sets: dict[str, list[frozenset[str]]] = {}
     ordered: dict[str, list[str]] = {}
+    # B6: das Enum der ersten Fundstelle galt fuer alle Ops. `research.action`
+    # bewarb so ["plans","all"], waehrend `op=update` nur patch/delete/tag/...
+    # kennt — der einzige angebotene Wert war der einzige, der scheitert.
+    enum_sets: dict[str, list[frozenset[str]]] = {}
     for tool in tools:
         params = (tool.schema or {}).get("parameters") or {}
         for name, spec in (params.get("properties") or {}).items():
@@ -136,6 +140,9 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
                     bucket = ordered.setdefault(name, [])
                     if item not in bucket:
                         bucket.append(item)
+            enum_values = spec.get("enum")
+            enum_sets.setdefault(name, []).append(
+                frozenset(str(v) for v in enum_values) if enum_values else frozenset())
             if name not in props:
                 desc = _first_sentence(spec.get("description", ""), _PROP_DESC_LIMIT)
                 props[name] = {k: v for k, v in spec.items() if k in ("type", "items", "enum")}
@@ -156,6 +163,16 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
             props[name]["type"] = ordered.get(name, sorted(merged))
         else:
             props[name]["type"] = next(iter(merged))
+
+    for name, sets in enum_sets.items():
+        nonempty = {s for s in sets if s}
+        # Konflikt, wenn Ops verschiedene Werte bewerben oder nur ein Teil
+        # ueberhaupt ein Enum deklariert. Dann lieber kein Enum als ein falsches.
+        if len(nonempty) > 1 or (nonempty and any(not s for s in sets)):
+            props[name].pop("enum", None)
+            props[name]["description"] = (
+                props[name].get("description", "") + " (Werte je nach op)"
+            ).strip()
     return {"type": "object", "properties": props}
 
 
@@ -215,14 +232,48 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
         # Handler sie dort liest (``args.get("limit")``). Nur Keys uebernehmen,
         # die das Ziel-Tool ueberhaupt kennt — Host-kwargs (parent_agent & Co.)
         # haben dort nichts zu suchen.
-        if kwargs:
-            allowed = ((tool.schema or {}).get("parameters") or {}).get("properties") or {}
-            for key, value in kwargs.items():
-                if key in allowed:
-                    args.setdefault(key, value)
-            kwargs = {k: v for k, v in kwargs.items() if k not in allowed}
-
         required = ((tool.schema or {}).get("parameters") or {}).get("required") or []
+        # B8: `null`/Zahl in einem String-Parameter lief bis in den Handler
+        # (`session_id: null` -> AttributeError bei .strip()). null heisst
+        # "nicht gesetzt"; ein falscher Typ wird hier zurueckgewiesen.
+        props = ((tool.schema or {}).get("parameters") or {}).get("properties") or {}
+        if kwargs:
+            for key, value in kwargs.items():
+                # B5: Pflichtparameter NIE aus Host-kwargs fuellen. Die
+                # Hermes-Session-ID (`local-<sha>`) erfuellte sonst `session_id`
+                # und der Handler meldete "Session local-... nicht gefunden".
+                if key in props and key not in required:
+                    args.setdefault(key, value)
+            kwargs = {k: v for k, v in kwargs.items() if k not in props}
+
+        # B8: `null` heisst "nicht gesetzt"; falsche Typen werden abgewiesen,
+        # bevor sie im Handler als AttributeError landen. Geprueft werden alle
+        # deklarierten Skalare/Container — auch injizierte kwargs.
+        type_errors = []
+        for key, value in list(args.items()):
+            if value is None:
+                args.pop(key)
+                continue
+            declared = (props.get(key) or {}).get("type")
+            actual = type(value).__name__
+            bad = (
+                (declared == "string" and not isinstance(value, str))
+                or (declared == "integer" and (isinstance(value, bool)
+                                               or not isinstance(value, int)))
+                or (declared == "number" and (isinstance(value, bool)
+                                              or not isinstance(value, (int, float))))
+                or (declared == "boolean" and not isinstance(value, bool))
+                or (declared == "array" and not isinstance(value, list))
+                or (declared == "object" and not isinstance(value, dict))
+            )
+            if bad:
+                type_errors.append(f"{key} ({declared} erwartet, {actual} erhalten)")
+        if type_errors:
+            return _error(
+                f"{_local_short(tool.name, domain)}: Typfehler: {', '.join(type_errors)}",
+                domain,
+            )
+
         missing = [p for p in required if p not in args]
         if missing:
             return _error(

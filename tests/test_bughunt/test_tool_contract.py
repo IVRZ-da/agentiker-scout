@@ -220,3 +220,71 @@ def test_scan_schema_declares_preset_and_frameworks():
     assert params["required"] == ["session_id"]
     assert "preset" in params["properties"]
     assert "frameworks" in params["properties"]
+
+# ─── B1: verify darf Triage-Entscheidungen nicht ueberschreiben ────────
+
+def test_verify_keeps_fixed_status(core):
+    """Ein 'fixed'/'false_positive' Finding darf nicht auf 'verified' fallen."""
+    session = core.BugHuntSession(project=str(core.PLUGIN_DIR))
+    core.save_session(session)
+    created = _call(session_tools.bug_hunt_finding, {
+        "session_id": session.session_id,
+        "title": "Wird getriagted",
+        "severity": "P2",
+        "file": "x.py", "line": 1,
+    })
+    fid = created["finding_id"]
+    session = core.load_session(session.session_id)
+    session.update_finding(fid, {"status": "fixed"})
+    core.save_session(session)
+
+    result = _call(scan_tools.bug_hunt_verify, {
+        "session_id": session.session_id, "finding_id": fid,
+    })
+
+    assert result["status"] == "ok"
+    assert result["finding_status"] == "fixed"
+    assert result["verify_applied"] is False
+
+
+def test_verify_sets_open_finding_to_verified(core):
+    session = core.BugHuntSession(project=str(core.PLUGIN_DIR))
+    core.save_session(session)
+    created = _call(session_tools.bug_hunt_finding, {
+        "session_id": session.session_id,
+        "title": "Wird verifiziert",
+        "severity": "P2",
+        "file": "y.py", "line": 2,
+    })
+    fid = created["finding_id"]
+
+    result = _call(scan_tools.bug_hunt_verify, {
+        "session_id": session.session_id, "finding_id": fid,
+    })
+
+    assert result["finding_status"] == "verified"
+    assert result["verify_applied"] is True
+
+def test_verify_counters_add_up(core):
+    """verified + remaining + settled == total (sonst sieht der Agent einen Fehlbetrag)."""
+    session = core.BugHuntSession(project=str(core.PLUGIN_DIR))
+    core.save_session(session)
+    ids = {}
+    for title in ("offen", "behoben", "kein-bug"):
+        created = _call(session_tools.bug_hunt_finding, {
+            "session_id": session.session_id, "title": title,
+            "severity": "P3", "file": "z.py", "line": 1,
+        })
+        ids[title] = created["finding_id"]
+
+    session = core.load_session(session.session_id)
+    session.update_finding(ids["behoben"], {"status": "fixed"})
+    session.update_finding(ids["kein-bug"], {"status": "false_positive"})
+    core.save_session(session)
+
+    result = _call(scan_tools.bug_hunt_verify, {
+        "session_id": session.session_id, "finding_id": ids["offen"],
+    })
+    assert (result["verified_findings"] + result["remaining_open"]
+            + result["settled_findings"]) == result["total_findings"]
+    assert result["settled_findings"] == 2

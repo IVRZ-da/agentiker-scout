@@ -165,7 +165,7 @@
     "handler_name": "bug_hunt_close",
     "schema": {
       "name": "bug_hunt_close",
-      "description": "Close a bug-hunt session and freeze it with a summary. Returns the closed session with its final finding statistics. Use it when the hunt is finished so the session stops accepting findings and appears correctly in bug_hunt_history. Next: bug_hunt_report for the deliverable.",
+      "description": "Close a bug-hunt session with a summary and persist the final state (status, summary, counts) to the fts5 memory. Closing does NOT lock the session: further findings/triage are still accepted. The answer reports persisted and warns about findings that are still open. Next: bug_hunt_report for the deliverable.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -305,7 +305,7 @@
     "handler_name": "bug_hunt_verify",
     "schema": {
       "name": "bug_hunt_verify",
-      "description": "Mark findings as verified after you reproduced or confirmed them. Returns the verified findings and the remaining open count. Use it before closing a session so the report separates confirmed defects from unconfirmed ones. Next: bug_hunt_close.",
+      "description": "Mark findings as verified after you reproduced or confirmed them. Only open/triaged/in_progress findings change; fixed, false_positive and wont_fix stay untouched (verify_applied=false). Returns verified_findings, remaining_open and settled_findings (verified + remaining + settled = total). Next: bug_hunt_close.",
       "parameters": {
         "type": "object",
         "properties": {

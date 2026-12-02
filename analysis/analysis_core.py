@@ -121,12 +121,56 @@ def _aggregate_findings(tool_name: str, args: dict, result: Any) -> None:
 # Die fruehere, nie registrierte Duplikat-Logik hier wurde entfernt.
 
 
+# Tools, die eine Analyse-Session beginnen. Bewusst NICHT web_search/
+# fts5_memory_search: sonst startet jede Recherche eine Analyse-Session.
+_SESSION_TRIGGERS = ("analysis_", "code_")
+# DB-Tools aus ANALYSIS_TOOLS begannen vorher keine Session (Intent "db" war
+# ueber den Auto-Start unerreichbar).
+_SESSION_TRIGGER_TOOLS = frozenset({
+    "execute_sql", "get_object_details", "analyze_db_health",
+    "list_schemas", "list_objects", "explain_query",
+})
+
+
+def _starts_session(tool_name: str) -> bool:
+    return tool_name.startswith(_SESSION_TRIGGERS) or tool_name in _SESSION_TRIGGER_TOOLS
+
+
+def _start_session_if_needed(tool_name: str, args: Any) -> None:
+    """A1: Die Session begann produktiv nie — ``start()`` hatte keinen Aufrufer.
+
+    Vorher stieg ``track_tool_call`` wegen ``if not active: return`` sofort aus,
+    die Domain schrieb beim Session-Ende deshalb nie etwas.
+    """
+    if _analysis_session.active or not _starts_session(tool_name):
+        return
+    intent = "code"
+    if tool_name in _SESSION_TRIGGER_TOOLS:
+        intent = "db"
+    elif "performance" in tool_name or "hot_path" in tool_name:
+        intent = "performance"
+    elif "security" in tool_name:
+        intent = "security"
+    elif "deadcode" in tool_name or "unused" in tool_name:
+        intent = "deadcode"
+    query = ""
+    if isinstance(args, dict):
+        query = str(args.get("path") or args.get("query") or args.get("pattern") or "")
+    _analysis_session.start(intent=intent, query=query)
+    logger.debug("analysis session auto-started by %s", tool_name)
+
+
 def track_tool_call(**kwargs: Any) -> None:
     """post_tool_call hook: Trackt relevante Tool-Calls während einer Analyse."""
+    tool_name = kwargs.get("tool_name", "")
+    if not tool_name:
+        return
+
+    _start_session_if_needed(tool_name, kwargs.get("args"))
+
     if not _analysis_session.active:
         return
 
-    tool_name = kwargs.get("tool_name", "")
     if tool_name not in ANALYSIS_TOOLS:
         return
 

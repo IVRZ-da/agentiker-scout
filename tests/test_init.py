@@ -145,11 +145,13 @@ class TestRegister:
         assert real._context is mock_plugin_context
 
     def test_register_registers_hooks(self, mock_plugin_context):
-        """register() muss die drei Hooks anmelden."""
+        """register() muss die Hooks anmelden (Persistenz am Session-Ende)."""
         with patch("scout._ensure_dirs"), patch("scout._register_tools"):
             register(mock_plugin_context)
         names = [c.args[0] for c in mock_plugin_context.register_hook.call_args_list]
-        assert set(names) == {"pre_llm_call", "post_tool_call", "on_session_end"}
+        assert {"pre_llm_call", "post_tool_call", "on_session_finalize"} <= set(names)
+        # on_session_end feuert pro Turn — dort darf keine Persistenz haengen.
+        assert "on_session_end" not in set(names)
 
 
 class TestNamespaceIsolation:

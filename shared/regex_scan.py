@@ -17,10 +17,12 @@ pro Pattern gibt es eine Obergrenze an Treffern.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import time
 from pathlib import Path
 
-from scout.shared.scan_paths import file_patterns, iter_source_files
+from scout.shared.scan_paths import iter_source_files
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +68,8 @@ def regex_batch(
     patterns: list[dict],
     project_root: str,
     max_matches: int = MAX_MATCHES_PER_PATTERN,
+    timeout: float = 60.0,
+    status: dict[str, str] | None = None,
 ) -> dict[str, list[dict]]:
     """Fuehrt alle ``scan_type=regex``-Patterns in einem Dateibaum-Durchlauf aus.
 
@@ -78,6 +82,10 @@ def regex_batch(
     Returns:
         ``{pattern_id: [{file, line, match}, ...]}`` — Patterns ohne Treffer
         stehen mit leerer Liste drin.
+
+    ``status`` (optional, out): ``pattern_id → "timeout"|"missing_path"``.
+    C8: ohne Deadline lief ein backtracking-intensives Muster unbegrenzt, und
+    ein Abbruch war von "nichts gefunden" nicht zu unterscheiden.
     """
     results: dict[str, list[dict]] = {}
     usable: list[tuple[dict, re.Pattern]] = []
@@ -100,11 +108,33 @@ def regex_batch(
     if not usable:
         return results
 
-    # Ein Walk fuer alle Patterns; Datei-Globs unterscheiden sich, also pro Datei
-    # gegen die Glob-Liste des jeweiligen Patterns pruefen.
-    globs = {item[0]["pattern_id"]: _glob_matcher(item[0].get("scan_file_glob", "")) for item in usable}
+    # C5: ein nicht existierender Pfad ergab einen leeren Lauf und damit
+    # "Keine Treffer" — dieselbe stille Falschaussage wie bei grep.
+    single_file = os.path.isfile(project_root)
+    if (not os.path.isdir(project_root) and not single_file) or not os.access(project_root, os.R_OK):
+        label = "unreadable" if os.path.exists(project_root) else "missing_path"
+        logger.warning("regex_scan: Projektpfad %s: %s", label, project_root)
+        if status is not None:
+            for pattern, _ in usable:
+                status[pattern["pattern_id"]] = label
+        return results
 
-    for path in iter_source_files(project_root):
+    # Ein Walk fuer alle Patterns; Datei-Globs unterscheiden sich, also pro Datei
+    # gegen die Glob-Liste des jeweiligen Patterns pruefen. C7: gegen den
+    # relativen Pfad, sonst trifft "**/admin/**/*.tsx" nie.
+    glob_root = os.path.dirname(project_root) or "." if single_file else project_root
+    globs = {item[0]["pattern_id"]: _glob_matcher(item[0].get("scan_file_glob", ""), glob_root)
+             for item in usable}
+
+    # C8: Deadline fuer den ganzen Lauf.
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    timed_out = False
+
+    files = [Path(project_root)] if single_file else iter_source_files(project_root)
+    for path in files:
+        if time.monotonic() > deadline:
+            timed_out = True
+            break
         text = _read_text(path)
         if text is None:
             continue
@@ -113,7 +143,7 @@ def regex_batch(
             if len(results[pattern_id]) >= max_matches:
                 continue
             glob_check = globs[pattern_id]
-            if glob_check is not None and not glob_check(path.name):
+            if glob_check is not None and not glob_check(path):
                 continue
             for match in matcher.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
@@ -128,14 +158,26 @@ def regex_batch(
                                 pattern_id, max_matches)
                     break
 
+    if timed_out:
+        logger.warning("regex_scan: Zeitbudget %.0fs erschoepft — Lauf unvollstaendig", timeout)
+        if status is not None:
+            for pattern, _ in usable:
+                pid = pattern["pattern_id"]
+                if len(results.get(pid) or []) < max_matches:
+                    status[pid] = "timeout"
+
     return results
 
 
-def _glob_matcher(file_glob: str):
-    """Dateinamens-Filter aus einem Glob; ``None`` = alle Dateien."""
-    from fnmatch import fnmatch
+def _glob_matcher(file_glob: str, root: str = ""):
+    """Pfad-Filter aus einem Glob; ``None`` = alle Dateien.
 
-    patterns = file_patterns(file_glob)
-    if not patterns:
+    Nutzt dieselbe Semantik wie :func:`scout.shared.grep_batch._glob_match`
+    (relativer Pfad) — ``fnmatch`` gegen den Basisnamen liess jeden Glob mit
+    Verzeichnisanteil ins Leere laufen (C7).
+    """
+    if not file_glob:
         return None
-    return lambda name: any(fnmatch(name, pattern) for pattern in patterns)
+    from scout.shared.grep_batch import _glob_match
+
+    return lambda path: _glob_match(str(path), root or ".", file_glob)

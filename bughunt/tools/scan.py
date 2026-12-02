@@ -2,6 +2,12 @@
 
 from . import base  # noqa: F401
 
+#: Status, die verify auf "verified" setzen darf. Triage-Endzustaende
+#: (fixed, false_positive, wont_fix) bleiben unangetastet.
+_VERIFIABLE_STATUSES = frozenset({"open", "triaged", "in_progress", "verified"})
+#: Endzustaende, die verify nicht mehr anfasst (und die als "settled" zaehlen).
+_SETTLED_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
+
 # ======================================================================
 # Phase 4: Advanced Tools
 # ======================================================================
@@ -18,11 +24,14 @@ def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, c
     if preset_name:
         try:
             from ..bughunt_patterns import resolve_preset
-            pattern_ids = resolve_preset(preset_name)
+            preset_ids = resolve_preset(preset_name)
         except (ImportError, ValueError) as e:
             raise ValueError(str(e))
+        # B9: das Preset ueberschrieb explizite IDs still. Beides gilt.
+        pattern_ids = list(dict.fromkeys(list(pattern_ids) + list(preset_ids)))
 
     # Framework Auto-Detection
+    explicit_fw = bool(fw_list)  # vor der Detection merken
     fw_profile = None
     if not fw_list:
         try:
@@ -39,19 +48,38 @@ def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, c
         except Exception:
             fw_profile = None
 
+    # C6: Ein explizit gewaehltes Preset oder Pattern-Set darf der Framework-
+    # Filter nicht lautlos halbieren (go-backend verlor seine Go-Patterns,
+    # medusa-admin endete leer, `all` lieferte 37 von 67). `all` ist ein
+    # Vollscan und filtert nie; bei expliziter Auswahl behalten wir alles.
+    explicit_selection = bool(preset_name) or bool(pattern_ids)
+    # Eine explizit uebergebene frameworks-Liste ist eine Nutzerwahl und
+    # filtert weiterhin; `all` und ein explizites Preset tun es nicht. Wichtig:
+    # die Auto-Detection fuellt fw_list ebenfalls — deshalb explicit_fw.
+    apply_fw_filter = explicit_fw or ((preset_name != "all") and not explicit_selection)
+
     # Patterns auflösen + Framework-Filter
     resolved = []
+    seen_ids: set[str] = set()
     for p in pattern_ids:
         pat = core.get_pattern(p)
         if pat:
-            if _pattern_matches_frameworks(pat, fw_list):
+            if (pat.pattern_id not in seen_ids
+                    and (not apply_fw_filter or _pattern_matches_frameworks(pat, fw_list))):
+                seen_ids.add(pat.pattern_id)
                 resolved.append(pat)
         else:
             pats = core.get_patterns_by_category(p)
             if pats:
                 for pat in pats:
-                    if _pattern_matches_frameworks(pat, fw_list):
-                        resolved.append(pat)
+                    # B9: eine Kategorie-ID expandiert zu Patterns, die das
+                    # Preset schon enthaelt — ohne Dedupe stand jeder Treffer
+                    # doppelt im Ergebnis.
+                    if (pat.pattern_id in seen_ids
+                            or (apply_fw_filter and not _pattern_matches_frameworks(pat, fw_list))):
+                        continue
+                    seen_ids.add(pat.pattern_id)
+                    resolved.append(pat)
 
     return resolved, fw_list, fw_profile
 
@@ -216,17 +244,35 @@ def bug_hunt_verify(args: dict, **kwargs) -> str:
 
     # Status tatsaechlich setzen: vorher blieb das Finding 'open', obwohl das
     # Schema eine Verifikation verspricht und der Agent sich darauf verlaesst.
-    if session.update_finding(finding_id, {"status": "verified"}):
-        core.save_session(session)
-        finding = next((f for f in session.findings if f.get("id") == finding_id), finding)
+    # B1: Triage-Entscheidungen sind Endzustaende. "fixed"/"false_positive"/
+    # "wont_fix" duerfen nicht auf "verified" zurueckfallen — vorher geschahen
+    # genau das, auch auf geschlossenen Sessions.
+    current_status = str(finding.get("status") or "open")
+    status_changed = False
+    if current_status in _VERIFIABLE_STATUSES and current_status != "verified":
+        if session.update_finding(finding_id, {"status": "verified"}):
+            core.save_session(session)
+            status_changed = True
+            finding = next(
+                (f for f in session.findings if f.get("id") == finding_id), finding)
 
+    # Zaehlsemantik: verified + remaining + settled == total. Vorher fehlten
+    # terminale Findings in jeder Summe, ein Agent sah einen Fehlbetrag.
     verified_count = sum(1 for f in session.findings if f.get("status") == "verified")
-    remaining_open = sum(1 for f in session.findings if f.get("status") == "open")
+    remaining_open = sum(
+        1 for f in session.findings
+        if f.get("status") in ("open", "triaged", "in_progress"))
+    settled_findings = sum(
+        1 for f in session.findings
+        if f.get("status") in _SETTLED_STATUSES)
     return base._ok({
         "finding_id": finding_id, "finding": finding,
         # 'status' ist im Antwort-Envelope bereits 'ok' — der Finding-Status
         # braucht einen eigenen Schluessel.
         "finding_status": finding.get("status"),
+        # true nur, wenn der Status tatsaechlich geschrieben wurde.
+        "verify_applied": status_changed,
+        "settled_findings": settled_findings,
         "verified_findings": verified_count,
         "remaining_open": remaining_open,
         "total_findings": len(session.findings),

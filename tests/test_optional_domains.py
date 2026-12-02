@@ -27,13 +27,16 @@ class TestMemorySessionHelpers:
         import scout.shared.memory as memory_mod
 
         session = types.SimpleNamespace(
-            active=True, intent="review", findings=[1, 2, 3], tools_used=[])
+            active=True, intent="review", findings=[1, 2, 3], tools_used=[],
+            session_id="sess-1")
         fake = types.ModuleType("scout.analysis.analysis_session")
         fake._analysis_session = session
         monkeypatch.setitem(sys.modules, "scout.analysis.analysis_session", fake)
 
         result = memory_mod._get_analysis_session()
-        assert result == {"intent": "review", "findings_count": 3, "tools_used": 0}
+        # A7: die stabile Session-ID gehoert in den Origin.
+        assert result == {"intent": "review", "findings_count": 3,
+                          "tools_used": 0, "analysis_id": "sess-1"}
 
     def test_bughunt_session_none_when_import_fails(self, monkeypatch):
         import scout.shared.memory as memory_mod
@@ -53,7 +56,10 @@ class TestMemorySessionHelpers:
         monkeypatch.setattr(memory_mod, "_get_bughunt_session_obj", lambda: session)
 
         assert memory_mod._get_bughunt_session() == {
-            "session_id": "s1", "findings_count": 2, "severity": "P1"}
+            "session_id": "s1", "findings_count": 2, "severity": "P1",
+            # A4: ohne diese Felder war der Endstand nicht vom Zwischenstand
+            # einer offenen Session zu unterscheiden.
+            "status": "open", "summary": "", "closed_at": ""}
 
     def test_bughunt_session_obj_none_without_active_tracker(self, monkeypatch):
         import types
@@ -102,11 +108,16 @@ class TestMemorySessionHelpers:
         import scout.shared.memory as memory_mod
 
         fake = types.ModuleType("scout.research.research_core")
-        fake.get_active_research = lambda: {"query": "cannabis", "sources": ["a", "b"]}
+        # Echte Rueckgabe von research_core.get_active_research(): sources_count,
+        # nicht sources (A2). Der alte Fake zertifizierte die falsche Annahme.
+        fake.get_active_research = lambda: {
+            "query": "cannabis", "sources_count": 2, "research_id": "rid-1",
+            "status": "partial"}
         monkeypatch.setitem(sys.modules, "scout.research.research_core", fake)
 
         assert memory_mod._get_research_session() == {
-            "research_id": "", "query": "cannabis", "sources_count": 2}
+            "research_id": "rid-1", "query": "cannabis",
+            "sources_count": 2, "status": "partial"}
 
 
 class TestMemoryPersist:

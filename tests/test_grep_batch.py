@@ -174,3 +174,110 @@ def test_literal_paren_falls_back_to_fixed_string(tmp_path, monkeypatch):
     assert result["A"], "Literal-Fallback verlor den eval(-Treffer"
     assert result["B"], "guter Nachbar verlor seine Treffer"
     assert len(calls) > 1, f"keine Eskalation nach rc=2: {calls}"
+
+def test_unreadable_file_does_not_drop_hits(tmp_path):
+    """C1: grep rc=2 bei Datei-Fehlern darf die Treffer der anderen nicht wegwerfen.
+
+    Vorher gab _run_grep None zurueck, der -F-Fallback fand das Regex-Literal
+    nie — ein unlesbares File loeschte den ganzen Lauf.
+    """
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignoriert Dateirechte — Fall nicht reproduzierbar")
+
+    (tmp_path / "good.py").write_text("eval(user_input)\n", encoding="utf-8")
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n", encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        result = grep_batch(
+            [{"pattern_id": "X1", "scan_query": "eval\\("}], str(tmp_path))
+    finally:
+        locked.chmod(0o644)
+
+    assert len(result["X1"]) == 1, result
+    assert result["X1"][0]["file"].endswith("good.py")
+
+
+def test_invalid_pattern_still_falls_back(tmp_path):
+    """C1: ein echter Pattern-Fehler bleibt ein Fallback-Fall (rc=2, kein Treffer)."""
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    result = grep_batch(
+        [{"pattern_id": "X2", "scan_query": "eval("}], str(tmp_path))
+    # Kein Absturz; das Pattern wird als Fixed-String nachgefasst.
+    assert "X2" in result
+
+def test_unreadable_file_named_invalid_keeps_hits(tmp_path):
+    """Ein Dateiname mit 'invalid' darf die Treffer nicht wegwerfen.
+
+    Die erste C1-Fassung pruefte stderr auf Schluesselwoerter — hiess die
+    unlesbare Datei 'invalid_creds.py', wurde stdout verworfen und der Effekt
+    kehrte zurueck. Jetzt entscheidet allein: nicht-leeres stdout = Datei-Fehler.
+    """
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignoriert Dateirechte — Fall nicht reproduzierbar")
+
+    (tmp_path / "good.py").write_text("eval(user_input)\n", encoding="utf-8")
+    locked = tmp_path / "invalid_creds.py"
+    locked.write_text("x = 1\n", encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        result = grep_batch(
+            [{"pattern_id": "X3", "scan_query": "eval\\("}], str(tmp_path))
+    finally:
+        locked.chmod(0o644)
+
+    assert len(result["X3"]) == 1, result
+
+def test_timeout_is_reported_not_swallowed(tmp_path):
+    """C4: ein Timeout darf nicht als 'keine Treffer' zurueckkommen."""
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    result = grep_batch(
+        [{"pattern_id": "T1", "scan_query": "x = 1"}], str(tmp_path),
+        timeout=0.0001, status=status)
+    assert result["T1"] == []
+    assert status.get("T1") == "timeout"
+
+
+def test_missing_project_path_is_reported(tmp_path):
+    """C5: ein nicht existierender Pfad ist ein Fehler, nicht 'sauber'."""
+    status: dict[str, str] = {}
+    result = grep_batch(
+        [{"pattern_id": "M1", "scan_query": "import"}],
+        str(tmp_path / "gibt-es-nicht"), status=status)
+    assert result["M1"] == []
+    assert status.get("M1") == "missing_path"
+
+
+def test_status_stays_empty_on_a_normal_run(tmp_path):
+    (tmp_path / "a.py").write_text("import os\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    result = grep_batch(
+        [{"pattern_id": "N1", "scan_query": "import"}], str(tmp_path), status=status)
+    assert len(result["N1"]) == 1
+    assert status == {}
+
+def test_unreadable_directory_is_reported(tmp_path):
+    """C5: chmod 000 auf der Wurzel ist ein Fehler, nicht 'keine Treffer'."""
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignoriert Dateirechte — Fall nicht reproduzierbar")
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.py").write_text("import os\n", encoding="utf-8")
+    root.chmod(0o000)
+    status: dict[str, str] = {}
+    try:
+        result = grep_batch(
+            [{"pattern_id": "R1", "scan_query": "import"}], str(root), status=status)
+    finally:
+        root.chmod(0o755)
+
+    assert result["R1"] == []
+    assert status.get("R1") == "unreadable"

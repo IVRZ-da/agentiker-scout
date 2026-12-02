@@ -341,7 +341,7 @@ class TestEdgeCases:
         assert core._detect_intent(None) is None
 
     def test_track_tool_call_when_not_active(self):
-        """Tool-Calls sollen nicht getrackt werden wenn keine Analyse aktiv ist."""
+        """Ein Analyse-Tool startet die Session (A1: vorher begann sie nie)."""
         core._analysis_session.reset()
         core.track_tool_call(
             tool_name="code_symbols",
@@ -350,7 +350,24 @@ class TestEdgeCases:
             duration_ms=10,
             status="ok",
         )
-        assert len(core._analysis_session.tools_used) == 0
+        assert core._analysis_session.active is True
+        assert len(core._analysis_session.tools_used) == 1
+        assert core._analysis_session.intent == "code"
+        assert "test.py" in core._analysis_session.files_analyzed
+        core._analysis_session.reset()
+
+    def test_track_tool_call_ignores_non_analysis_tools(self):
+        """web_search/fts5 duerfen keine Analyse-Session starten."""
+        core._analysis_session.reset()
+        core.track_tool_call(tool_name="web_search", args={"query": "x"}, result="")
+        assert core._analysis_session.active is False
+        assert core._analysis_session.tools_used == []
+
+    def test_track_tool_call_sets_intent_from_tool_name(self):
+        core._analysis_session.reset()
+        core.track_tool_call(tool_name="analysis_performance", args={}, result="")
+        assert core._analysis_session.intent == "performance"
+        core._analysis_session.reset()
 
 
 # ---------------------------------------------------------------------------

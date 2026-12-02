@@ -33,7 +33,7 @@ class TestPluginYaml:
         assert len(data["provides_hooks"]) == 3, f"erwarte 3 hooks, habe {len(data['provides_hooks'])}"
         assert "pre_llm_call" in data["provides_hooks"]
         assert "post_tool_call" in data["provides_hooks"]
-        assert "on_session_end" in data["provides_hooks"]
+        assert "on_session_finalize" in data["provides_hooks"]
         assert data.get("manifest_version") == 2
 
     def test_plugin_yaml_version_exists(self):
@@ -155,7 +155,7 @@ class TestInitPy:
         assert len(ctx.hooks) == 3, f"erwarte 3 hooks, habe {len(ctx.hooks)}"
         assert "pre_llm_call" in ctx.hooks
         assert "post_tool_call" in ctx.hooks
-        assert "on_session_end" in ctx.hooks
+        assert "on_session_finalize" in ctx.hooks
 
     def test_init_lazy_imports(self):
         """Module-level imports only allowed from pathlib."""

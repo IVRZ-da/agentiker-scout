@@ -1,8 +1,12 @@
-"""Bug-Hunt Hooks — pre_llm_call, post_tool_call, on_session_end.
+"""Bug-Hunt Hooks — pre_llm_call, post_tool_call.
 
 pre_llm_call:  Injects active session context when bug-related keywords detected.
 post_tool_call: Tracks code_*/bug_hunt_* tool calls for active session.
-on_session_end: Auto-persists active session to fts5-memory + auto-deduce shared patterns.
+
+Persistenz liegt in ``shared/memory.py``: ``memory.on_session_end`` ist auf
+``on_session_finalize`` registriert (Session-Ende, nicht Turn-Ende) und schreibt
+die Session inklusive Mustern. Diese Datei definiert deshalb *keinen*
+``on_session_end``.
 """
 
 import json

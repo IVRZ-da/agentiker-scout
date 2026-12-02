@@ -287,7 +287,11 @@ def _run_shared_pattern_scans(
         p for p in patterns
         if p.get("scan_query") and p.get("pattern_id")
     ]
-    batch_results = grep_batch(batch_patterns, path) if batch_patterns else {}
+    # Statuskanal: ein Timeout/fehlender Pfad ist kein "keine Treffer" (C4/C5).
+    scan_status: dict[str, str] = {}
+    batch_results = (
+        grep_batch(batch_patterns, path, status=scan_status) if batch_patterns else {}
+    )
 
     matches = []
     for p in patterns:
@@ -317,10 +321,16 @@ def _run_shared_pattern_scans(
         except Exception as e:  # noqa: BLE001 - Zaehler darf den Scan nicht kippen
             logger.debug("increment_match_count failed for %s: %s", pattern_id, e)
 
-    return {
+    result: dict[str, Any] = {
         "pattern_matches": matches,
         "patterns_scanned": len(patterns),
     }
+    if scan_status:
+        # Nach oben durchreichen, damit der Bericht "unvollstaendig" sagen kann,
+        # statt Sauberkeit zu behaupten.
+        result["scan_status"] = scan_status
+        result["incomplete"] = True
+    return result
 
 
 def _parallel_dispatch(

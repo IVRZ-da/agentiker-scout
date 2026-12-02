@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -83,14 +84,25 @@ def _close_store(store: Any) -> None:
 
 
 def memory_available() -> bool:
-    """True, wenn der Backend aktiv ist und ein Store (read-only) geoeffnet werden kann."""
+    """True nur, wenn der Store tatsaechlich lesbar ist.
+
+    A5: ``Store.__init__`` oeffnet keine Verbindung (lazy in ``_connect``) —
+    der frueher pruefungslose Aufruf meldete ``True`` auch bei unlesbarer DB.
+    ``stats()`` erzwingt die Verbindung und wirft, wenn sie scheitert.
+    """
     if backend() == "off":
         return False
     store = _open_store(read_only=True)
     if store is None:
         return False
-    _close_store(store)
-    return True
+    try:
+        store.stats()
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("scout.memory: Store nicht lesbar: %s", exc)
+        return False
+    finally:
+        _close_store(store)
 
 
 def memory_hint(scope: str) -> str:
@@ -109,7 +121,7 @@ def _session_key(payload: dict) -> str:
     gemeinsamen Origin; ``forget_origin`` haette dann die ganze Domain-Historie
     auf einmal geloescht.
     """
-    for key in ("session_id", "research_id", "id"):
+    for key in ("analysis_id", "session_id", "research_id", "id"):
         value = str(payload.get(key) or "").strip()
         if value:
             return value[:80]
@@ -149,7 +161,9 @@ def search_memory(query: str, scope: str = "", limit: int = 6) -> list[dict]:
     """Volltextsuche im Store (leere Liste, wenn kein Backend verfuegbar)."""
     if backend() == "off":
         return []
-    store = _open_store()
+    # Lesepfad: read_only, sonst checkpointet close() die WAL des laufenden
+    # Gateways (store.py R14-04) und fremde Handles laufen auf disk I/O error.
+    store = _open_store(read_only=True)
     if store is None:
         return []
     try:
@@ -179,6 +193,9 @@ def _get_analysis_session() -> Optional[dict]:
                 "intent": getattr(_analysis_session, "intent", "unknown"),
                 "findings_count": len(getattr(_analysis_session, "findings", []) or []),
                 "tools_used": len(getattr(_analysis_session, "tools_used", []) or []),
+                # A7: die ID gehoert in den Origin. Fehlt sie, ist der Fallback
+                # der Intent — und zwei Sessions desselben Intents kollidieren.
+                "analysis_id": str(getattr(_analysis_session, "session_id", "") or ""),
             }
     except Exception:  # noqa: BLE001
         logger.debug("scout.memory: keine aktive Analysis-Session")
@@ -201,6 +218,11 @@ def _bughunt_summary(obj: Any) -> Optional[dict]:
         "session_id": str(data.get("session_id") or ""),
         "findings_count": len(findings),
         "severity": min(severities, key=lambda s: order.get(s, 9)) if severities else "unknown",
+        # A4: ohne status/summary war der DB-Eintrag nicht vom Zwischenstand
+        # einer offenen Session zu unterscheiden.
+        "status": str(data.get("status") or "open"),
+        "summary": str(data.get("summary") or ""),
+        "closed_at": str(data.get("closed_at") or ""),
     }
 
 
@@ -225,10 +247,16 @@ def _get_research_session() -> Optional[dict]:
         from scout.research.research_core import get_active_research
         research = get_active_research()
         if research:
+            # A2: research_core liefert "sources_count"; der fruehere Zugriff auf
+            # eine "sources"-Liste machte die Zahl immer 0.
+            sources_count = research.get("sources_count")
+            if sources_count is None:
+                sources_count = len(research.get("sources") or [])
             return {
                 "research_id": research.get("id", research.get("research_id", "")),
                 "query": research.get("query", ""),
-                "sources_count": len(research.get("sources", [])),
+                "sources_count": int(sources_count or 0),
+                "status": research.get("status", "unknown"),
             }
     except Exception:  # noqa: BLE001
         logger.debug("scout.memory: keine aktive Research-Session")
@@ -239,12 +267,25 @@ def persist_analysis(store: Any = None) -> bool:
     session = _get_analysis_session()
     if not session:
         return False
-    return persist("analysis", {"type": "analysis", **session}, store=store)
+    # A7: ohne stabile Kennung war der Origin ein Zeitstempel — ein Retry
+    # schrieb eine zweite Zeile statt idempotent zu sein.
+    analysis_id = str(session.get("analysis_id") or "").strip()
+    if not analysis_id:
+        # Kein session_id (aeltere Session-Objekte): Zeitstempel+Intent ist
+        # eindeutiger als der Intent allein, aber bewusst NICHT stabil.
+        analysis_id = "anon-" + uuid.uuid4().hex[:12]
+    return persist("analysis",
+                   {**session, "type": "analysis", "analysis_id": analysis_id},
+                   store=store)
 
 
-def persist_bughunt(store: Any = None) -> bool:
-    """Bughunt-Session persistieren; die Session wird nur einmal geladen."""
-    session_obj = _get_bughunt_session_obj()
+def persist_bughunt(store: Any = None, session: Any = None) -> bool:
+    """Bughunt-Session persistieren; die Session wird nur einmal geladen.
+
+    ``session`` erlaubt ``bug_hunt_close``, den Endstand (status/summary) zu
+    schreiben, bevor der Tracker zurueckgesetzt wird (A4).
+    """
+    session_obj = session if session is not None else _get_bughunt_session_obj()
     written = False
     summary = _bughunt_summary(session_obj)
     if summary:
@@ -300,18 +341,30 @@ def _reset_analysis_session() -> None:
 
 
 def on_session_end(**kwargs: Any) -> None:
-    """Beim Session-Ende alle aktiven Sessions persistieren."""
+    """Beim Session-Ende alle aktiven Sessions persistieren.
+
+    Wird als ``on_session_finalize`` registriert (Session-Ende), nicht als
+    ``on_session_end`` — der Host feuert letzteres nach jedem Turn.
+    """
     if backend() == "off":
         logger.debug("scout.memory: Backend off — nichts zu persistieren")
+        # Ohne Reset waechst tools_used ueber alle Turns unbegrenzt weiter.
+        _reset_analysis_session()
         return
     store = _open_store()
     if store is None:
         return  # _open_store hat bereits gewarnt
+    analysis_written = False
     try:
-        persist_analysis(store=store)
+        analysis_written = persist_analysis(store=store)
         persist_bughunt(store=store)
         persist_research(store=store)
     finally:
         _close_store(store)
+    # A6: nur nach bestaetigtem Write zuruecksetzen. Vorher verwarf ein
+    # transienter Store-Fehler (Lock, disk I/O) die Analyse des Turns endgueltig.
+    if analysis_written:
         _reset_analysis_session()
+    elif _get_analysis_session() is not None:
+        logger.debug("scout.memory: Analyse-Write fehlgeschlagen — Session bleibt fuer Retry")
     logger.debug("scout.memory: on_session_end abgeschlossen")

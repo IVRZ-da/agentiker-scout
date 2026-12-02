@@ -143,35 +143,55 @@ def _chunks(patterns: list[dict], limit: int = MAX_PATTERN_CHARS) -> list[list[d
     return groups
 
 
-def _run_grep(cmd: list[str], timeout: int) -> list[str] | None:
-    """Fuehrt grep aus. ``None`` bedeutet: grep hat den Ausdruck abgelehnt."""
+def _run_grep(cmd: list[str], timeout: int) -> tuple[list[str] | None, str]:
+    """Fuehrt grep aus → ``(zeilen, grund)``.
+
+    ``zeilen is None`` bedeutet: grep hat den Ausdruck abgelehnt (Syntaxfehler).
+    ``grund`` ist ``""`` bei Erfolg, sonst ``"timeout"``/``"error"`` — C4/C5:
+    vorher war ein Timeout von "keine Treffer" nicht zu unterscheiden.
+    """
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        logger.warning("grep batch timeout nach %ds", timeout)
-        return []
+    except subprocess.TimeoutExpired as exc:
+        # C4: was grep bis zum Abbruch geschrieben hat, ist gueltig — verwerfen
+        # hiess, bereits gefundene Treffer zu verlieren.
+        partial = exc.stdout or ""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", errors="replace")
+        logger.warning("grep batch timeout nach %ds (%d Teiltreffer)",
+                       timeout, len(partial.splitlines()))
+        return partial.splitlines(), "timeout"
     except FileNotFoundError:
         logger.warning("grep nicht gefunden")
-        return []
+        return [], "error"
     except OSError as exc:
         logger.warning("grep batch fehlgeschlagen: %s", exc)
-        return []
+        return [], "error"
 
     if proc.returncode == 2:
-        # Syntaxfehler in mindestens einem Pattern — der Aufrufer muss einzeln
-        # nachfassen, sonst verlieren die anderen Patterns ihre Treffer.
+        # C1: GNU grep kompiliert ALLE Muster, bevor es scannt — bei einem echten
+        # Syntaxfehler ist stdout deshalb immer leer. Nicht-leeres stdout heisst
+        # Datei-Fehler (unlesbar, verschwunden) und die Treffer bleiben gueltig.
+        # Vorher wurde stdout verworfen und der -F-Fallback fand das Regex-Literal
+        # nie: ein einziges unlesbares File loeschte alle Treffer des Laufs.
+        if proc.stdout:
+            logger.debug("grep rc=2 mit %d Treffern (Datei-Fehler): %s",
+                         len(proc.stdout.splitlines()), (proc.stderr or "")[:200])
+            return proc.stdout.splitlines(), ""
+        # Echter Syntaxfehler: der Aufrufer muss einzeln nachfassen.
         logger.debug("grep Syntaxfehler: %s", (proc.stderr or "")[:200])
-        return None
+        return None, "syntax"
     if proc.returncode not in (0, 1):  # 1 = keine Treffer, kein Fehler
         logger.warning("grep exit %d: %s", proc.returncode, (proc.stderr or "")[:200])
-        return []
-    return proc.stdout.splitlines()
+        return [], "error"
+    return proc.stdout.splitlines(), ""
 
 
 def grep_batch(
     patterns: list[dict],
     project_root: str,
     timeout: int = DEFAULT_TIMEOUT,
+    status: dict[str, str] | None = None,
 ) -> dict[str, list[dict]]:
     """Fuehrt alle grep-Patterns in moeglichst wenigen Subprozessen aus.
 
@@ -184,6 +204,9 @@ def grep_batch(
     Returns:
         ``{pattern_id: [{file, line, match}, ...]}`` — Patterns ohne Treffer
         fehlen im Ergebnis nicht zwangslaeufig, sie haben dann eine leere Liste.
+
+    ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``.
+    Eine leere Liste ist damit eindeutig "nichts gefunden", nicht "nicht gelaufen".
     """
     results: dict[str, list[dict]] = {}
     usable: list[dict] = []
@@ -209,46 +232,90 @@ def grep_batch(
     if not usable:
         return results
 
+    # C5: ein nicht existierendes Ziel lieferte fuer jedes Pattern rc=2 und damit
+    # "Keine Treffer" — der Scan meldete Sauberkeit fuer ein Verzeichnis, das
+    # es nicht gibt.
+    # C10: eine einzelne Datei ist ein gueltiges Ziel (grep liefert mit -H den Pfad).
+    single_file = os.path.isfile(project_root)
+    if not os.path.isdir(project_root) and not single_file:
+        logger.warning("grep batch: Projektpfad existiert nicht: %s", project_root)
+        for pattern in usable:
+            if status is not None:
+                status[pattern["pattern_id"]] = "missing_path"
+        return results
+    if not os.access(project_root, os.R_OK):
+        # C5: chmod 000 lieferte rc=2 mit leerem stdout -> "Syntaxfehler" ->
+        # "Keine Treffer". Ein unlesbares Verzeichnis ist ein Fehler, kein Befund.
+        logger.warning("grep batch: Projektpfad nicht lesbar: %s", project_root)
+        for pattern in usable:
+            if status is not None:
+                status[pattern["pattern_id"]] = "unreadable"
+        return results
+
     # Gruppen: gleiche --include-Flags teilen sich einen grep-Lauf
     by_glob: dict[tuple[str, ...], list[dict]] = {}
     globs = {p["pattern_id"]: (p.get("scan_file_glob") or "") for p in usable}
     for pattern in usable:
         flags = build_include_flags(pattern.get("scan_file_glob", ""))
-        by_glob.setdefault(flags, []).append(pattern)
+        # C12: kanonisch = Paare (Option, Wert) sortiert. `tuple(flags)` war es
+        # nicht: "*.{ts,tsx}" und "*.{tsx,ts}" ergaben zwei Laeufe ueber denselben
+        # Baum, und `sorted(flags)` zerlegte die Paare (Option/Wert).
+        pairs = tuple(sorted(zip(flags[::2], flags[1::2]))) if flags else ()
+        by_glob.setdefault(pairs, []).append(pattern)
 
-    for flags, group in by_glob.items():
+    for pairs, group in by_glob.items():
+        # Reihenfolge beim Kommando wieder herstellen.
+        flags = tuple(item for pair in pairs for item in pair)
         for chunk in _chunks(group):
             # ``-E``: die Patterns sind als Regex geschrieben und werden auch
             # als Python-Regex zur Zuordnung kompiliert. Ohne -E nahm grep sie
             # als BRE, wo "(" und "|" literal sind — C009 und Verwandte trafen
             # dadurch nie. Muster, die ERE nicht kompiliert (z.B. "eval("),
             # laufen unten einzeln und notfalls als Fixed-String.
-            cmd = ["grep", "-rnIE", *flags, *build_exclude_flags()]
+            cmd = ["grep", "-rnIEH", *flags, *build_exclude_flags()]
             for pattern in chunk:
                 cmd.extend(["-e", pattern["scan_query"]])
             cmd.append(project_root)
             logger.debug("grep batch: %d Patterns", len(chunk))
 
-            lines = _run_grep(cmd, timeout)
+            lines, reason = _run_grep(cmd, timeout)
+            if reason in ("timeout", "error"):
+                # C4: Timeout/Fehler ist kein "nichts gefunden" — nach oben melden.
+                logger.debug("grep batch %s nach %ds (chunk %d)", reason, timeout, len(chunk))
+                for pattern in chunk:
+                    if status is not None:
+                        status[pattern["pattern_id"]] = reason
+                continue
             if lines is None:
                 # Ein Pattern im Chunk ist fuer grep ungueltig: einzeln nachfassen,
                 # damit die uebrigen nicht leer ausgehen.
                 for pattern in chunk:
                     query = pattern["scan_query"]
-                    single = ["grep", "-rnIE", *flags, *build_exclude_flags(),
+                    single = ["grep", "-rnIEH", *flags, *build_exclude_flags(),
                               "-e", query, project_root]
-                    single_lines = _run_grep(single, timeout)
+                    single_lines, single_reason = _run_grep(single, timeout)
+                    if single_reason in ("timeout", "error"):
+                        if status is not None:
+                            status[pattern["pattern_id"]] = single_reason
+                        continue
                     if single_lines is None:
                         # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
-                        fixed = ["grep", "-rnIF", *flags, *build_exclude_flags(),
+                        fixed = ["grep", "-rnIFH", *flags, *build_exclude_flags(),
                                  "-e", query, project_root]
-                        single_lines = _run_grep(fixed, timeout) or []
+                        fixed_lines, fixed_reason = _run_grep(fixed, timeout)
+                        if fixed_reason in ("timeout", "error"):
+                            if status is not None:
+                                status[pattern["pattern_id"]] = fixed_reason
+                            continue
+                        single_lines = fixed_lines or []
                     logger.debug("grep Einzellauf %s: %d Zeilen",
                                  pattern["pattern_id"], len(single_lines))
-                    _assign(single_lines, [pattern], compiled, results, globs, project_root)
+                    glob_root = os.path.dirname(project_root) or "." if single_file else project_root
+                    _assign(single_lines, [pattern], compiled, results, globs, glob_root)
                 continue
 
-            _assign(lines, chunk, compiled, results, globs, project_root)
+            glob_root = os.path.dirname(project_root) or "." if single_file else project_root
+            _assign(lines, chunk, compiled, results, globs, glob_root)
 
     return results
 

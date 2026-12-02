@@ -83,9 +83,9 @@ zwischen Modulen sind nicht getestet — jeder Teil für sich ist grün.
 
 Die Antworten des **laufenden** Plugins sind nicht der Repo-Stand: Der Gateway hält
 importierte Module im Cache. Beim Schließen der Hunt-Session antwortete
-`bug_hunt_close` mit „Nutze honcho_conclude() zum Persistieren" — dieser String
-existiert im Repo nirgends (`search_files` → 0 Treffer). Alle Befunde dieser Runde
-wurden deshalb in **Frischprozessen** (`PYTHONPATH=/home/jo/.hermes/plugins`,
+`bug_hunt_close` mit dem Hinweis, ein längst gelöschtes Memory-Tool zu benutzen —
+dieser String existiert im Repo nirgends (`search_files` → 0 Treffer). Alle Befunde
+dieser Runde wurden deshalb in **Frischprozessen** (`PYTHONPATH=/home/jo/.hermes/plugins`,
 eigene `SCOUT_DATA_DIR`) reproduziert, nicht über Live-Tool-Aufrufe.
 
 ## Testlücken, die die Befunde durchgelassen haben

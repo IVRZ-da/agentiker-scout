@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.16-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2912%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2961%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.16
+**Version:** 0.6.17
 
-**Tests:** 2912 tests
+**Tests:** 2961 tests
 
 **Tools (50):**
 
@@ -115,7 +115,7 @@ bug_hunt_pattern(action="list_categories")
 | `bug_hunt_start` | Open a bug-hunt session for a project before you record anything. |
 | `bug_hunt_finding` | Record one bug finding inside an existing session. |
 | `bug_hunt_list` | List findings of a session, optionally filtered by severity, status, category or file. |
-| `bug_hunt_close` | Close a bug-hunt session and freeze it with a summary. |
+| `bug_hunt_close` | Close a bug-hunt session with a summary and persist the final state (status, summary, counts) to the fts5 memory. |
 | `bug_hunt_scan` | Run the automated pattern scan against a project and create findings from matches. |
 | `bug_hunt_triage` | Classify findings: set a workflow status (triaged, false_positive, fixed, . |
 | `bug_hunt_verify` | Mark findings as verified after you reproduced or confirmed them. |
@@ -150,6 +150,27 @@ bug_hunt_pattern(action="list_categories")
 | `research_verify` | Check every source URL of a stored research and flag findings without a URL. |
 
 ### Recent Changelog
+
+## [0.6.17] — 2026-12-02
+
+### Bughunt Runde 2: alle 7 P1 und 14 P2 behoben
+
+Runde 2 auf v0.6.16 fand 34 Befunde (7× P1, 14× P2, 13× P3, kein P0). Diese
+Version schließt die 7 P1, alle 14 P2 und 7 der 13 P3 (A7, B8, B9, B10, C9,
+C10, C12; C11 war bereits korrekt). Fünf P3 bleiben bewusst offen und stehen
+unter *Limitations*. Jede Welle wurde von einem unabhängigen Subagenten geprüft;
+zwei Reviews liefen auf `passed=false` (Turn-Ende als Persistenz-Hook, A7-Origin,
+Einzeldatei-Scan) und wurden vor dem Release nachgearbeitet.
+
+**Persistenz (A1–A3, A4–A7).** `AnalysisSession.start()` hatte produktiv keinen
+Aufrufer — `analysis` schrieb deshalb nie. `track_tool_call` startet die Session
+jetzt bei `analysis_*`/`code_*` und bei den sechs DB-Tools; `ANALYSIS_TOOLS`
+enthält zusätzlich die sieben code-intel-Dispatcher (sonst 0-Tool-Session).
+`research` liest den Tracker unter `SCOUT_DATA_DIR` und `sources_count` statt
+einer nie gelieferten `sources`-Liste. `_register_hooks` verdrahtet alle drei
+Domains mit eigenem `try`.
+
+**`on_session_end` ist das Turn-Ende, nicht das Session-Ende.** Der Host feuert
 
 ## [0.6.16] — 2026-12-02
 
@@ -190,27 +211,6 @@ gemacht. Nachgezogen:
   Zitat im Block nicht).
 - `skills/SKILL.md`: `grep_batch` lief seit 0.6.14 mit `-E` (ERE) plus
   Fixed-String-Fallback, stand aber noch als BRE beschrieben — das war der
-
-## [0.6.14] — 2026-12-02
-
-### 🔴 Honcho ersetzt: die Persistenz war seit Monaten tot
-
-`shared/honcho.py` holte seinen Handler per `registry.get_entry("honcho_conclude")`.
-Diese Registry kennt nur plugin-interne Tools — Host-Tools wie `honcho_conclude`
-liegen woanders. Der Handler war deshalb immer `None`, die Session-Ende-Persistenz
-kehrte still zurück, und niemand hat es gemerkt, weil der Fehler nur auf `debug`
-landete. Zusätzlich importierten zwei Getter Attribute, die es nie gab
-(`_active_session`, `get_active_session`): selbst mit gefundenem Handler hätten
-zwei von drei Domains nichts geschrieben.
-
-Jetzt:
-
-- `shared/memory.py` schreibt direkt über `fts5_memory.store.Store` — analysis,
-  bughunt und research, mit `scope` statt Peer und `origin=scout/<domain>/<id>`
-  für gezieltes `forget_origin`.
-- Getter lesen die echten Objekte (`analysis_session._analysis_session`,
-  `BugHuntSession.to_dict()` über `get_tracker()`/`load_session`).
-- Fehlschläge sind **einmal pro Prozess als Warnung** sichtbar, nicht mehr nur
 
 <!-- END README_AUTO -->
 

@@ -168,7 +168,7 @@ def generate_markdown_report(session: BugHuntSession,
     elif group_by == "file":
         files: dict[str, list] = {}
         for f in session.findings:
-            files.setdefault(f.get("file", "unknown"), []).append(f)
+            files.setdefault(str(f.get("file") or "unknown"), []).append(f)
         for filepath in sorted(files):
             findings = files[filepath]
             lines += [f"## {filepath} ({len(findings)})", ""]

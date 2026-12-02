@@ -187,8 +187,11 @@ def _register_hooks(ctx: PluginContext) -> None:
     try:
         from scout.shared import memory as memory_mod
         ctx.register_hook("post_tool_call", memory_mod.on_post_tool_call)
-        ctx.register_hook("on_session_end", memory_mod.on_session_end)
-    except ImportError as e:
+        # Persistenz gehoert ans Session-Ende, nicht ans Turn-Ende: der Host
+        # feuert on_session_end nach JEDEM Turn (turn_finalizer), on_session_finalize
+        # nur beim Verlassen der Session (CLI-Exit, /new, Gateway-Ende).
+        ctx.register_hook("on_session_finalize", memory_mod.on_session_end)
+    except Exception as e:  # noqa: BLE001 — ein Defekt darf den Rest nicht kippen
         logger.debug("memory hooks nicht registriert: %s", e)
 
     # Nutzungs-Messung (v0.6.7): eigenständiger Handler, damit ein Defekt im
@@ -198,6 +201,31 @@ def _register_hooks(ctx: PluginContext) -> None:
         ctx.register_hook("post_tool_call", usage_mod.on_post_tool_call)
     except ImportError as e:
         logger.debug("usage hook nicht registriert: %s", e)
+
+    # A3: Die Domain-Hooks waren nie verdrahtet — Firecrawl-Tracking,
+    # Partial-Save und Security-Auto-Findings liefen ausschließlich in Tests.
+    # Je Domain ein eigener Block, damit ein Defekt die anderen nicht mitreißt.
+    try:
+        from scout.analysis import analysis_core
+        ctx.register_hook("post_tool_call", analysis_core.track_tool_call)
+    except Exception as e:  # noqa: BLE001 — ein Domain-Defekt darf die anderen nicht kippen
+        logger.debug("analysis-Tracking nicht registriert: %s", e)
+
+    try:
+        from scout.bughunt import bughunt_hooks
+        ctx.register_hook("post_tool_call", bughunt_hooks.on_post_tool_call)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("bughunt-Hooks nicht registriert: %s", e)
+
+    try:
+        from scout.research import research_hooks
+        ctx.register_hook("post_tool_call", research_hooks.on_post_tool_call)
+        # Partial-Save + Tracker-Reset nur am Session-Ende. Vorher stand das auf
+        # on_session_end (= Turn-Ende): jede offene Recherche wurde nach dem
+        # ersten Turn als "partial" gesichert, der Plan geloescht.
+        ctx.register_hook("on_session_finalize", research_hooks.on_session_end)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("research-Hooks nicht registriert: %s", e)
 
 
 # ─── Namespace-Paket ───────────────────────────────────────────────

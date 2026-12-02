@@ -273,7 +273,7 @@ class TestBatchScansWithCodeIntel:
             assert any("⚠️" in i or "ℹ️" in i for i in result["manual_instructions"])
 
     def test_code_search_by_error_type_graceful(self, tmp_path):
-        """code_search_by_error ohne Registry → graceful degradation."""
+        """code_search_by_error ist eine ausfuehrbare Instruction, kein Auto-Scan."""
         from scout.bughunt.bughunt_scanrunner import batch_grep_scans
         patterns = [{
             "pattern_id": "C020", "name": "Error Handler",
@@ -283,8 +283,10 @@ class TestBatchScansWithCodeIntel:
             "description": "Test", "fix_description": "Fix",
         }]
         result = batch_grep_scans(patterns, str(tmp_path))
-        assert "auto_findings" in result
-        assert "manual_instructions" in result
+        assert result["auto_findings"] == []
+        line = next(msg for msg in result["manual_instructions"] if "C020" in msg)
+        # Die Zeile muss den Pflichtparameter nennen, sonst ist sie nicht ausfuehrbar.
+        assert "op=search_by_error" in line and "error=<Fehlertext>" in line
 
     def test_todo_finder_type_graceful(self, tmp_path):
         """code_todo_finder ohne Registry → graceful degradation."""

@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.2
+version: 0.6.3
 author: agentiker
 tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
 related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
@@ -152,7 +152,10 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   unbekannter Wert ist ein Fehler (`group_by=… ungueltig`), kein leerer Report —
   vorher endete der Markdown-Report nach der Severity-Uebersicht und lieferte
   keine einzige Fundstelle. `status` ist der einzige Blick, der offene von
-  verifizierten/gefixten trennt; `severity` zeigt sie gemischt.
+  verifizierten/gefixten trennt; `severity` zeigt sie gemischt. Er wirkt in **beiden**
+  Formaten: `format=json` liefert `group_by` + `groups` (vorher wirkte er nur im
+  Markdown-Zweig und wurde im Default still verworfen), und `group_by=file` fasst Findings
+  ohne Datei unter `unknown` statt unter einer leeren Ueberschrift `##  (1)`.
 
 - **`op=scan` braucht `patterns` ODER `preset`.** Kategorien (`["security"]`) und
   Einzel-IDs (`["S024"]`) gehen beide; den Katalog selbst zeigt
@@ -296,7 +299,7 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   [references/bughunt-dynamic-probes.md](references/bughunt-dynamic-probes.md).
   Ein per Probe belegtes Finding („falsches Passwort → `verifyPassword` gibt
   `true`") trägt den Report; ein nur gelesenes nicht.
-- **`op=verify` setzt den Status selbst** (auf `verified` und persistiert) und
+- **`op=verify` setzt den Status selbst** (auf `verified`, nur aus open/triaged/in_progress; `fixed`/`false_positive`/`wont_fix` bleiben unangetastet, die Antwort nennt `verify_applied`) und
   liefert `finding_status`, `verified_findings`, `remaining_open`. Fuer
   Massenpruefungen trotzdem EIN `bug_hunt_triage(finding_ids=[…], status="verified",
   notes="…")` statt 17 Einzelaufrufe. **Der Finding-Status heisst `finding_status`,
@@ -417,6 +420,14 @@ Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
   prüfen, ob ein Test genau das alte Verhalten behauptet. Dann den Test umdrehen und die
   Begründung in den Testkopf schreiben — nicht den Fix verbiegen, damit der alte Test grün
   bleibt. Folge: eine Suite kann vollständig grün sein und den Fehler trotzdem zementieren.
+- **Hook-Verdrahtung testet man durch Aufrufen, nicht durch Nachsehen.** Ein E2E-Skript,
+  das `FakeCtx.register_hook`-Aufrufe introspiziert („memory haengt an Hook X"), bleibt
+  gruen, waehrend der registrierte Hook bei jedem Turn den Plan loescht und den Tracker
+  nullt — die Registrierung stimmt, die Semantik nicht. Den **registrierten Callable** aus
+  dem Fake-Context nehmen und die Zustandsfolge fahren (Recherche offen → Hook → Plan muss
+  noch da sein → zweiter Turn → `save` muss gehen). Dasselbe fuer Feldformen: ein Fake, der
+  `sources` liefert, waehrend die echte Funktion `sources_count` zurueckgibt, zertifiziert
+  die Annahme des Testautors und laesst den Bug jahrelang gruen durch.
 - **„Behoben" im Report einer Vorrunde ist eine Behauptung.** Vor dem Fortschreiben gegen
   Code plus laufenden Test prüfen. Widerspricht der Report dem Code, gilt der Code; den
   Report korrigieren, statt den Befund stillschweigend als erledigt zu führen.
@@ -538,6 +549,14 @@ wenn kein Pfad ihn liest, ist er tot. Und den Wirkungstest VOR dem Entfernen les
 nicht danach: eine Suite, die den Parameter nicht prueft, laesst sich sonst nicht von
 einer pruefenden unterscheiden.
 
+`concise` kuerzt jeden String auf 240 Zeichen — **Nutzlastfelder ausnehmen** (`report`,
+`content`, `diagram`, `markdown`, `fix_prompt`, `prompt`): sonst kommt ein Markdown-Report
+bei 240 Zeichen an, `research_export.content` laedt zum Speichern ein und schreibt ein
+Rumpfartefakt. Die Kuerzung braucht den Feldnamen als Kontext (`_key` durch Dict und Liste
+weiterreichen), ein pauschales `len(value) <= limit` reicht nicht. Ein toter
+`_KEEP_ALWAYS`-Konstantensatz daneben ist das Signal, dass die Absicht schon einmal da war,
+aber nie verdrahtet wurde.
+
 Pruefprozedur, Falltabelle und die Revert-Technik:
 [references/tool-vertrag-pruefen.md](references/tool-vertrag-pruefen.md)
 
@@ -549,6 +568,15 @@ beweist nichts. Solche Vertragsfehler auf der Ebene testen, auf der sie sitzen:
 (`from scout import _resolve_handler`; `collect()` liefert `.handler = None`, aufgeloest
 wird ueber `handler_module`/`handler_name`). Dasselbe fuer `group_by`, `response_format`
 und alles, was der Dispatcher vor dem Handler prueft.
+
+**Pflichtparameter nie aus Host-kwargs fuellen.** Der Host reicht `session_id` (Hermes-Session,
+`local-…`) als kwarg in jeden Call. Wer kwargs vor der Pflichtpruefung per `setdefault` einsetzt,
+erfuellt damit `required: ["session_id"]` und der Handler meldet „Session local-… nicht gefunden"
+statt „Pflichtparameter fehlt" — ein Datenverlust-Eindruck statt einer Eingabehilfe. Reihenfolge:
+`required` zuerst lesen, injizieren nur fuer nicht-required Keys. `null` heisst „nicht gesetzt"
+(aus `args` entfernen), ein falscher Typ wird als `Typfehler: <key> (string erwartet, int
+erhalten)` zurueckgewiesen — sonst laeuft `None` in `.strip()` des Handlers und wird zum
+AttributeError, den der Dispatcher als Tool-Fehler ausgibt.
 
 ### Store-Umbau: persistence.py (Atomaritaet, Locking, Merge)
 
@@ -593,8 +621,12 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   gibt. Ohne eigene Kennung landen alle Laeufe einer Domain in EINEM Origin, und
   `forget_origin` loescht die ganze Historie auf einmal.
 - **Kein Zeitstempel in den Content.** Erst ohne Timestamp greift die Idempotenz; das
-  Schreibdatum steht in `created_at`. `memory_available()` oeffnet den Store read-only
-  und schliesst ihn wieder — sonst haengt ein fd auf der Produktions-DB.
+  Schreibdatum steht in `created_at`. `memory_available()` muss die DB **wirklich lesen**
+  (`store.stats()` / `SELECT 1` in try/except) und den Store danach schliessen: `Store.__init__`
+  verbindet lazy, ein blosses Konstrukt+`close()` kann nicht fehlschlagen und meldet `True`
+  auch bei unlesbarer DB (Pfad ist ein Verzeichnis, Datei kaputt) — die Aufrufer zeigen dann
+  „Memory verfuegbar", waehrend jeder Write ausfaellt. Reine Lesepfade (`search_memory`) mit
+  `read_only=True` oeffnen, sonst checkpointet `close()` die WAL des laufenden Gateways.
 - **Die LLM-Synthese hat kein Gegenstueck.** Das lokale Memory ist BM25-Volltext; die
   Antworttexte sagen das (Belege per `fts5_memory_search`, Synthese beim Agenten).
   Ein Intent-Fallback per LLM entfaellt ebenfalls.
@@ -649,9 +681,30 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   schrieben beide nach `scope="analysis"` mit verschiedenen Feldern — der eine war nur
   nie registriert. Alten Handler auf den neuen **delegieren**, nicht den Payload
   kopieren; sonst entstehen beim Nachregistrieren zwei Eintraege pro Session.
-- **Nach dem Persistieren die Session zuruecksetzen.** Ohne Reset bleibt sie `active`,
-  und der naechste Session-Ende-Lauf schreibt sie mit neuem Origin erneut (E2E: zwei
-  Laeufe = zwei Eintraege). Reset ins `finally` des Hooks, nicht in den Getter.
+- **Nach dem Persistieren die Session zuruecksetzen — aber nur nach bestaetigtem Write.**
+  Ohne Reset bleibt sie `active`, und der naechste Lauf schreibt sie mit neuem Origin erneut
+  (E2E: zwei Laeufe = zwei Eintraege). Ein Reset im `finally` verwirft die Analyse aber auch
+  dann, wenn `persist_analysis()` `False` zurueckgab (Store-Lock, disk I/O) — transienter
+  Fehler = Datenverlust ohne Retry. Reset nur bei `True`; im `off`-Zweig dagegen immer, sonst
+  waechst `tools_used` ueber alle Turns unbegrenzt.
+- **`bug_hunt_close` persistiert selbst, bevor es den Tracker resettet.** Der Hook-Pfad findet
+  danach keine aktive Session mehr; ohne eigenen Write bleibt der Memory-Eintrag der Stand des
+  letzten Turns — `status=closed` und `summary` landen nie, obwohl die Antwort „liegt im Memory"
+  behauptet. Payload um `status`/`summary`/`closed_at` erweitern (sonst ist der Endstand nicht vom
+  Zwischenstand einer offenen Session zu unterscheiden), in der Antwort `persisted: false` melden,
+  wenn der Write scheiterte, und bei offenen Findings eine Warnung mitschicken statt „freeze" zu
+  versprechen (Close blockiert keine weiteren Aenderungen).
+- **Json-Antworten duplizieren keine Nutzlast.** `groups` beim Report traegt nur die Finding-IDs;
+  die Finding-Dicts stehen bereits unter `findings` — eine zweite Kopie verdoppelt die
+  Antwortgroesse einer grossen Session und laesst im `concise`-Modus die Summe der Gruppen von
+  `total_findings` abweichen.
+- **Registrierung: `on_session_finalize`, nicht `on_session_end`.** Der Host feuert
+  `on_session_end` nach JEDEM Turn — Persistenz dort schreibt einen Snapshot pro Turn, und
+  `research_hooks` loeschte dabei zusaetzlich die Plan-Datei und den Tracker (offene Recherche
+  nach dem ersten Turn tot, `research_save` antwortet „bereits gespeichert"). `on_session_end`
+  bleibt fuer zustandslose Beobachtung; danach `scripts/gen_manifest_capabilities.py` laufen
+  lassen, weil `provides_hooks` daraus erzeugt wird. Details im Skill
+  `hermes-plugin-development`, Abschnitt Hook-Vertrag.
 - **Beim Entfernen einer Faehigkeit keine `*_available: True`-Keys stehen lassen.**
   `local_synthesis_available: True` behauptete nach dem Umbau eine Synthese, die es
   nicht gibt (die Funktion liefert Belege plus Anleitung). Key umbenennen oder
@@ -731,8 +784,63 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   (`**/admin/**/*.tsx` → `admin/*.tsx`) trifft nie — sieben Patterns inklusive
   des P0-Auth-Bypass scannen dann null Dateien. Der Positiv-Fixture-Test unten
   ist die einzige Gegenmassnahme, die alle drei abdeckt.
+- **`grep` rc=2 heisst nicht "Pattern kaputt".** Ein unlesbares File (chmod 000) oder ein
+  Verzeichnis im Baum laesst grep mit rc=2 enden, **hat aber gueltige Treffer im stdout**.
+  Wird stdout bei rc=2 verworfen und in den `-F`-Fallback geschickt, findet der das
+  Regex-Literal nie („`eval\(`" als Fixed-String) — ein einziges unlesbares File loescht
+  damit alle Treffer des Laufs. **Nicht nach stderr-Schluesselwoertern entscheiden:** die
+  Meldungen sind lokalisiert (`grep: »(« oder »\(« ohne schließende Klammer`) und ein
+  Dateiname mit `invalid` im Pfad macht jede Textheuristik falsch — dann ist der
+  Datenverlust zurueck. GNU grep kompiliert alle Muster **vor** dem Scannen, also gilt
+  deterministisch: nicht-leeres stdout = Datei-Fehler (Treffer zurueckgeben), leeres
+  stdout = echter Syntaxfehler (`None` → Einzel-Fallback → `-F`). Gegenprobe mit
+  `chmod 000` auf einer Datei **namens `invalid_creds.py`** neben einer Treffer-Datei: der
+  Treffer muss bleiben (als root nicht reproduzierbar — dann skip).
 - `scan_type="code_search"` mit Regex in `scan_query` wird als grep ausgefuehrt —
   vorher liefen diese 13 Patterns nie, weil `code_search` ein AST-Tool ist.
+- **Argumentlisten nie sortieren, um einen Gruppenschluessel zu bauen.** `sorted(flags)` fuer
+  `--include`-Paare zerlegt die (Option, Wert)-Tupel zu `('*.js','--include',…)`; grep liest den
+  Glob dann als Datei (`grep: *.js: Datei oder Verzeichnis nicht gefunden`, rc=2, 0 Treffer) und
+  der Fehler steht in keinem Test, der die Gruppierung nicht ausfuehrt. `build_include_flags`
+  liefert bereits eine kanonische Reihenfolge — `tuple(flags)` ist der stabile Key. Gegenprobe:
+  zwei Patterns mit demselben Glob muessen in EINEM Lauf landen und trotzdem Treffer liefern.
+- **Ein einzelnes File ist ein gueltiges Scan-Ziel.** `os.path.isdir` allein lehnt es ab; `-H`
+  gehoert in jeden grep-Aufruf, sonst verliert der Einzeldatei-Lauf den Pfad in der Trefferzeile.
+  Ein unlesbares Verzeichnis ist ein eigener Status (`unreadable` ueber `os.access(R_OK|X_OK)`) —
+  ohne die Rechtepruefung faellt chmod 000 als „Syntaxfehler" durch und der Scan meldet
+  „Keine Treffer".
+- **Nur dict-Antworten fremder Tools sind verwertbar.** `_interpret_code_intel_result` behandelte
+  `"null"`, `[]` und Zahlen als `ok`; danach meldet der Scan Sauberkeit ohne Datengrundlage.
+  Alles, was kein dict ist, ist ein Fehler mit dem Typnamen im Text.
+- **Die Antwortform fremder Tools live abrufen, nicht aus dem Handler erraten.** Drei
+  code_intel-Patterns waren strukturell tot, weil der Extractor die falsche Form las:
+  `code_search op=todo_finder` liefert `findings[].text` (nicht `matches[].match`),
+  `search_by_error` verlangt den Pflichtparameter `error` (ohne ihn: „Scan übersprungen"),
+  und `code_lsp op=diagnostics` erwartet eine **Datei** — mit dem Projektordner antwortet
+  es `{"status":"ok","warning":"Is a directory"}`, also „sauber" fuer ein P0-Pattern.
+  Solche Ops gehoeren in den Instruction-Zweig („bitte ausfuehren"), nicht in die
+  Solche Ops gehoeren in den Instruction-Zweig („bitte ausführen"), nicht in die
+  Auto-Scan-Map. **Eine Instruction muss aber selbst ausfuehrbar sein:** Pflichtparameter
+  nennen (`code_search op=search_by_error error=<Fehlertext>`) und das richtige Ziel
+  (`code_lsp op=diagnostics path=<Datei>` je Datei, nicht der Projektordner). Ein
+  handlungsunfaehiger Hinweis ersetzt ein falsches „sauber" nur durch ein Achselzucken —
+  der Reviewer zaehlt das zu Recht als offenen Befund, nicht als Fix. Vor dem Einbau eines
+  Extractors die echte Antwort einmal abrufen und die
+  Feldnamen aus der Ausgabe ablesen.
+- **Ein explizit gewaehltes Preset darf der Framework-Filter nicht halbieren.** Der Filter
+  lief auch bei `preset=`/`patterns=`: `all` lieferte 37 von 67, `go-backend` verlor seine
+  Go-Patterns, `medusa-admin` endete mit „Keine Patterns gefunden für: []". Regel: `all` ist
+  ein Vollscan und filtert nie, bei expliziter Auswahl wird nicht gefiltert — der Filter
+  gehoert nur auf die automatische Vorauswahl. Bei 0 aufgeloesten Patterns die Differenz
+  nennen, nicht `[]` melden (die Meldung zeigt sonst die schon aufgeloeste, leere Liste).
+- **Timeout und fehlender Pfad sind Status, keine leere Trefferliste.** `grep_batch` und
+  `regex_batch` nehmen ein `status`-Dict (`pattern_id → timeout|missing_path|error`); eine
+  leere Liste heisst dann nachweislich „nichts gefunden". Ohne diesen Kanal meldet der
+  Runner „ℹ️ Keine Treffer" fuer einen Scan, der nie lief — bei abgelaufenem Budget, bei
+  `project_root` ohne Verzeichnis (jeder grep rc=2) und bei unlesbarem Baum. Den Status
+  IMMER durchreichen (auch bei Regex-Patterns) und im Report als „KEINE Aussage moeglich"
+  ausweisen; `regex_batch` braucht dafuer ein echtes Zeitbudget, sonst haengt ein
+  backtracking-intensives Muster bis zum Host-Timeout.
 - `_timeout_executor` hat 4 Worker statt 1.
 - `scripts/lint_patterns.py` erzwingt `false_positive_notes` (>= 20 Zeichen),
   eindeutige IDs und gueltige Severities. Alle 67 Patterns haben Notes.

@@ -1,8 +1,11 @@
 """Bug-Hunt Session Tools — Start, Finding, List, Close, Triage, Report, Export, Stats."""
 
 import json
+import logging
 
 from . import base  # noqa: F401
+
+logger = logging.getLogger(__name__)
 
 # ======================================================================
 # Phase 2: Basic Tools
@@ -61,7 +64,9 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         return base._err(f"Ungültige severity: {severity}. Erlaubt: P0, P1, P2, P3, INFO")
     category = args.get("category", "other")
     if category not in core.FINDING_CATEGORIES:
-        return base._err(f"Ungültige category: {category}")
+        return base._err(
+                f"Ungültige category: {category} — erlaubt: "
+                f"{', '.join(sorted(core.FINDING_CATEGORIES))}")
     title = args.get("title", "").strip()
     if not title:
         return base._err("title ist erforderlich")
@@ -126,13 +131,41 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
         return base._err(f"Session {session_id} nicht gefunden")
     session.close(summary=args.get("summary", ""))
     core.save_session(session)
+    # A4: Endstand persistieren, BEVOR der Tracker zurueckgesetzt wird. Der
+    # Hook-Pfad findet danach keine aktive Session mehr, der DB-Eintrag blieb
+    # bisher der Stand des letzten Turns — ohne status=closed und summary.
+    persisted = False
+    try:
+        from ...shared import memory as _scout_memory
+        persisted = _scout_memory.persist_bughunt(session=session)
+    except Exception as exc:  # noqa: BLE001 — Persistenz darf close nicht kippen
+        logger.debug("bug_hunt_close: Persistenz fehlgeschlagen: %s", exc)
     core.get_tracker().reset()
-    return base._ok({
+    # B7: Close friert nichts ein — die Schema-Zusage wurde korrigiert (s.
+    # tool_schemas.json). Die Antwort nennt jetzt wenigstens, was offen bleibt;
+    # vorher schwieg sie und der Agent hielt die Session fuer abgeschlossen.
+    open_ids = [f.get("id") for f in session.findings
+                if f.get("status") in ("open", "triaged", "in_progress")]
+    payload = {
         "session_id": session_id, "status": "closed",
         "total_findings": len(session.findings),
         "counts_by_severity": session.findings_count(),
-        "instruction": "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt').",
-    })
+        "persisted": persisted,
+        "instruction": (
+            "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt')."
+            if persisted else
+            "Session abgeschlossen. ACHTUNG: der Memory-Write ist fehlgeschlagen — "
+            "Endstand liegt nur auf Platte (bug_hunt_history)."
+        ),
+    }
+    if open_ids:
+        payload["warning"] = (
+            f"{len(open_ids)} Finding(s) sind noch nicht abgeschlossen "
+            f"({', '.join(str(i) for i in open_ids[:5])}"
+            f"{', …' if len(open_ids) > 5 else ''}). "
+            "Close blockiert keine weiteren Aenderungen."
+        )
+    return base._ok(payload)
 
 
 def bug_hunt_triage(args: dict, **kwargs) -> str:
@@ -183,6 +216,10 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
     if not session:
         return base._err(f"Session {session_id} nicht gefunden")
     report_format = args.get("format", "json")
+    # B10: unbekannte Formate fielen still in den JSON-Zweig.
+    if report_format not in ("json", "markdown"):
+        return base._err(
+            f"format={report_format!r} ungueltig — erlaubt: json, markdown")
     group_by = args.get("group_by", "severity")
     valid_group_by = {"severity", "category", "file", "status"}
     if group_by not in valid_group_by:
@@ -192,6 +229,13 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
     if report_format == "markdown":
         return base._ok({"session_id": session_id, "format": "markdown",
                     "report": core.generate_markdown_report(session, group_by)})
+    # B3: group_by wirkte nur im Markdown-Zweig — im Default (json) wurde der
+    # validierte Parameter still verworfen. Jetzt liefert JSON dieselbe Gruppierung.
+    # Nur IDs: die Finding-Dicts stehen bereits unter "findings", eine zweite
+    # Kopie verdoppelte die Nutzlast einer grossen Session.
+    groups: dict[str, list] = {}
+    for f in session.findings:
+        groups.setdefault(str(f.get(group_by) or "unknown"), []).append(f.get("id"))
     return base._ok({
         "session_id": session_id, "project": session.project,
         "scope": session.scope, "status": session.status,
@@ -199,6 +243,8 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
         "summary": session.summary, "total_findings": len(session.findings),
         "counts_by_severity": session.findings_count(),
         "findings": session.findings, "format": "json",
+        "group_by": group_by,
+        "groups": groups,
     })
 
 
@@ -212,6 +258,10 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
     if not session:
         return base._err(f"Session {session_id} nicht gefunden")
     export_format = args.get("format", "json")
+    # B10: unbekannte Formate lieferten still JSON mit format='xml'.
+    if export_format not in ("json", "markdown"):
+        return base._err(
+            f"format={export_format!r} ungueltig — erlaubt: json, markdown")
     output = args.get("output", "")
     if export_format == "markdown":
         content = core.generate_markdown_report(session, "severity")
