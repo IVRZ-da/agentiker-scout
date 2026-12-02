@@ -20,7 +20,7 @@ scout/                          # Plugin-Root
 ├── plugin.yaml                 # Manifest v2 (manifest_version: 2)
 │
 ├── shared/                     # Gemeinsame Infrastruktur
-│   ├── grep_batch.py            # ein grep fuer alle Patterns (BRE, Chunking, Einzel-Fallback)
+│   ├── grep_batch.py            # ein grep fuer alle Patterns (ERE `-E`, Chunking, Fixed-String-Fallback)
 │   └── paths.py                 # zentrale Datenpfade (SCOUT_DATA_DIR)
 │   ├── intent.py               # 1× Keyword-Detection statt 3× (mit Prioritäts-Wertung)
 │   ├── cache.py                # TTL-Cache (intent, pattern, analysis, research)
@@ -62,7 +62,7 @@ scout/                          # Plugin-Root
 │   ├── planner.py              # Fragen zerlegen, Budget verteilen (pure)
 │   ├── fetcher.py              # Firecrawl-Client (urllib, Retry, Degradation)
 │   ├── orchestrator.py         # suchen -> parallel lesen -> Fundstellen extrahieren
-└── tests/                      # 2614 Tests (Stand: scripts/generate_readme.py --check)
+└── tests/                      # 2870 Tests (Stand: scripts/generate_readme.py --check)
 │   ├── bughunt_hooks.py        # Auto-Pattern-Deduction
 │   ├── bughunt_patterns.py     # 43 Built-in Patterns (7 Kategorien)
 │   ├── bughunt_scanrunner.py   # grep-basierte Scan-Ausführung
@@ -74,7 +74,7 @@ scout/                          # Plugin-Root
 │   ├── research_hooks.py       # Firecrawl-Tracking + Memory-Persistenz
 │   └── tools/                  # Subpackage mit 4 Modulen
 │
-├── tests/                      # 2614 Tests (Stand: scripts/generate_readme.py --check)
+├── tests/                      # 2870 Tests (Stand: scripts/generate_readme.py --check)
 │   ├── conftest.py             # Shared Mock-Infrastruktur
 │   ├── test_analysis/          # 25 Tool-Tests
 │   ├── test_bughunt/           # 542 Tests

@@ -31,6 +31,10 @@ DOC_SUFFIXES = {".md", ".yaml", ".yml", ".json"}
 #: dort stand nach der Migration noch der geloeschte Modulpfad.
 EXTRA_FILES = {".gitignore", "scripts/pre-commit-hook", ".githooks/pre-commit"}
 HISTORY_FILES = {"CHANGELOG.md"}
+#: Eingebettete Historie: die README zitiert die letzten CHANGELOG-Eintraege.
+#: Nur dieser Abschnitt ist Historie — der Rest der Datei wird weiter geprueft,
+#: sonst waere die README ein unbefristeter Freipass.
+HISTORY_SECTIONS = {"README.md": ("### Recent Changelog", "<!-- END README_AUTO -->")}
 #: Pfadgenau, nicht per Dateiname: ein coverage.json in einem Unterordner
 #: waere sonst ein Freipass.
 ARTIFACT_PATHS = {"coverage.json", ".coverage"}
@@ -53,6 +57,25 @@ def _allowlisted(path: Path) -> bool:
     except OSError:
         return False
     return any(ALLOW_MARKER in line for line in head)
+
+
+def _history_span(rel: str, lines: list[str]) -> tuple[int, int]:
+    """1-basierter Zeilenbereich, der als eingebettete Historie gilt."""
+    spec = HISTORY_SECTIONS.get(rel)
+    if not spec:
+        return (0, 0)
+    start_marker, end_marker = spec
+    start = end = 0
+    for number, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if not start and stripped == start_marker:
+            start = number
+        elif start and not end and stripped == end_marker:
+            end = number
+            break
+    if start and not end:
+        end = len(lines)
+    return (start, end)
 
 
 def _iter(root: Path, suffixes: set[str]):
@@ -87,7 +110,11 @@ def scan(root: Path, *, check_memory_module: bool = False) -> list[dict]:
         if (path.name in HISTORY_FILES or rel in ARTIFACT_PATHS
                 or rel in SELF_FILES or _allowlisted(path)):
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        skip_from, skip_to = _history_span(rel, lines)
+        for number, line in enumerate(lines, 1):
+            if skip_from <= number <= skip_to:
+                continue
             if HONCHO_TOOL.search(line):
                 violations.append({"file": rel, "line": number, "kind": "instruction",
                                    "text": line.strip()[:140]})
@@ -146,6 +173,14 @@ def _selftest() -> int:
             encoding="utf-8")
         # Suffixlose Konfigurationsdatei mit totem Modulpfad
         (root / ".gitignore").write_text("**/honcho_cache.json\n", encoding="utf-8")
+        # README: der eingebettete Changelog ist Historie, der Text davor nicht.
+        (root / "README.md").write_text(
+            "# Scout\n\n"
+            "Empfohlen: honcho_search(query=...) — veraltet.\n\n"
+            "### Recent Changelog\n\n"
+            "honcho_conclude schrieb nichts, honcho_search existiert nicht mehr.\n"
+            "<!-- END README_AUTO -->\n",
+            encoding="utf-8")
 
         found = scan(root)
         kinds = sorted((v["kind"], v["file"]) for v in found)
@@ -156,6 +191,7 @@ def _selftest() -> int:
             ("code", "shared/legacy.py"),
             ("config", ".gitignore"),
             ("filename", "shared/honcho.py"),
+            ("instruction", "README.md"),
             ("instruction", "skills/SKILL.md"),
         ]
         if kinds != expected:

@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.13-blue.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2912%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.13
+**Version:** 0.6.15
 
-**Tests:** ?
+**Tests:** 2912 tests
 
 **Tools (50):**
 
@@ -151,6 +151,48 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.15] — 2026-12-02
+
+### Release-Nacharbeiten zu 0.6.14
+
+Der 0.6.14-Eintrag beschrieb nur die Hälfte des Commits, die README blieb auf
+0.6.13 mit `Tests: ?` stehen, und eine Regeneration hätte das Migrationsgate rot
+gemacht. Nachgezogen:
+
+- `README.md` neu generiert: Version 0.6.15, Testzahl statt `?`. Ursache für das
+  `?` war derselbe PYTHONPATH-Fehler wie im Pre-Commit-Hook — der
+  README-Generator startete pytest ohne gesäuberte Umgebung und erbte das
+  defekte `hypothesis` aus dem Hermes-Install-Venv.
+- Das Gate kennt jetzt **eingebettete Historie**: In der README gilt nur der
+  Abschnitt ab `### Recent Changelog` bis zum Ende des AUTO-Blocks als
+  Historie. Der Rest der Datei wird weiter geprüft — die README ist damit kein
+  Freipass, und „aktuelle README" und „grünes Gate" sind gleichzeitig erreichbar.
+  Der Selftest deckt beide Seiten ab (Verstoß vor dem Block wird gemeldet,
+  Zitat im Block nicht).
+- `skills/SKILL.md`: `grep_batch` lief seit 0.6.14 mit `-E` (ERE) plus
+  Fixed-String-Fallback, stand aber noch als BRE beschrieben — das war der
+
+## [0.6.14] — 2026-12-02
+
+### 🔴 Honcho ersetzt: die Persistenz war seit Monaten tot
+
+`shared/honcho.py` holte seinen Handler per `registry.get_entry("honcho_conclude")`.
+Diese Registry kennt nur plugin-interne Tools — Host-Tools wie `honcho_conclude`
+liegen woanders. Der Handler war deshalb immer `None`, die Session-Ende-Persistenz
+kehrte still zurück, und niemand hat es gemerkt, weil der Fehler nur auf `debug`
+landete. Zusätzlich importierten zwei Getter Attribute, die es nie gab
+(`_active_session`, `get_active_session`): selbst mit gefundenem Handler hätten
+zwei von drei Domains nichts geschrieben.
+
+Jetzt:
+
+- `shared/memory.py` schreibt direkt über `fts5_memory.store.Store` — analysis,
+  bughunt und research, mit `scope` statt Peer und `origin=scout/<domain>/<id>`
+  für gezieltes `forget_origin`.
+- Getter lesen die echten Objekte (`analysis_session._analysis_session`,
+  `BugHuntSession.to_dict()` über `get_tracker()`/`load_session`).
+- Fehlschläge sind **einmal pro Prozess als Warnung** sichtbar, nicht mehr nur
+
 ## [0.6.13] — 2026-12-01
 
 ### 🔴 Zwei Befunde an derselben Stelle: der zweite verschwand still
@@ -171,48 +213,6 @@ Jetzt:
   Status des bestehenden Eintrags und ein Hinweis, den Titel zu variieren —
   statt eines scheinbaren Erfolgs.
 - Letzte Sicherung gegen eine zufällig doppelte `uuid8`: die ID wird neu
-
-## [0.6.12] — 2026-11-23
-
-### 🔴 Migration liess den Altbestand liegen, sobald das Ziel existierte
-
-`migrate_legacy_root()` brach ab, wenn `~/.hermes/plugin-data/agentiker-scout` schon
-existierte — ohne Warnung. Betroffen war der Normalfall: Das neue Wurzelverzeichnis
-entsteht beim ersten Start mit neuem Code, der alte Store füllt sich danach weiter
-(beobachtet: Session vom 25.11. unter `data/scout`, während `plugin-data` seit dem 20.11.
-bestand). Folge: Sessions, Recherchen und Custom-Patterns waren unsichtbar, obwohl sie
-auf der Platte lagen.
-
-- Ziel fehlt weiterhin: ganzes Verzeichnis verschieben.
-- Ziel existiert: fehlende Dateien einzeln nachziehen; nichts überschreiben (die Datei im
-  Ziel gilt als die neuere Quelle und der Konflikt bleibt mit Warnung liegen), leere
-  Verzeichnisse aufräumen.
-- `bug_hunt_history` ignoriert Hermes' eigene Session-ID (`local-…`), die als Argument
-  durchgereicht wird — vorher antwortete das Tool immer mit „Session … nicht gefunden".
-
-### 🔴 Brücke zu code_intel: JSON-Schalter statt wirkungslosem `_raw`
-
-
-## [0.6.11] — 2026-11-23
-
-### 🐛 Interop: `analysis(op=deadcode|security)` erreichte code_intel nicht
-
-Befund aus Bughunt Runde 5 (code_intel): Beide Ops lieferten
-`Unknown tool: code_unused_finder`. Der Alias existiert seit der Fusion
-(`shared/tool_alias.py`), der Fallback in `registry.dispatch` ebenfalls —
-trotzdem kam kein Ergebnis.
-
-- **Ursache:** `PluginContext.dispatch_tool` ruft
-  `tools.registry.dispatch(name, args, scope=<eigener Plugin-Scope>)`. Ein
-  fremdes Plugin-Tool (code_intel) liegt in einem anderen Scope und ist
-  darüber grundsätzlich nicht erreichbar — jeder Dispatch endet in
-  `Unknown tool`. Alias und Fallback liefen beide in denselben Scope-Fehler.
-- **Fix:** `Registry._dispatch_hermes_tool` dispatcht zuerst über die
-  Host-Registry **ohne** Plugin-Scope (`tools.registry.registry.dispatch`)
-  und nutzt den Context nur noch als Rückfallebene. Ist
-  `tools.registry` auf das Plugin selbst geshimt (Tests), wird der Host-Pfad
-  übersprungen statt in eine Rekursion zu laufen.
-- **Nebenbefund gleicher Klasse:** `shared/paths.py::_hermes_home()` fragte
 
 <!-- END README_AUTO -->
 

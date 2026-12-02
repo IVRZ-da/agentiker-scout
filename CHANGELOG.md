@@ -1,5 +1,31 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.15] — 2026-12-02
+
+### Release-Nacharbeiten zu 0.6.14
+
+Der 0.6.14-Eintrag beschrieb nur die Hälfte des Commits, die README blieb auf
+0.6.13 mit `Tests: ?` stehen, und eine Regeneration hätte das Migrationsgate rot
+gemacht. Nachgezogen:
+
+- `README.md` neu generiert: Version 0.6.15, Testzahl statt `?`. Ursache für das
+  `?` war derselbe PYTHONPATH-Fehler wie im Pre-Commit-Hook — der
+  README-Generator startete pytest ohne gesäuberte Umgebung und erbte das
+  defekte `hypothesis` aus dem Hermes-Install-Venv.
+- Das Gate kennt jetzt **eingebettete Historie**: In der README gilt nur der
+  Abschnitt ab `### Recent Changelog` bis zum Ende des AUTO-Blocks als
+  Historie. Der Rest der Datei wird weiter geprüft — die README ist damit kein
+  Freipass, und „aktuelle README" und „grünes Gate" sind gleichzeitig erreichbar.
+  Der Selftest deckt beide Seiten ab (Verstoß vor dem Block wird gemeldet,
+  Zitat im Block nicht).
+- `skills/SKILL.md`: `grep_batch` lief seit 0.6.14 mit `-E` (ERE) plus
+  Fixed-String-Fallback, stand aber noch als BRE beschrieben — das war der
+  Grund, warum C009 und Verwandte nie trafen. Testzahl 2614 → 2870.
+- Pre-Commit-Hook: Zähler und Docstring auf 14 Checks, und der
+  README-Generator läuft jetzt im Hook (`run_readme_generator()` war seit v0.1.1
+  definiert, aber nie aufgerufen — deshalb blieb die README stale).
+- v0.6.15 ist ein annotierter Tag wie v0.6.12/13 (v0.6.14 war lightweight).
+
 ## [0.6.14] — 2026-12-02
 
 ### 🔴 Honcho ersetzt: die Persistenz war seit Monaten tot
@@ -27,6 +53,34 @@ Jetzt:
   Ersatzlos-Stellen (`honcho_reasoning` gibt es nicht mehr) sagen das offen.
 - `scripts/gate_memory_migration.py` prüft Code, Doku, suffixlose Konfigdateien
   und die Verdrahtung in `__init__.py`; als Check 14 im Pre-Commit-Hook.
+
+### 🔴 Store: parallele Saves überschrieben sich, IDs waren nicht geprüft
+
+`save_session` schrieb direkt in die Zieldatei — ein Abbruch hinterließ valides
+JSON mit 60 statt 646 Zeichen. Zwei Threads, die dieselbe Session speicherten,
+verloren gegenseitig Findings (Last-Write-Wins). Und `session_id` ging
+unvalidiert in den Dateipfad (`../evil` las außerhalb des Stores).
+
+Jetzt: `mkstemp` + `fsync` + `os.replace` + Verzeichnis-`fsync`, `flock` je
+Session, Merge-on-save über `updated_at` (auch Findings ohne `id` und
+nicht-Objekte-JSON werden toleriert), kanonische ID für Pfad **und** Lock,
+`resolve()`-Prüfung gegen Traversal. Tests:
+`test_store_atomic.py` + `test_store_lock.py` (Thread- und Prozess-Ebene).
+
+### 🔴 Scan: 31 von 43 Patterns waren faktisch tot
+
+Drei Ursachen: 14 `scan_query`-Werte waren doppelt escaped (JSON-`\\` blieb im
+Muster), `grep` lief in BRE statt ERE (19 Patterns → `rc=2`, 12 weitere literal),
+und `--include` mit Verzeichnisanteil (`**/admin/**/*.tsx`) traf null Dateien.
+Dazu wurde der Treffer gegen den Dateinamen statt gegen den Zeileninhalt geprüft
+und auf 300 Zeichen gekürzt, bevor gematcht wurde.
+
+Jetzt: `grep -rnIE` mit `-F`-Eskalation für ungültige Muster, PCRE-Konstrukte
+gehen an die Python-Engine, `--include` nur Basisname plus Glob-Prüfung auf den
+Relativpfad, Treffer gegen den vollen Zeileninhalt. 29 der 43 grep-Patterns
+haben jetzt Fixtures (`test_pattern_fixtures.py` inkl. Negativtest).
+`code_intel`-Scans fragen `hermes_has_tool`/`dispatch` statt `registry.get_entry`
+— dessen `None`/`{"error"}` zählt nie mehr als „sauber".
 
 ### 🟠 Tool-Vertrag: drei Attrappen behoben
 

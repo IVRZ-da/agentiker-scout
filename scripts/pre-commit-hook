@@ -2,7 +2,7 @@
 """
 Pre-commit hook für scout plugin.
 
-Führt vor jedem Commit 12 Checks aus:
+Führt vor jedem Commit 14 Checks aus:
   ⚠️  Non-blocking (Warnings — kein Abbruch):
    1. Version-Consistency (plugin.yaml vs CHANGELOG.md vs pyproject.toml)
    2. YAML-Syntax (plugin.yaml)
@@ -1039,7 +1039,7 @@ def main():
     if not check_memory_gate():
         return 1
 
-    print(f"\n✅ Alle 13 Pre-Commit-Checks bestanden")
+    print(f"\n✅ Alle 14 Pre-Commit-Checks bestanden")
     elapsed = __import__("time").time() - (start_time if "start_time" in dir() else __import__("time").time())
     print(f"⏱️  Dauer: {elapsed:.1f}s")
     return 0
@@ -1047,7 +1047,8 @@ def main():
 
 def _check_readme_tools(staged: list[str], repo_root: str) -> bool:
     """Auto-generate README using the per-plugin generate_readme.py."""
-    if not any(f.endswith((".py", "README.md")) for f in staged):
+    if not any(f.endswith((".py", "README.md")) or f in ("VERSION", "CHANGELOG.md")
+               for f in staged):
         return True
     gen_script = os.path.join(repo_root, "scripts/generate_readme.py")
     if not os.path.exists(gen_script):
