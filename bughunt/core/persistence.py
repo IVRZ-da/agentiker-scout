@@ -1,11 +1,15 @@
 """Bug-Hunt Persistenz — Session Speichern/Laden/Cleanup."""
 
+import fcntl
 import json
 import logging
+import os
 import re
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Iterator, Optional
 
 from scout.bughunt.core.model import (
     MAX_SESSIONS,
@@ -25,27 +29,163 @@ def _ensure_dirs():
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _atomic_write_json(path: Path, data: list) -> None:
-    """Atomischer JSON-Write via tempfile + rename."""
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    tmp.replace(path)
+# Die session_id landet im Dateinamen. Nur harmlose Zeichen zulassen, damit
+# weder "../../etc/passwd" noch ein absoluter Pfad das Verzeichnis verlaesst.
+_SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _canonical_session_id(session_id: str) -> str:
+    """Kanonische session_id (gestrippt, validiert). Raises ValueError."""
+    sid = str(session_id or "").strip()
+    if not _SESSION_ID.match(sid):
+        raise ValueError(f"ungueltige session_id: {session_id!r}")
+    return sid
+
+
+def _session_path(session_id: str) -> Path:
+    """Pfad zu einer Session-Datei. Raises ValueError bei ungueltiger ID."""
+    sid = _canonical_session_id(session_id)
+    path = SESSIONS_DIR / f"{sid}.json"
+    if path.resolve().parent != SESSIONS_DIR.resolve():
+        raise ValueError(f"session_id verlaesst das Session-Verzeichnis: {session_id!r}")
+    return path
+
+
+@contextmanager
+def _session_lock(session_id: str) -> Iterator[None]:
+    """Exklusiver Lock je Session — serialisiert Schreibvorgaenge ueber Prozesse.
+
+    Erwartet die *kanonische* ID: ein Lock-Name aus der rohen ID (' abc ')
+    wuerde dieselbe Zieldatei unter einem anderen Lock schuetzen.
+    """
+    _ensure_dirs()
+    lock_path = SESSIONS_DIR / f"{session_id}.lock"
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    """Atomischer JSON-Write via eindeutigem Tempfile + rename.
+
+    Der Tempname kommt aus ``mkstemp``: ein gemeinsamer ``.tmp``-Pfad liess
+    parallele Schreiber auf dieselbe Datei kollidieren (7 von 8 Exceptions).
+    Bricht der Write ab, bleibt die Zieldatei unveraendert.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _int_or_zero(value: Any) -> int:
+    """Altbestand kann scan_count als String oder Unsinn enthalten."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _merge_findings(disk: Any, new: dict) -> dict:
+    """Stand auf Platte und zu speichernden Stand zusammenfuehren.
+
+    Findings sind unabhaengige Eintraege: zwei Aufrufe, die denselben alten
+    Stand geladen haben, duerfen sich nicht gegenseitig ueberschreiben
+    (Last-Write-Wins). Pro id gewinnt der Eintrag mit dem neueren updated_at;
+    nur auf der Platte vorhandene Findings bleiben erhalten — auch solche ohne
+    id, die eine aeltere Version geschrieben hat.
+    """
+    disk_dict = disk if isinstance(disk, dict) else {}
+    merged = dict(new)
+    new_findings = [f for f in (new.get("findings") or []) if isinstance(f, dict)]
+
+    by_id: dict[str, dict] = {}
+    disk_without_id: list[dict] = []
+    for f in disk_dict.get("findings") or []:
+        if not isinstance(f, dict):
+            continue
+        if f.get("id"):
+            by_id[f["id"]] = f
+        else:
+            disk_without_id.append(f)
+
+    without_id: list[dict] = []
+    for f in new_findings:
+        if not f.get("id"):
+            without_id.append(f)
+            continue
+        old = by_id.get(f["id"])
+        if old is None or str(f.get("updated_at", "")) >= str(old.get("updated_at", "")):
+            by_id[f["id"]] = f
+
+    merged["findings"] = (sorted(by_id.values(), key=lambda x: str(x.get("created_at", "")))
+                          + without_id)
+    seen = {json.dumps(f, sort_keys=True, ensure_ascii=False) for f in merged["findings"]}
+    for f in disk_without_id:
+        sig = json.dumps(f, sort_keys=True, ensure_ascii=False)
+        if sig not in seen:
+            merged["findings"].append(f)
+            seen.add(sig)
+
+    if "closed" in (disk_dict.get("status"), new.get("status")):
+        merged["status"] = "closed"
+        merged["closed_at"] = new.get("closed_at") or disk_dict.get("closed_at") or ""
+    merged["scan_count"] = max(_int_or_zero(disk_dict.get("scan_count")),
+                               _int_or_zero(new.get("scan_count")))
+    if not merged.get("summary") and disk_dict.get("summary"):
+        merged["summary"] = disk_dict["summary"]
+    return merged
 
 
 def save_session(session: BugHuntSession) -> str:
-    """Session als JSON speichern. Returns session_id."""
-    _ensure_dirs()
-    path = SESSIONS_DIR / f"{session.session_id}.json"
-    path.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2))
+    """Session als JSON speichern (atomar, gelockt, gemergt). Returns session_id."""
+    sid = _canonical_session_id(session.session_id)
+    path = _session_path(sid)
+    with _session_lock(sid):
+        payload = session.to_dict()
+        if path.exists():
+            try:
+                disk = json.loads(path.read_text(encoding="utf-8"))
+                payload = _merge_findings(disk, payload)
+            except (json.JSONDecodeError, OSError) as e:
+                logger.warning("save_session: alte Session unlesbar, wird ersetzt: %s", e)
+        _atomic_write_json(path, payload)
     return session.session_id
 
 
 def load_session(session_id: str) -> Optional[BugHuntSession]:
     """Session von Disk laden."""
-    path = SESSIONS_DIR / f"{session_id}.json"
+    try:
+        path = _session_path(session_id)
+    except ValueError as e:
+        logger.warning("load_session abgelehnt: %s", e)
+        return None
     if not path.exists():
         return None
     try:
@@ -57,12 +197,22 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
 
 
 def delete_session(session_id: str) -> bool:
-    """Session von Disk löschen."""
-    path = SESSIONS_DIR / f"{session_id}.json"
-    if path.exists():
+    """Session von Disk loeschen.
+
+    Die ``.lock``-Datei bleibt absichtlich liegen: sie zu entfernen, waehrend
+    ein anderer Prozess sie haelt, entkoppelt Inode und Namen — ein spaeterer
+    Schreiber sperrt dann einen neuen Inode und laeuft parallel zum Halter.
+    """
+    try:
+        path = _session_path(session_id)
+    except ValueError as e:
+        logger.warning("delete_session abgelehnt: %s", e)
+        return False
+    try:
         path.unlink()
-        return True
-    return False
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def list_sessions() -> list[dict]:

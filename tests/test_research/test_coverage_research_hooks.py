@@ -2,7 +2,7 @@
 
 Die Hooks laufen bei Session-Events (pre_llm_call, post_tool_call,
 on_session_end). Hier werden Fehlerpfade (kaputte Tracker-/Ergebnisdateien,
-fehlendes Honcho, fehlende Registry-Einträge) und die Kontext-Injektion
+fehlendes Memory-Backend, fehlende Registry-Einträge) und die Kontext-Injektion
 abgedeckt.
 
 Tracker-Pfade und Ergebnisverzeichnisse zeigen auf tmp_path; der globale
@@ -15,7 +15,6 @@ import json
 
 import pytest
 from scout.research import research_hooks as hooks
-from scout.shared.registry import registry
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -104,12 +103,12 @@ class TestTrackerPersistence:
 
 class TestPreLlmCall:
     def test_no_context_without_data(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
 
         assert hooks.on_pre_llm_call(user_message="irgendwas") is None
 
-    def test_honcho_hint_and_auto_synth_status(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: True, raising=True)
+    def test_memory_hint_and_auto_synth_status(self, hook_env, monkeypatch):
+        monkeypatch.setattr(hooks, "_memory_available", lambda: True, raising=True)
         hooks._tool_call_tracker.update({
             "research_started": "r-1",
             "research_saved": True,
@@ -120,10 +119,10 @@ class TestPreLlmCall:
 
         assert "r-1" in context
         assert "Auto-Synthese ausgelöst" in context
-        assert "honcho_search" in context
+        assert "fts5_memory_search" in context
 
     def test_running_session_shows_progress_bar(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
         hooks._tool_call_tracker.update({
             "research_started": "r-2",
             "firecrawl_calls": [{"tool": "mcp_firecrawl_search"}],
@@ -136,7 +135,7 @@ class TestPreLlmCall:
         assert "Noch keine Firecrawl-Tools" not in context
 
     def test_running_session_without_tool_calls_warns(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
         hooks._tool_call_tracker["research_started"] = "r-3"
 
         context = hooks.on_pre_llm_call(user_message="")
@@ -144,7 +143,7 @@ class TestPreLlmCall:
         assert "Noch keine Firecrawl-Tools aufgerufen" in context
 
     def test_many_results_trigger_dirty_data_banner(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
         for i in range(81):
             _result_file(hooks.RESULTS_DIR, f"r{i:03d}")
 
@@ -154,7 +153,7 @@ class TestPreLlmCall:
         assert "81" in context
 
     def test_relevant_results_are_injected(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
         _result_file(
             hooks.RESULTS_DIR,
             "cbd1",
@@ -171,7 +170,7 @@ class TestPreLlmCall:
         assert "ID: `cbd1`" in context
 
     def test_only_stop_words_show_first_results(self, hook_env, monkeypatch):
-        monkeypatch.setattr(hooks, "_check_honcho_available", lambda: False, raising=True)
+        monkeypatch.setattr(hooks, "_memory_available", lambda: False, raising=True)
         for i in range(4):
             _result_file(hooks.RESULTS_DIR, f"x{i}", query=f"Query {i}")
 
@@ -210,31 +209,29 @@ class TestPostToolCall:
 
     def test_research_save_marks_saved_and_triggers_synthesis(self, hook_env, monkeypatch):
         hooks._tool_call_tracker["research_started"] = "r-10"
-        monkeypatch.setattr(
-            registry, "get_entry", lambda name: object() if name == "honcho_conclude" else None
-        )
+        monkeypatch.setattr("scout.shared.memory.memory_available", lambda: True)
 
         hooks.on_post_tool_call(tool_name="research_save", result="{}")
 
         assert hooks._tool_call_tracker["research_saved"] is True
         assert hooks._tool_call_tracker["_auto_synth_triggered"] is True
 
-    def test_research_save_without_honcho_entry(self, hook_env, monkeypatch):
+    def test_research_save_without_memory_backend(self, hook_env, monkeypatch):
         hooks._tool_call_tracker["research_started"] = "r-11"
-        monkeypatch.setattr(registry, "get_entry", lambda name: None, raising=True)
+        monkeypatch.setattr("scout.shared.memory.memory_available", lambda: False)
 
         hooks.on_post_tool_call(tool_name="research_save", result="{}")
 
         assert hooks._tool_call_tracker["research_saved"] is True
-        assert "_auto_synth_triggered" not in hooks._tool_call_tracker
+        assert hooks._tool_call_tracker["_auto_synth_triggered"] is False
 
     def test_research_save_survives_registry_error(self, hook_env, monkeypatch):
         hooks._tool_call_tracker["research_started"] = "r-12"
 
-        def _boom(name):
+        def _boom():
             raise AttributeError("registry kaputt")
 
-        monkeypatch.setattr(registry, "get_entry", _boom, raising=True)
+        monkeypatch.setattr("scout.shared.memory.memory_available", _boom)
 
         hooks.on_post_tool_call(tool_name="research_save", result="{}")
 
@@ -329,18 +326,18 @@ class TestHelpers:
 
         assert hooks._load_all_results() == []
 
-    def test_honcho_check_returns_false_on_error(self, monkeypatch):
-        def _boom(name):
-            raise RuntimeError("registry weg")
+    def test_memory_check_returns_false_on_error(self, monkeypatch):
+        def _boom():
+            raise RuntimeError("memory weg")
 
-        monkeypatch.setattr(registry, "get_entry", _boom, raising=True)
+        monkeypatch.setattr("scout.shared.memory.memory_available", _boom)
 
-        assert hooks._check_honcho_available() is False
+        assert hooks._memory_available() is False
 
-    def test_honcho_check_true_for_registered_tool(self, monkeypatch):
-        monkeypatch.setattr(registry, "get_entry", lambda name: object(), raising=True)
+    def test_memory_check_true_when_available(self, monkeypatch):
+        monkeypatch.setattr("scout.shared.memory.memory_available", lambda: True)
 
-        assert hooks._check_honcho_available() is True
+        assert hooks._memory_available() is True
 
     def test_user_input_prefers_first_known_key(self):
         assert hooks._get_user_input(message="zweit", user_message="erst") == "erst"

@@ -225,11 +225,11 @@ def _search_orphan_plans(query: str, N: int, df_map: dict, avgdl: float) -> list
     return results
 
 
-def _check_honcho_available() -> bool:
-    """Prüfe ob honcho_search via Registry verfügbar ist."""
+def _memory_available() -> bool:
+    """Prueft, ob das lokale fts5-memory erreichbar ist."""
     try:
-        from scout.shared.registry import registry
-        return registry.get_entry("honcho_search") is not None
+        from scout.shared.memory import memory_available
+        return memory_available()
     except Exception:
         return False
 
@@ -250,8 +250,8 @@ def research_search(args: dict, **kwargs) -> str:
             "total": len(results),
             "query": "",
             "instruction": (
-                "Nutze honcho_search(query='...', peer='research') für semantische "
-                "Suche in Honcho — dort sind alle Research-Conclusions gespeichert."
+                "Volltextsuche ueber alle Research-Ergebnisse: "
+                "fts5_memory_search(query=..., scope='research')."
             ),
         })
 
@@ -279,7 +279,7 @@ def research_search(args: dict, **kwargs) -> str:
     if not filter_tags and not filter_status:
         plan_fallback = _search_orphan_plans(query, N, df_map, avgdl)
 
-    honcho_available = _check_honcho_available()
+    memory_available = _memory_available()
 
     return fmt_ok({
         "results": matches[:limit],
@@ -287,11 +287,11 @@ def research_search(args: dict, **kwargs) -> str:
         "total": len(matches),
         "query": query,
         "bm25_enabled": True,
-        "honcho_search_available": honcho_available,
+        "memory_search_available": memory_available,
         "instruction": (
-            "Tipp: Nutze honcho_search(query=..., peer='research') für semantische Suche "
-            "in Honcho. Dort sind alle Research-Conclusions gespeichert, "
-            "die über die reine Text-Suche hinausgehen."
+            "Alle gespeicherten Research-Ergebnisse liegen zusaetzlich im lokalen "
+            "fts5-memory: fts5_memory_search(query=..., scope='research'). "
+            "Die Treffer sind BM25-geordnet und enthalten research_id und Query."
         ),
     })
 
@@ -386,7 +386,8 @@ def research_status(args: dict, **kwargs) -> str:
             "merged_from": result.get("_merged_from", []),
             "saved_at": saved,
             "updated_at": result.get("updated_at", ""),
-            "message": "Recherche abgeschlossen. Ergebnisse via honcho_search in Honcho verfügbar.",
+            "message": "Recherche abgeschlossen. Ergebnisse im lokalen fts5-memory auffindbar "
+                       "(fts5_memory_search(scope='research')).",
         })
 
     return fmt_research_status({

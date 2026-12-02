@@ -83,7 +83,7 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
             "sections": report["summary"]["sections_completed"],
         })
     except Exception as e:
-        logger.info("analysis persist skipped — Honcho not available: %s", e)
+        logger.info("analysis persist skipped — Memory-Backend nicht verfuegbar: %s", e)
 
     # plan_follow Plan erstellen (lose Kopplung via Registry)
     _try_create_plan_follow_plan("analysis_architecture", path)
@@ -199,7 +199,7 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
                 "total_unused": total_unused,
             })
         except Exception as e:
-            logger.info("analysis persist skipped — Honcho not available: %s", e)
+            logger.info("analysis persist skipped — Memory-Backend nicht verfuegbar: %s", e)
 
     # plan_follow Plan erstellen (lose Kopplung via Registry)
     _try_create_plan_follow_plan("analysis_deadcode", path)

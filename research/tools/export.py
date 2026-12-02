@@ -216,16 +216,11 @@ def research_compare(args: dict, **kwargs) -> str:
         "unique_sources_count": len(all_sources_urls),
         "common_keywords": common_keywords,
         "all_findings_combined": len(all_findings),
-        "honcho_synthesis_available": True,
+        "local_results_available": True,
         "instruction": (
             "Vergleiche die folgenden Research-Ergebnisse und präsentiere "
-            "dem User die Unterschiede, Gemeinsamkeiten und zeitliche Entwicklung.\n\n"
-            "Für eine tiefere semantische Analyse rufe honcho_reasoning(\n"
-            "  query='Vergleiche die folgenden Research-IDs und finde Gemeinsamkeiten "
-            "und Unterschiede: {items[0].get(\"query\",\"\")} vs {items[1].get(\"query\",\"\")}',\n"
-            "  peer='research',\n"
-            "  reasoning_level='medium'\n"
-            ") auf."
+            "dem User die Unterschiede, Gemeinsamkeiten und zeitliche Entwicklung. "
+            "Fuer zusaetzliche Belege: fts5_memory_search(query=..., scope='research')."
         ),
     })
 
@@ -236,10 +231,11 @@ def research_compare(args: dict, **kwargs) -> str:
 
 def research_synthesize(args: dict, **kwargs) -> str:
     """
-    Synthetisiert passende Research-Ergebnisse via Honcho.
+    Synthetisiert passende Research-Ergebnisse aus den lokalen Daten.
 
-    Ruft honcho_reasoning auf um eine synthetisierte Antwort aus allen
-    Research-Conclusions zu generieren.
+    Liefert die relevanten lokalen Ergebnisse plus eine Anleitung, wie der
+    Agent daraus eine Antwort baut (das fts5-memory ist eine Volltextsuche
+    und synthetisiert nicht selbst).
     """
     query = args.get("query", "").strip()
     if not query:
@@ -290,15 +286,11 @@ def research_synthesize(args: dict, **kwargs) -> str:
             for r in local_results
         ],
         "instruction": (
-            f"Synthetisiere die Ergebnisse via Honcho:\n\n"
-            f"1. Rufe honcho_reasoning(\n"
-            f"     query='Fasse alle Research-Ergebnisse zu \\\"{query}\\\" zusammen: '\n"
-            f"            f'Extrahiere die wichtigsten Erkenntnisse, Gemeinsamkeiten und Widersprüche.',\n"
-            f"     peer='research',\n"
-            f"     reasoning_level='{reasoning_level}'\n"
-            f"   ) auf\n"
-            f"2. Kombiniere das Honcho-Resultat mit den {len(local_results)} lokalen Ergebnissen\n"
-            f"3. Präsentiere dem User den synthetisierten Report"
+            f"Synthetisiere die Ergebnisse aus den folgenden {len(local_results)} "
+            f"lokalen Research-Ergebnissen zu '{query[:80]}':\n"
+            f"1. Extrahiere die wichtigsten Erkenntnisse, Gemeinsamkeiten und Widersprueche\n"
+            f"2. Fuer weitere Belege: fts5_memory_search(query='{query[:60]}', scope='research')\n"
+            f"3. Praesentiere dem User den synthetisierten Report"
         ),
     })
 

@@ -1,5 +1,55 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.14] — 2026-12-02
+
+### 🔴 Honcho ersetzt: die Persistenz war seit Monaten tot
+
+`shared/honcho.py` holte seinen Handler per `registry.get_entry("honcho_conclude")`.
+Diese Registry kennt nur plugin-interne Tools — Host-Tools wie `honcho_conclude`
+liegen woanders. Der Handler war deshalb immer `None`, die Session-Ende-Persistenz
+kehrte still zurück, und niemand hat es gemerkt, weil der Fehler nur auf `debug`
+landete. Zusätzlich importierten zwei Getter Attribute, die es nie gab
+(`_active_session`, `get_active_session`): selbst mit gefundenem Handler hätten
+zwei von drei Domains nichts geschrieben.
+
+Jetzt:
+
+- `shared/memory.py` schreibt direkt über `fts5_memory.store.Store` — analysis,
+  bughunt und research, mit `scope` statt Peer und `origin=scout/<domain>/<id>`
+  für gezieltes `forget_origin`.
+- Getter lesen die echten Objekte (`analysis_session._analysis_session`,
+  `BugHuntSession.to_dict()` über `get_tracker()`/`load_session`).
+- Fehlschläge sind **einmal pro Prozess als Warnung** sichtbar, nicht mehr nur
+  im Debug-Log. `SCOUT_MEMORY_BACKEND=off` schaltet die Persistenz ab.
+- Die Analyse-Session wird nach dem Persistieren zurückgesetzt — sonst hätte ein
+  zweiter Session-Ende-Lauf sie erneut geschrieben.
+- Alle Hinweistexte nennen `fts5_memory_search(query=..., scope=...)`; die
+  Ersatzlos-Stellen (`honcho_reasoning` gibt es nicht mehr) sagen das offen.
+- `scripts/gate_memory_migration.py` prüft Code, Doku, suffixlose Konfigdateien
+  und die Verdrahtung in `__init__.py`; als Check 14 im Pre-Commit-Hook.
+
+### 🟠 Tool-Vertrag: drei Attrappen behoben
+
+- `bug_hunt_verify` setzte keinen Status — das Finding blieb `open`, obwohl das
+  Schema eine Verifikation verspricht. Jetzt `finding_status: verified`,
+  `verified_findings`, `remaining_open`, `total_findings`, persistiert.
+  (Der Schlüssel heißt bewusst nicht `status` — das ist der Antwort-Envelope.)
+- `preset` war über den Dispatcher unerreichbar, weil `patterns` als
+  Pflichtparameter galt. `required` ist jetzt `["session_id"]`, `preset` (enum)
+  und `frameworks` sind deklariert, der Handler verlangt „patterns oder preset“.
+  Die Framework-Erkennung läuft gegen den Scan-Pfad, nicht mehr gegen das
+  Plugin-Verzeichnis.
+- `group_by="status"` lieferte einen Report ohne Findings. Vierter Zweig plus
+  Fallback-Bucket für nicht-kanonische Status; unbekannte Werte sind ein Fehler.
+- `response_format` **war keine Attrappe**: Runde 1 hatte nur die Handler
+  geprüft, der zentrale `_wrap_response_format` filtert die Antwort. Alle 18
+  Deklarationen bleiben; ein Contract-Test hält das fest.
+
+Tests: `tests/test_bughunt/test_tool_contract.py` (11 Tests, echter Core mit
+tmp-Pfaden, inkl. Dispatcher-Ebene), `tests/test_memory_persist.py` (23 Tests,
+inkl. echtem fts5-Roundtrip und Ende-zu-Ende `on_session_end`). Suite:
+2870 passed, 42 skipped.
+
 ## [0.6.13] — 2026-12-01
 
 ### 🔴 Zwei Befunde an derselben Stelle: der zweite verschwand still

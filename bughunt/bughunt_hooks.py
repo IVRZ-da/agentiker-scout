@@ -2,7 +2,7 @@
 
 pre_llm_call:  Injects active session context when bug-related keywords detected.
 post_tool_call: Tracks code_*/bug_hunt_* tool calls for active session.
-on_session_end: Auto-persists active session to Honcho + auto-deduce shared patterns.
+on_session_end: Auto-persists active session to fts5-memory + auto-deduce shared patterns.
 """
 
 import json

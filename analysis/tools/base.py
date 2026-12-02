@@ -8,7 +8,6 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("analysis")
@@ -458,21 +457,16 @@ def _summarize_diagnostics(diag: Any) -> Dict[str, int]:
 
 
 def _persist_analysis(intent: str, report: Dict[str, Any], metadata: Dict[str, Any]) -> None:
-    """Persistiert Analyse-Ergebnisse in Honcho (ueber das honcho_conclude-Tool)."""
+    """Persistiert Analyse-Ergebnisse ins fts5-memory."""
     try:
-        from scout.shared.registry import registry
+        from scout.shared.memory import persist
 
-        registry.dispatch(
-            "honcho_conclude",
-            {
-                "conclusion": (
-                    f"analysis:{intent}:"
-                    f"{datetime.now().strftime('%Y-%m-%d')}: "
-                    f"{_build_summary_line(report, metadata)[:200]}"
-                ),
-                "peer": "analysis",
-            },
-        )
+        persist("analysis", {
+            "type": "analysis",
+            "intent": intent,
+            "summary": _build_summary_line(report, metadata)[:400],
+            "path": metadata.get("path", ""),
+        })
         logger.debug("analysis %s persist: %s", intent, metadata.get("path", ""))
     except Exception:
         logger.info(

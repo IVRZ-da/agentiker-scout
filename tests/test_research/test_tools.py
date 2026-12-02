@@ -153,7 +153,7 @@ class TestResearchSave:
         assert result["query"] == "Renewable Energy"
         assert result["findings_count"] == 2
         assert result["sources_count"] == 2
-        assert "honcho_conclude" in result["instruction"]
+        assert "fts5_memory_search" in result["instruction"]
 
         # Prüfe dass Ergebnis-JSON existiert
         result_path = research_tools.RESULTS_DIR / f"{rid}.json"
@@ -298,7 +298,7 @@ class TestResearchSearch:
 
         assert "results" in result
         assert isinstance(result["results"], list)
-        assert "honcho_search" in result.get("instruction", "")
+        assert "fts5_memory_search" in result.get("instruction", "")
 
     def test_search_existing(self, research_tools):
         """Suche in vorhandenen Ergebnissen."""
@@ -357,7 +357,7 @@ class TestResearchSearch:
 
         assert result["total"] >= 5
         assert len(result["results"]) >= 5
-        assert "honcho_search" in result.get("instruction", "")
+        assert "fts5_memory_search" in result.get("instruction", "")
 
     def test_search_limit(self, research_tools):
         """Limit muss funktionieren."""
@@ -402,7 +402,7 @@ class TestResearchStatus:
         result = json.loads(research_tools.research_status({"research_id": rid}))
 
         assert result["status"] == "completed"
-        assert "honcho_search" in result.get("message", "")
+        assert "fts5_memory_search" in result.get("message", "")
 
     def test_status_not_found(self, research_tools):
         """Status einer nicht-existenten Recherche."""
@@ -453,7 +453,7 @@ class TestIntegration:
         assert save["status"] == "completed"
         assert save["findings_count"] == 3
         assert save["sources_count"] == 3
-        assert "honcho_conclude" in save["instruction"]
+        assert "fts5_memory_search" in save["instruction"]
 
         # 3. Search
         search = json.loads(research_tools.research_search({"query": "Climate Policy"}))

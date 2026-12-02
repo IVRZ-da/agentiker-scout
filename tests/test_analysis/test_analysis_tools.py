@@ -1700,24 +1700,19 @@ class TestAnalysisAskEdgeCases:
         finally:
             os.unlink(tmp_path)
 
-    def test_ask_honcho_error_handled(self):
-        """Fehler beim Honcho-Search in analysis_ask wird abgefangen."""
-        from tools.registry import registry
-        orig = registry.dispatch
-        try:
-            def broken_dispatch(name, args):
-                if name == "honcho_search":
-                    raise RuntimeError("Honcho down")
-                return orig(name, args)
-            registry.dispatch = broken_dispatch
+    def test_ask_memory_error_handled(self, monkeypatch):
+        """Fehler bei der Memory-Suche in analysis_ask wird abgefangen."""
+        import scout.shared.memory as memory_mod
 
-            result = json.loads(tools.analysis_ask_tool({
-                "question": "What is this codebase?",
-            }))
-            assert result["status"] == "ok"
-            # honcho_context sollte fehlen, aber kein Fehler
-        finally:
-            registry.dispatch = orig
+        def broken(*args, **kwargs):
+            raise RuntimeError("Memory down")
+
+        monkeypatch.setattr(memory_mod, "search_memory", broken)
+
+        result = json.loads(tools.analysis_ask_tool({
+            "question": "What is this codebase?",
+        }))
+        assert result["status"] == "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -1883,7 +1878,7 @@ class TestBaseCoverageGaps:
 # Tests: analysis_tools.py — Fehlerpfade in tools
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Honcho-Persistenz-Fehler — Mock-Konflikt")
+@pytest.mark.skip(reason="testet Memory-Persistenz-Fehler — Mock-Konflikt")
 class TestAnalysisToolsErrorPaths:
     """Gezielte Tests für ungetestete Fehlerpfade in analysis_tools."""
 
@@ -2135,5 +2130,5 @@ class TestAnalysisReportEdgeCases:
             "persist": False,
         }))
         assert result["tool"] == "analysis_report"
-        # Wenn persist=False, wird kein Honcho-Aufruf getätigt
+        # Wenn persist=False, wird kein Memory-Aufruf getätigt
         # Der Report wird trotzdem korrekt erstellt

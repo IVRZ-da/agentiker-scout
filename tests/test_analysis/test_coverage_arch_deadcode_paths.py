@@ -112,7 +112,7 @@ class TestArchitectureTool:
         with (
             patch(f"{MOD}._parallel_dispatch", return_value={}),
             patch(
-                f"{MOD}._persist_analysis", side_effect=RuntimeError("kein honcho")
+                f"{MOD}._persist_analysis", side_effect=RuntimeError("kein memory")
             ),
             patch(f"{MOD}._try_create_plan_follow_plan"),
             patch.object(ad.logger, "info") as log,
@@ -356,7 +356,7 @@ class TestDeadcodeTool:
                 "scout.analysis.tools.base._run_shared_pattern_scans",
                 return_value={},
             ),
-            patch(f"{MOD}._persist_analysis", side_effect=RuntimeError("kein honcho")),
+            patch(f"{MOD}._persist_analysis", side_effect=RuntimeError("kein memory")),
             patch(f"{MOD}._try_create_plan_follow_plan"),
             patch(f"{MOD}._try_create_bughunt_finding"),
             patch.object(ad.logger, "info") as log,

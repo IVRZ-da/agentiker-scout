@@ -54,7 +54,7 @@ research_start {"query": "...", "mode": "plan", "depth": 1, "max_sources": 3}
 research_save  {"research_id": rid, "summary": "...", "status": "partial"}
 ```
 
-`persist=False` bei den Analysis-Ops haelt Honcho aus dem Spiel. `mode="plan"` bei
+`persist=False` bei den Analysis-Ops haelt die Memory-Persistenz aus dem Spiel. `mode="plan"` bei
 `research_start` vermeidet Netzcalls.
 
 Fallstricke beim Fixture-Bau:

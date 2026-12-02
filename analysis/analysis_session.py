@@ -3,7 +3,7 @@
 Bietet:
   - AnalysisSession: Session-State mit Active-Flag, Intent, Tools, Files, Findings
   - Globaler Session-State (_analysis_session)
-  - Honcho-Cache (_honcho_cache)
+  - Memory-Cache (_memory_cache)
 """
 
 
@@ -64,4 +64,4 @@ class AnalysisSession:
 
 # Globaler Session-State (Singleton — pro Prozess)
 _analysis_session = AnalysisSession()
-_honcho_cache: Dict[str, tuple[str, float]] = {}
+_memory_cache: Dict[str, tuple[str, float]] = {}

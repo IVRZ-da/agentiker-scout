@@ -3,7 +3,7 @@ Hooks für das Deep Research Plugin.
 
 pre_llm_call: Injiziert relevante Research-Ergebnisse in den Context vor jedem LLM-Call.
 post_tool_call: Trackt Firecrawl-Tool-Aufrufe für Research-Fortschritt.
-on_session_end: Automatische Honcho-Persistenz bei Session-Ende.
+on_session_end: Automatische Memory-Persistenz bei Session-Ende.
 """
 
 import json
@@ -66,7 +66,7 @@ def on_pre_llm_call(**kwargs) -> str | None:
     except ImportError:
         return None
 
-    honcho_available = _check_honcho_available()
+    memory_ok = _memory_available()
 
     # Alle gespeicherten Ergebnisse laden
     results = _load_all_results()
@@ -122,10 +122,10 @@ def on_pre_llm_call(**kwargs) -> str | None:
                 context_parts.append(f"    → {r['summary'][:200]}...")
             context_parts.append(f"    → ID: `{r['id']}`")
 
-    if honcho_available:
+    if memory_ok:
         context_parts.append(
-            "💡 *Nutze `honcho_search(peer='research')` für semantische Suche "
-            "in Honcho — dort sind alle Research-Conclusions gespeichert.*"
+            "💡 *Alle Research-Ergebnisse liegen auch im lokalen fts5-memory: "
+            "`fts5_memory_search(query=..., scope='research')`.*"
         )
 
     if not context_parts:
@@ -153,13 +153,12 @@ def on_post_tool_call(**kwargs) -> None:
         _tool_call_tracker["research_saved"] = True
         _save_tracker()
 
-        # Versuche honcho_reasoning für Auto-Synthese zu triggern
+        # Auto-Synthese nur anregen, wenn das Memory-Backend da ist
         # (Nur als Hinweis — der Hook kann keine Tools direkt aufrufen)
         try:
-            from scout.shared.registry import registry
-            if registry.get_entry("honcho_conclude"):
-                _tool_call_tracker["_auto_synth_triggered"] = True
-        except (ImportError, AttributeError):
+            from scout.shared.memory import memory_available
+            _tool_call_tracker["_auto_synth_triggered"] = bool(memory_available())
+        except Exception:  # noqa: BLE001 - der Hook darf nie werfen
             _tool_call_tracker["_auto_synth_triggered"] = False
         return
 
@@ -182,7 +181,7 @@ def on_post_tool_call(**kwargs) -> None:
 
 def on_session_end(**kwargs) -> None:
     """
-    Bei Session-Ende: Automatische Honcho-Persistenz.
+    Bei Session-Ende: Automatische Memory-Persistenz.
 
     Falls research_start aufgerufen wurde aber research_save nicht,
     wird eine 'partial' Sicherung angelegt.
@@ -240,10 +239,10 @@ def reset_tracker(research_id: str | None = None) -> None:
     _save_tracker()
 
 
-def _check_honcho_available() -> bool:
+def _memory_available() -> bool:
     try:
-        from scout.shared.registry import registry
-        return registry.get_entry("honcho_search") is not None
+        from scout.shared.memory import memory_available
+        return memory_available()
     except Exception:
         return False
 

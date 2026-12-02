@@ -1,13 +1,12 @@
 """intent_helpers — Helfer für Intent-Erkennung (genutzt von analysis_core.py).
 
 Enthält _extract_file_refs, _is_analysis_query, _build_tool_recommendations
-und _query_honcho_analysis_history, die in shared/intent.py nicht existieren.
+und _query_analysis_history, die in shared/intent.py nicht existieren.
 
 Der pre_llm_call Hook lebt in shared/intent.py — diese Datei ist nur Helper."""
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import re
@@ -83,24 +82,23 @@ ANALYSIS_TOOLS: Set[str] = {
     # PostgreSQL MCP
     "execute_sql", "get_object_details", "analyze_db_health",
     "list_schemas", "list_objects", "explain_query",
-    # Honcho
-    "honcho_search", "honcho_profile", "honcho_reasoning",
-    "honcho_context", "honcho_conclude",
+    # fts5-memory (lokale Volltextsuche ueber alle Scout-Ergebnisse)
+    "fts5_memory_search", "fts5_memory_context", "fts5_memory_add",
     # Builtins
     "web_search", "web_extract",
     # Analysis Plugin eigene Tools
     "analysis_performance", "analysis_security", "analysis_ask",
 }
 
-# Cache-TTL für Honcho-Suche
-_HONCHO_CACHE_TTL = 60  # Sekunden
+# Cache-TTL für Memory-Suche
+_MEMORY_CACHE_TTL = 60  # Sekunden
 
 # Cache-Datei für Cross-Session-Persistenz
 
-_HONCHO_CACHE_FILE = str(Path(__file__).resolve().parent / ".honcho_cache.json")
+_MEMORY_CACHE_FILE = str(Path(__file__).resolve().parent / ".memory_cache.json")
 
-# Cache für _query_honcho_analysis_history
-_honcho_cache: Dict[str, tuple[str, float]] = {}
+# Cache für _query_analysis_history
+_memory_cache: Dict[str, tuple[str, float]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -108,11 +106,11 @@ _honcho_cache: Dict[str, tuple[str, float]] = {}
 # ---------------------------------------------------------------------------
 
 
-def _load_honcho_cache() -> None:
-    """Lädt den Honcho-Cache aus JSON-Datei (Cross-Session)."""
-    global _honcho_cache
+def _load_memory_cache() -> None:
+    """Lädt den Memory-Cache aus JSON-Datei (Cross-Session)."""
+    global _memory_cache
     try:
-        cache_path = Path(_HONCHO_CACHE_FILE)
+        cache_path = Path(_MEMORY_CACHE_FILE)
         if cache_path.exists():
             import json as _json
             raw = _json.loads(cache_path.read_text())
@@ -122,23 +120,23 @@ def _load_honcho_cache() -> None:
                 for k, v in raw.items():
                     if isinstance(v, list) and len(v) == 2:
                         loaded[k] = (str(v[0]), float(v[1]))
-                _honcho_cache.clear()
-                _honcho_cache.update(loaded)
-                logger.debug("loaded %d honcho cache entries from %s", len(loaded), _HONCHO_CACHE_FILE)
+                _memory_cache.clear()
+                _memory_cache.update(loaded)
+                logger.debug("loaded %d memory cache entries from %s", len(loaded), _MEMORY_CACHE_FILE)
     except Exception as e:
-        logger.debug("honcho cache load skipped: %s", e)
+        logger.debug("memory cache load skipped: %s", e)
 
 
-def _save_honcho_cache() -> None:
-    """Speichert den Honcho-Cache als JSON-Datei (Cross-Session)."""
+def _save_memory_cache() -> None:
+    """Speichert den Memory-Cache als JSON-Datei (Cross-Session)."""
     try:
         # Konvertiere Dict mit tuple-Werten zu JSON
-        raw = {k: [v[0], v[1]] for k, v in _honcho_cache.items()}
-        cache_path = Path(_HONCHO_CACHE_FILE)
+        raw = {k: [v[0], v[1]] for k, v in _memory_cache.items()}
+        cache_path = Path(_MEMORY_CACHE_FILE)
         import json as _json
         cache_path.write_text(_json.dumps(raw, ensure_ascii=False))
     except Exception as e:
-        logger.debug("honcho cache save skipped: %s", e)
+        logger.debug("memory cache save skipped: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +208,7 @@ def _detect_intent(text: str) -> Optional[str]:
             scores[intent] = score
 
     if not scores:
-        # Fallback: AI-gestützte Intent-Detection via Honcho Reasoning
+        # Fallback: AI-gestützte Intent-Detection aus dem fts5-memory Reasoning
         ai_intent = _ai_detect_intent(text_lower)
         if ai_intent:
             logger.debug("ai fallback detected intent=%s", ai_intent)
@@ -233,42 +231,13 @@ _AI_INTENT_CACHE_TTL = 300  # 5 Minuten
 
 
 def _ai_detect_intent(text: str) -> Optional[str]:
-    """KI-gestützte Intent-Detection als Fallback.
+    """KI-Fallback fuer die Intent-Erkennung — ohne LLM-Backend nicht verfuegbar.
 
-    Nutzt honcho_reasoning wenn Regex keine Intention gefunden hat.
-    Gecached für 5 Minuten.
+    Frueher lief hier ein Reasoning-Aufruf an ein externes Memory-Backend.
+    Das lokale fts5-memory ist eine Volltextsuche und klassifiziert nicht;
+    die Regex-Erkennung davor deckt die Faelle ab.
     """
-    now = time.time()
-    cache_key = hashlib.md5(text.encode()).hexdigest()[:16]
-    cached = _ai_intent_cache.get(cache_key)
-    if cached is not None:
-        value, timestamp = cached
-        if now - timestamp < _AI_INTENT_CACHE_TTL:
-            return value if value else None
-        del _ai_intent_cache[cache_key]
-
-    try:
-        from scout.shared.registry import registry
-        result = registry.dispatch("honcho_reasoning", {
-            "query": f"Classify the intent of this user message into one of: "
-                     f"code, architecture, deadcode, bug, performance, db, web. "
-                     f"Message: '{text[:200]}'",
-            "reasoning_level": "minimal",
-        })
-        if result:
-            text_result = str(result).lower().strip()
-            if text_result.startswith("{") or text_result.startswith("["):
-                _ai_intent_cache[cache_key] = ("", now)
-                return None
-            for intent in ("architecture", "deadcode", "performance", "bug", "db", "web", "code"):
-                if intent in text_result:
-                    _ai_intent_cache[cache_key] = (intent, now)
-                    return intent
-        _ai_intent_cache[cache_key] = ("", now)
-        return None
-    except Exception as e:
-        logger.warning("ai intent detection failed: %s", e)
-        return None
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -377,7 +346,7 @@ def _build_tool_recommendations(intent: str, file_refs: List[str]) -> str:
         "code_definition(path, line) — Definition suchen",
         "code_references(path, line) — Referenzen finden",
         "code_diagnostics(path) — LSP-Diagnostik",
-        "honcho_search(query) — Historische Analysen durchsuchen",
+        "fts5_memory_search(query, scope='analysis') — Historische Analysen durchsuchen",
         "web_search(query) — Web-Suche",
     ]
     parts.append("  Basis-Tools:")
@@ -398,32 +367,29 @@ def _build_tool_recommendations(intent: str, file_refs: List[str]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Honcho-Analyse-Historie
+# Analyse-Historie
 # ---------------------------------------------------------------------------
 
-def _query_honcho_analysis_history(query: str) -> Optional[str]:
-    """Ruft frühere Analyse-Ergebnisse aus Honcho ab (gecached)."""
-    cache_key = f"honcho_analysis:{hash(query)%10000}"
-    cached = _honcho_cache.get(cache_key)
+def _query_analysis_history(query: str) -> Optional[str]:
+    """Ruft frühere Analyse-Ergebnisse aus dem fts5-memory ab (gecached)."""
+    cache_key = f"analysis:{hash(query)%10000}"
+    cached = _memory_cache.get(cache_key)
     if cached is not None:
         value, timestamp = cached
-        if time.time() - timestamp < _HONCHO_CACHE_TTL:
+        if time.time() - timestamp < _MEMORY_CACHE_TTL:
             return value
 
     try:
-        from scout.shared.registry import registry
-        result = registry.dispatch("honcho_search", {
-            "query": f"analysis:{query[:100]}",
-            "max_tokens": 300,
-        })
-        text = str(result)[:300] if result else ""
-        _honcho_cache[cache_key] = (text, time.time())
-        _save_honcho_cache()
+        from scout.shared.memory import search_memory
+        hits = search_memory(f"analysis {query[:100]}", scope="analysis", limit=3)
+        text = " | ".join(str(h.get("content", ""))[:150] for h in hits)[:300] if hits else ""
+        _memory_cache[cache_key] = (text, time.time())
+        _save_memory_cache()
         return text
     except Exception as e:
-        logger.debug("honcho analysis history query failed: %s", e)
+        logger.debug("analysis history query failed: %s", e)
         return None
 
 
 # Cache beim Modul-Import laden (für Cross-Session-Persistenz)
-_load_honcho_cache()
+_load_memory_cache()

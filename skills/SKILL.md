@@ -24,12 +24,15 @@ scout/                          # Plugin-Root
 │   └── paths.py                 # zentrale Datenpfade (SCOUT_DATA_DIR)
 │   ├── intent.py               # 1× Keyword-Detection statt 3× (mit Prioritäts-Wertung)
 │   ├── cache.py                # TTL-Cache (intent, pattern, analysis, research)
-│   ├── honcho.py               # Einheitliche Honcho-Persistenz
+│   ├── memory.py               # Persistenz ins lokale fts5-memory (analysis/bughunt/
+│   │                            #   research); direkter Store-Import, kein get_entry.
+│   │                            #   Ersetzt honcho.py (geloescht), Schalter:
+│   │                            #   SCOUT_MEMORY_BACKEND=fts5|off
 │   ├── patterns.py             # Shared Pattern Repository (CRUD + Migration)
 │   └── patterns_research.py    # Research-Patterns (4 Vorlagen)
 │
 ├── analysis/                   # Code-Analyse (20 analysis_* Tools)
-│   ├── analysis_core.py        # Session-Management + Honcho-Integration
+│   ├── analysis_core.py        # Session-Management + Memory-Persistenz
 │   ├── analysis_intent.py      # Intent-Erkennung (Legacy, von shared/intent.py abgelöst)
 │   ├── analysis_session.py     # AnalysisSession-Klasse
 │   ├── analysis_profiles.py    # Profile-System (all/code/architecture/...)
@@ -68,7 +71,7 @@ scout/                          # Plugin-Root
 │
 ├── research/                   # Web-Recherche (17 research_* Tools)
 │   ├── research_tools.py       # Legacy Shim (re-exportiert tools/)
-│   ├── research_hooks.py       # Firecrawl-Tracking + Honcho-Persistenz
+│   ├── research_hooks.py       # Firecrawl-Tracking + Memory-Persistenz
 │   └── tools/                  # Subpackage mit 4 Modulen
 │
 ├── tests/                      # 2614 Tests (Stand: scripts/generate_readme.py --check)
@@ -110,12 +113,12 @@ Session, in der es das Tool nicht gibt (und umgekehrt).
 |---|---:|---|
 | `analysis` | 20 | Code- & Architektur-Analyse |
 | `bughunt` | 13 | Vulnerability-Scanning, Findings, Fixes |
-| `research` | 17 | Web-Recherche + Honcho-Synthese |
+| `research` | 17 | Web-Recherche, Belegsuche |
 
 ```python
 analysis(op="inspect", path="/srv/app", depth=3)
 bughunt(op="start", project="/srv/app")
-bughunt(op="scan", patterns=["medusa"], preset="medusa-full")
+bughunt(op="scan", preset="medusa-full")   # genau eines: preset ODER patterns
 research(op="start", query="...", depth=3)
 ```
 
@@ -136,13 +139,43 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Statuswechsel läuft ausschließlich über
   `bughunt(op="triage", session_id=…, finding_ids=[…], status="fixed", notes="…")`
   — mehrere IDs in einem Call.
+  **Auch die Parameter sind unterschiedlich:** `op=fix` nimmt `finding_id`
+  (Singular) und antwortet auf `finding_ids=[…]` mit `Pflichtparameter fehlt:
+  finding_id`; `op=triage` nimmt die Liste. Fünf `op=fix`-Calls hintereinander
+  sind fünf Runden für null Statusänderung — nach dem Fixen EINEN
+  `op=triage(status="fixed")` mit allen IDs setzen und danach
+  `op=stats` prüfen (`by_status`), statt der Einzelantwort zu glauben.
 - **`op=report`/`op=export` filtern nicht nach Status.** Ein gefixtes Finding
   steht weiter im Report. Nach dem Fix einen Nachtrag in die exportierte Datei
   setzen, sonst liest sich der Report wie "alles offen".
+- **`group_by` kennt vier Werte: `severity`, `category`, `file`, `status`.** Ein
+  unbekannter Wert ist ein Fehler (`group_by=… ungueltig`), kein leerer Report —
+  vorher endete der Markdown-Report nach der Severity-Uebersicht und lieferte
+  keine einzige Fundstelle. `status` ist der einzige Blick, der offene von
+  verifizierten/gefixten trennt; `severity` zeigt sie gemischt.
 
-- **`op=scan` ohne `patterns` bricht ab** (`scan: Pflichtparameter fehlt: patterns`).
-  Kategorien (`["security"]`) und Einzel-IDs (`["S024"]`) gehen beide; den Katalog
-  selbst zeigt `bughunt(op="pattern")`.
+- **`op=scan` braucht `patterns` ODER `preset`.** Kategorien (`["security"]`) und
+  Einzel-IDs (`["S024"]`) gehen beide; den Katalog selbst zeigt
+  `bughunt(op="pattern")`. Fehlt beides, antwortet der Handler
+  `patterns oder preset erforderlich`. Das Schema verlangt nur `session_id` — ein
+  `required: ["patterns"]` macht den Preset-Pfad unerreichbar, weil der Handler
+  Presets nur bei leerer Liste aufloest (das war der Fehler; nicht wieder
+  einbauen). Bei gleichzeitig gesetztem `patterns` UND `preset` gewinnt das Preset,
+  also genau eines von beiden setzen.
+- **Ein unbekanntes Preset nennt die Alternativen.** `Unbekanntes Preset: …
+  Verfuegbar: <Liste>` ist die schnellste Quelle fuer die richtige Schreibweise —
+  nicht raten, die Antwort lesen.
+- **Die "aktive Session" im Prompt-Block ist die zuletzt benutzte, nicht deine.**
+  Vor dem ersten Finding das `project`-Feld pruefen (`op=start` nennt es); sonst
+  landen Befunde im Hunt eines fremden Plugins und der eigene Report bleibt leer.
+- **`op=history` mit `project` antwortet `0` auch dann korrekt, wenn Sessions
+  existieren, die zu anderen Projekten gehoeren.** Bevor daraus ein History-Bug
+  wird: `list_sessions()` im Frischprozess zaehlen und nach Projekt filtern. Eine
+  Null ist erst dann ein Befund, wenn der Store sie widerlegt.
+- **Seit 0.6.13 gehoert der Titel zum Duplikat-Schluessel** (Datei + Zeile +
+  Pattern + Titel, normalisiert). Ein identischer Titel an derselben Stelle
+  speichert nichts und antwortet `created: false, duplicate: true` — Titel pro
+  Befund unterscheidbar formulieren, sonst fehlt der zweite still.
 - **`op` gehört in JEDEN Dispatcher-Call, auch beim Bündeln.** Wer fünf `op=finding`-Calls in
   einem Turn absetzt, lässt `op` leicht in allen fünf weg und bekommt fünfmal
   `Pflichtparameter 'op' fehlt` — eine verschwendete Runde samt Loop-Warnung. `op` steht
@@ -198,9 +231,18 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   `search_files` im `node_modules`-Paket nach der Validierung suchen und die Datei:Zeile
   zitieren (z. B. `authorize.js: showLimitForPID`, `redirectUriMatches`) — der Triage-Text
   trägt nur mit Fundstelle.
-- **`bug_hunt_list` ist gekürzt** (`findings_truncated`). Bei vielen Treffern
-  zuerst filtern (`severity`, `file`, `status`) oder die Noise-Quelle per
+- **`bug_hunt_list` ist hart auf 5 Einträge gekürzt** — `limit=20` hebt den Deckel
+  NICHT (`count: 10, findings_truncated: 5`). Bei vielen Treffern zuerst filtern
+  (`severity`, `file`, `status`, auch kombiniert) oder die Noise-Quelle per
   eigenem `path` ausschließen, statt sich auf die angezeigte Liste zu verlassen.
+  Für einen vollständigen ID-Satz nicht iterativ filteren, sondern die Session-JSON
+  lesen (siehe nächster Punkt).
+- **`op=triage` mit einer falschen ID scheitert STILL.** Die Antwort meldet
+  `status: ok` und `"updated": 0` — kein Fehler, keine Liste der unbekannten IDs.
+  Geratene oder aus dem Gedächtnis notierte IDs (z. B. `50dca29a`) laufen also ins
+  Leere, während man glaubt, neun Findings geschlossen zu haben. Nach JEDEM
+  `triage` `updated` gegen die Anzahl der übergebenen IDs prüfen; bei 0 die IDs
+  frisch holen.
 - **Für Massen-Triage die Session-JSON direkt lesen, nicht die Listen-Ausgabe.**
   `~/.hermes/data/scout/bughunt/sessions/<session_id>.json`, Feld `findings`, je
   Eintrag `id`, `severity`, `file`, `line`, `pattern_id`. Mit Python nach Pfad
@@ -209,8 +251,14 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Tool-Ausgabe; die Session-ID steht in der Antwort von `op=start`.
 - **Findings sofort mit `bug_hunt_finding` festhalten** (Severity, `file`,
   `line`, `evidence` als echter Code/Befehl, `suggested_fix`). Sammeln und am
-  Ende schreiben verliert die Belege bei Kontextkompression. Mehrere Findings
-  gehören in EINEN `tool_call`-Block (ein Call pro Finding) — nicht in N Runden.
+  Ende schreiben verliert die Belege bei Kontextkompression. **Schreibvorgaenge
+  auf derselben Session serialisieren:** bis 0.6.13 machte jeder Call load →
+  mutieren → save auf alles, ohne Locking; zwei parallele `op=finding`/`op=triage`
+  verloren den ersten Befund still (belegt mit zwei Threads: ein Finding auf
+  Platte, zwei Erfolgsmeldungen). Seit dem Store-Umbau sind die Writes atomar, je
+  Session gelockt und die Findings werden gemergt — praktisch trotzdem seriell
+  arbeiten, weil der Merge nur Findings per id zusammenfuehrt und Session-Felder
+  (`status`, `summary`, `scan_count`) nur grob behandelt.
 - **`category` und `severity` sind geschlossene Enums, keine Freitextfelder.** Ein
   Finding mit `category="data-integrity"` oder `severity="P4"` wird abgelehnt
   („Ungültige category") und kostet eine Runde pro Versuch — bei vier Findings im
@@ -248,9 +296,13 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   [references/bughunt-dynamic-probes.md](references/bughunt-dynamic-probes.md).
   Ein per Probe belegtes Finding („falsches Passwort → `verifyPassword` gibt
   `true`") trägt den Report; ein nur gelesenes nicht.
-- **Verifikation in einem Rutsch abschließen:** alle geprüften IDs mit
-  `bug_hunt_triage(finding_ids=[…], status="verified", notes="…")` in EINEM
-  Call markieren — nicht 17 einzelne `bug_hunt_verify`-Aufrufe.
+- **`op=verify` setzt den Status selbst** (auf `verified` und persistiert) und
+  liefert `finding_status`, `verified_findings`, `remaining_open`. Fuer
+  Massenpruefungen trotzdem EIN `bug_hunt_triage(finding_ids=[…], status="verified",
+  notes="…")` statt 17 Einzelaufrufe. **Der Finding-Status heisst `finding_status`,
+  nicht `status`:** `status` ist im Antwort-Envelope bereits `ok`, und ein Handler,
+  der ihn mit dem Finding-Status ueberschreibt, bricht jeden Aufrufer, der auf
+  `status == "ok"` prueft (zwei Tests fielen genau darauf).
 
 ### Runde N+1 auf einem bereits gejagten Projekt
 
@@ -288,7 +340,45 @@ Runde Regressionen der Fixes der Runde davor.
    Agenten unlesbar. Verzeichnis-Ops deshalb auf beiden Ebenen probieren (Einzeldatei und
    Verzeichnis) und `json.loads` wirklich ausführen, statt die Ausgabe anzusehen.
 
-### 🔴 Nach dem Hunt: Fix-Runde (Report → Plan → grüne Suite)
+### Belege, die halten
+
+- **Ein Live-Aufruf gegen das laufende Gateway beweist nur das Live-Verhalten.**
+  Der Prozess haelt die Module vom Start; `0 Treffer` oder `Session nicht gefunden`
+  kann Code von gestern sein. Jeden Verdacht im Frischprozess gegenpruefen
+  (`env -u PYTHONPATH ~/.hermes/hermes-agent/venv/bin/python`, vorher
+  `sys.path.insert(0, '/home/jo/.hermes/plugins')`, dann `import scout…`). Zwei
+  Verdachte dieser Bauart waren korrektes Verhalten, kein Bug.
+- **Repro gegen die Produktionsfunktion, nicht gegen einen Nachbau.** Wer die
+  Logik (Glob-Umbau, Escaping, Pfadbau) im Testskript nachtippt, belegt seinen
+  Nachbau: beim Nachbau des `--include`-Umbaus fehlte die `{}`-Verzweigung, das
+  Ergebnis war 0 Treffer und der Befund waere falsch gewesen. `runner.run_grep_scan(...)`
+  selbst importieren und aufrufen.
+- **Im persistenten `execute_code`-Kernel gepatchte Modulglobals zuruecksetzen.**
+  `persistence.SESSIONS_DIR = tmp` gilt fuer alle spaeteren Calls desselben Kernels;
+  danach antwortet jeder Handler „Session nicht gefunden", was wie Datenverlust
+  aussieht. Immer `try/finally`, am Ende gegen den echten Pfad verifizieren.
+- **Wer eine Funktion durch die echte API ersetzt, bricht jedes Fake-Modul, das nur
+  die alte kannte.** Vor dem Umbau im Testbaum nach `ModuleType|sys.modules` suchen:
+  diese Tests ersetzen `scout.shared.registry` durch ein Modul mit genau den
+  Attributen, die der Code damals las. Ein neuer Import (`hermes_has_tool`) scheitert
+  dort mit `cannot import name`, und der Fix sieht wie eine Regression aus. Die Fakes
+  um die neue Funktion **und** `dispatch` erweitern — nie den Code zurueckbauen.
+- **Ein Gate-Skript braucht `--selftest` gegen einen Fixture-Baum.** `--check` allein
+  kann nicht zwischen „sauber" und „prueft nichts" unterscheiden. Der Selftest legt je
+  einen Verstoss pro Pruefklasse plus einen erlaubten Fall an und behauptet die genaue
+  Trefferliste; er entlarvt auch die eigene kaputte Fixture (eine Datei, die den
+  verbotenen Begriff nur im Namen trug, wurde als Nicht-Treffer erkannt).
+- **Eine Null ohne Zahl ist kein Befund.** „S007 scannt 0 Dateien" traegt nur mit
+  Messwerten (0 gegen 2 Treffer auf demselben Baum) und der Liste aller
+  betroffenen Pattern-IDs.
+- **Ablauf-Vorlage fuer einen Hunt auf das eigene Plugin:**
+  [references/bughunt-runde1-report.md](references/bughunt-runde1-report.md) —
+  Uebersicht, P1-Tabelle mit Messwerten, Fix-Wellen, Artefakt-Index. Die
+  Beleg-Dateien derselben Runde (`bughunt-runde1-diff|scan|proben|repro.md`,
+  `runde1-a|b|c-*.md`) zeigen die Trennung von Diff, Scan, Live-Proben und drei
+  Tiefenanalysen.
+
+### 🔴 Nach dem Hunt: Fix-Runde (Report → Plan → gruene Suite)
 
 Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
 
@@ -335,6 +425,18 @@ Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
   `readdir` vergleichen (`missing` = läuft nie, `unknown` = Tippfehler, Abbruch vor dem
   ersten Suite-Start) und jeder Suite ein Timeout geben. Die Wächter-Datei gehört selbst
   in die Liste, nicht in die Helfer-Ausnahme — sonst prüft der Wächter sich nicht mehr.
+
+- **Eine Welle = eine Version = ein Commit = ein Tag.** Fix-Runden über 10+ Befunde
+  zerlegt man nach **Codepfad** in Wellen (alle Schreiber, alle Ehrlichkeits-Pfade,
+  alle Schema-Pfade) und released jede einzeln: Version bumpen, CHANGELOG-Abschnitt,
+  Hook, Commit, Tag, Push, dann erst die nächste Welle. Zwei Gründe: ein
+  fehlgeschlagener Hook blockt sonst 40 Fixes statt 12, und jeder Wellen-Commit ist
+  ein Rücksetzpunkt, an dem die Suite nachweislich grün war. Der Hook (~150 s) läuft
+  **vor** dem Commit von Hand (`git add -A` zuerst, er prüft den Staging-Stand) —
+  nicht "wird schon durchgehen".
+- **Ein dritter Status im Fix ist kein Erfolg.** Wandert ein Feld von `ok` auf
+  `partial`, weil die Antwort gekürzt ist, gehört die Erwartung im Report angepasst:
+  `partial` ist die ehrliche Antwort, `ok` war der Bug.
 
 → Ablauf, Test-Rezepte (Timeout, Body-Limit 413, Apply-then-Fail) und
 Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round.md)
@@ -405,6 +507,140 @@ entferntes Tool macht 5 Tests rot).
   nachziehen (sonst ist der Drift-Test rot). Beim Nachziehen Zähl-Pins in Tests
   und Lint (`== 42`, Domain-Map `{analysis, bughunt, research}`) mittziehen.
 
+**Die drei Domaenen speichern ihre Schemas in verschiedenen Formen.** Ein Skript,
+das `entry["schema"]["properties"]` annimmt, aendert nur eine von drei:
+
+```
+analysis   analysis/tools/schemas_data.json   {KEY: {name, description, parameters: {properties}}}
+bughunt    bughunt/data/tool_schemas.json     [{name, handler_module, handler_name, schema: {parameters: {properties}}}]
+research   research/data/tool_schemas.json    [{name, …, schema: {parameters: {properties}}}]
+```
+
+Rekursiv ueber alle `properties`-Dicts laufen (Walker) statt einen Pfad zu raten;
+ein `json.dumps(..., indent=2)` ist bei allen drei idempotent, ein Reformat erzeugt
+also keinen Riesendiff. Vor dem Loeschen einzelner Properties die Originalfassung
+aus git holen (`git show HEAD:<pfad>`) und die Pfade der Properties vergleichen —
+das stellt genau die entfernten Bloecke wieder her, ohne die anderen Aenderungen an
+der Datei zu verwerfen.
+
+### Ein deklarierter Parameter gilt erst als tot, wenn ihn auch der Wrapper nicht liest
+
+`response_format` sah in 17 von 18 Schemas wie eine Attrappe aus: kein Handler las
+ihn. Er wirkt aber zentral — `scout/__init__.py::_wrap_response_format` filtert die
+Antwort, sobald das Schema den Parameter deklariert (und nur dann). Wer die
+Deklarationen „aufraeumt", schaltet die Funktion ab; drei Tests
+(`tests/test_response_format.py`) fallen erst danach, darunter der Beweis
+`concise < detailed`.
+
+Regel fuer jeden Attrappen-Verdacht: im GANZEN Repo nach dem Namen suchen, nicht
+nur im Handler — Wrapper, Decorators, `register()`, `__init__.py` mitpruefen. Erst
+wenn kein Pfad ihn liest, ist er tot. Und den Wirkungstest VOR dem Entfernen lesen,
+nicht danach: eine Suite, die den Parameter nicht prueft, laesst sich sonst nicht von
+einer pruefenden unterscheiden.
+
+Pruefprozedur, Falltabelle und die Revert-Technik:
+[references/tool-vertrag-pruefen.md](references/tool-vertrag-pruefen.md)
+
+### Store-Umbau: persistence.py (Atomaritaet, Locking, Merge)
+
+Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten daran:
+
+- **`_atomic_write_json` benutzen, nie `path.write_text`.** Ein Abbruch mitten im
+  Write (ENOSPC, Kill) hinterlaesst sonst eine halbe JSON-Datei, und alle Findings
+  der Session sind weg. Der Helfer muss in derselben Datei liegen; vor der
+  Benutzung seinen Tempnamen auf `tempfile.mkstemp` umstellen — ein gemeinsamer
+  `.tmp`-Pfad laesst parallele Schreiber kollidieren (7 von 8 Exceptions).
+- **Lock und Merge gehoeren zusammen.** `flock` auf `<session>.lock` serialisiert
+  nur die Writes; Last-Write-Wins entsteht beim load→mutate→save der *Aufrufer*.
+  `save_session` liest deshalb unter dem Lock den Plattenstand und fuehrt die
+  Findings per id zusammen (neueres `updated_at` gewinnt). Ohne Merge bleiben zwei
+  Threads bei „1 Finding auf Platte, 2 Erfolgsmeldungen".
+- **`session_id` validieren, bevor sie in den Pfad geht.** `^[A-Za-z0-9_-]{1,64}$`
+  plus `path.resolve().parent == SESSIONS_DIR.resolve()`; sonst liest
+  `load_session("../evil")` fremde JSON und `delete_session` loescht sie.
+- **Bestehende Zaehl-Tests mitziehen.** `tests/test_bughunt/test_persistence.py::
+  test_calls_ensure_dirs` besteht auf genau EINEM `_ensure_dirs`-Aufruf. Wer ihn
+  zusaetzlich in den Lock-Helfer legt, macht den Test rot — den zweiten Aufruf im
+  Code entfernen, nicht den Test aufweichen.
+
+### Persistenz: fts5-memory (ersetzt das abgeschaltete Host-Memory)
+
+Session-Zusammenfassungen gehen beim Session-Ende ins lokale `agentiker-fts5-memory`.
+Das frueher genutzte Host-Memory ist im Betrieb abgeschaltet (`{}`-Block in der
+Config, keine Unit, keine zugehoerigen Tools) — jeder Code, der dorthin persistiert,
+ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis`,
+`persist_bughunt`, `persist_research`, `search_memory`, `memory_available`.
+
+- **Direkt importieren, nicht `get_entry`.** `from fts5_memory.store import Store`.
+  Der frueher genutzte Weg ueber `registry.get_entry(...)` auf ein Host-Tool hat die
+  Persistenz monatelang still abgeschaltet (Host-Tools sind in der lokalen Registry
+  nicht zu finden). Faellt Import oder Oeffnen aus, `_warn_once` auf warning und die
+  Persistenz entfaellt — nicht wieder auf debug, sonst ist der Ausfall unsichtbar.
+- **API:** `Store(db_path=None, read_only=False)`; `add(content, source, origin,
+  scope, skill)` ist idempotent per Inhalts-Hash und liefert `None` bei Duplikat;
+  `search(query, limit, scope, skill)`; `close()`. DB: `~/.hermes/fts5_memory/memory.db`.
+- **Scope = Domain** (`analysis`, `bughunt`, `research`), **Origin =
+  `scout/<domain>/<session-id>`** bzw. der Aufrufzeitpunkt, wenn es keine Session-ID
+  gibt. Ohne eigene Kennung landen alle Laeufe einer Domain in EINEM Origin, und
+  `forget_origin` loescht die ganze Historie auf einmal.
+- **Kein Zeitstempel in den Content.** Erst ohne Timestamp greift die Idempotenz; das
+  Schreibdatum steht in `created_at`. `memory_available()` oeffnet den Store read-only
+  und schliesst ihn wieder — sonst haengt ein fd auf der Produktions-DB.
+- **Die LLM-Synthese hat kein Gegenstueck.** Das lokale Memory ist BM25-Volltext; die
+  Antworttexte sagen das (Belege per `fts5_memory_search`, Synthese beim Agenten).
+  Ein Intent-Fallback per LLM entfaellt ebenfalls.
+- **Gate:** `scripts/gate_memory_migration.py --check` verbietet den alten Namen im
+  Produktivcode, `--selftest` prueft den Pruefer gegen einen Fixture-Baum. Dateien, die
+  den Begriff als Migrationsnotiz brauchen (Modul-Docstring, Inventur), tragen
+  `gate-allow-honcho` im Text — ohne Marker ist die Datei ein Verstoss.
+  **Marker nur im Dateikopf akzeptieren** (erste ~5 Zeilen): als Substring ueber die
+  ganze Datei stellte ein beilaeufig erwaehnter Markername die Datei frei — real
+  wurde dadurch der Agenten-Skill selbst geprueft-frei und behielt einen toten
+  Tool-Verweis. Das Gate-Skript selbst per **Pfad** ausnehmen (es enthaelt die
+  Marker-Konstante und die Fixture-Strings), Artefakte pfadgenau
+  (`coverage.json` nur in der Wurzel), suffixlose Konfigdateien (`.gitignore`,
+  Hook-Skripte) mitscannen, und eine **Positivpruefung** einbauen (z. B.
+  `on_session_end` ist in `__init__.py` verdrahtet) — Abwesenheit allein bleibt gruen,
+  wenn niemand den Hook aufruft. Das Gate als blockierenden Check in den
+  Pre-Commit-Hook haengen (`.githooks/pre-commit` ist ein Symlink auf
+  `scripts/pre-commit-hook`), sonst haengt „gruen" daran, dass es jemand von Hand
+  startet.
+- **Die Migration endet nicht im Plugin.** Die Texte, die der Agent als Preamble
+  liest, koennen aus einem archivierten Legacy-Plugin stammen: `archived/legacy/…/
+  analysis_profiles.py` sagte weiter „persist in Honcho", waehrend scout schon
+  sauber war. Nach einem solchen Umbau `search_files` ueber `~/.hermes/plugins/`
+  **und** die Profil-Ordner laufen lassen, nicht nur ueber den eigenen Baum — sonst
+  ist das Gate gruen und der Prompt nennt weiter das alte Backend.
+- **Beim Umbau der Aufrufstellen die Test-Fakes mitziehen.** Sie ersetzen
+  `scout.shared.registry` per `sys.modules` und kennen nur die damals gelesenen
+  Attribute; jede neue Funktion aus dem Modul bricht sie mit `cannot import name`
+  (siehe `bug-hunt-ivory-green` Punkt 49).
+- **Ein Getter, der ein Symbol importiert, das es im Zielmodul nicht gibt, ist ein
+  stiller No-Op.** `_get_analysis_session` las `_active_session`, das Modul exportiert
+  `_analysis_session`; `_get_bughunt_session` las `get_active_session`, `bughunt_core`
+  hat nur `get_tracker()`/`load_session()`. Beide `ImportError` verschwanden im
+  `except Exception: logger.debug`, und die Session-Ende-Persistenz schrieb fuer zwei
+  von drei Domains nie etwas — die Suite blieb dabei gruen, weil die Tests genau diese
+  Getter mockten. Vor dem Umbau die echten Attribute pruefen (`dir(module)`,
+  `inspect.signature`), danach im Test mindestens EINEN Pfad gegen das echte Objekt
+  fahren (`_analysis_session.start(...)`, `BugHuntSession.from_dict(...)`) statt nur
+  gegen ein Fake-Modul: ein Fake mit den erwarteten Attributen zertifiziert die
+  Annahme des Testautors, nicht die API. Dasselbe gilt fuer Werte: `to_dict()` liefert
+  je nach Modell kein `findings_count`, also aus `len(findings)` rechnen.
+- **Zwei Handler mit unterschiedlichem Payload im selben Scope erzeugen divergierende
+  Eintraege.** `persist_analysis_session` (analysis_core) und `memory.persist_analysis`
+  schrieben beide nach `scope="analysis"` mit verschiedenen Feldern — der eine war nur
+  nie registriert. Alten Handler auf den neuen **delegieren**, nicht den Payload
+  kopieren; sonst entstehen beim Nachregistrieren zwei Eintraege pro Session.
+- **Nach dem Persistieren die Session zuruecksetzen.** Ohne Reset bleibt sie `active`,
+  und der naechste Session-Ende-Lauf schreibt sie mit neuem Origin erneut (E2E: zwei
+  Laeufe = zwei Eintraege). Reset ins `finally` des Hooks, nicht in den Getter.
+- **Beim Entfernen einer Faehigkeit keine `*_available: True`-Keys stehen lassen.**
+  `local_synthesis_available: True` behauptete nach dem Umbau eine Synthese, die es
+  nicht gibt (die Funktion liefert Belege plus Anleitung). Key umbenennen oder
+  entfernen — der Agent liest solche Felder als Zusage und erfindet die fehlende
+  Synthese nicht, sondern meldet sie als vorhanden.
+
 ### Nutzdaten und Grenzen (seit 0.6.10)
 
 - Wurzel: `get_hermes_home()/plugin-data/agentiker-scout` (`shared/paths.py`),
@@ -429,12 +665,14 @@ entferntes Tool macht 5 Tests rot).
 - **Plugin-Fixes wirken erst nach einem Hermes-Neustart.** Der laufende Prozess hält die
   alten Module im Speicher; eine grüne Suite belegt den Code, nicht das Live-Verhalten.
   Dem Nutzer sagen, statt denselben Fehler erneut zu jagen.
-- `bug_hunt_export` schreibt **standardmässig** unter `EXPORTS_DIR`
-  (`bughunt/exports`): relative Pfade werden dorthin aufgelöst, `../` und Ziele wie
-  `~/.bashrc` sind gesperrt. Ein **absoluter Pfad wird in der geprüften Version
-  akzeptiert** und landet exakt dort — so lässt sich der Report neben den
-  untersuchten Code legen (mit `ls`/`git status` gegenprüfen, statt der Ablage zu
-  vertrauen; das Verhalten ist versionsabhängig).
+- `bug_hunt_export` schreibt **ausschliesslich** unter `EXPORTS_DIR`
+  (`plugin-data/agentiker-scout/bughunt/exports`): relative Pfade werden dorthin
+  aufgelöst, `../` und Ziele wie `~/.bashrc` sind gesperrt, und ein absoluter Pfad
+  AUSSERHALB dieses Verzeichnisses wird mit
+  `output muss unter …/exports liegen` abgelehnt (auch `/tmp/…`). Wer den Report
+  neben den Code legen will, exportiert in `exports/` und kopiert ihn dann selbst.
+  Der Export enthält **keine Finding-IDs** — er taugt für den Bericht, nicht für
+  den Triage-Lauf.
 - **`format` bestimmt den Inhalt, nicht die Dateiendung** — der Default ist `json`.
   `export(output="…/REPORT.md")` ohne `format="markdown"` schreibt JSON in eine
   `.md`-Datei. Nach dem Schliessen der Session (`op="close"` mit `summary`) erneut
@@ -455,8 +693,27 @@ entferntes Tool macht 5 Tests rot).
 - Alle grep-Patterns laufen in **einem** Subprozess pro `--include`-Gruppe
   (`shared/grep_batch.py`) statt einem Prozess pro Pattern. Ergebnisse sind
   identisch, der Dateibaum wird nur einmal durchlaufen.
-- Patterns sind **grep-BRE**, nicht Python-Regex. Ein kaputtes Pattern laesst
-  den Chunk einzeln nachfassen, statt die Nachbarn zu verschlucken.
+- Patterns laufen als **ERE** (`grep -E`), nicht BRE: sie werden zur Zuordnung
+  ohnehin als Python-Regex kompiliert, und unter BRE waren `(`, `|`, `?`, `{n,}`
+  literal — 19 der 43 Patterns waren dort sogar Syntaxfehler (rc=2) und rissen
+  den ganzen Chunk mit. Muster, die ERE nicht kompiliert (`eval(`), laufen
+  einzeln und dann als `-F`-Literal; PCRE-Konstrukte (`(?…`) gehen an
+  `regex_batch`, weil grep -E sie nicht als Fehler meldet und lautlos 0 Treffer
+  liefert.
+- **Gematcht wird gegen den vollen, ungestrippten Zeileninhalt.** `_parse_grep_line`
+  kuerzt die Evidence auf 300 Zeichen und strippt sie; wer die Zuordnung
+  (`matcher.search`) auf dieser Kopie macht, verliert Treffer hinter Spalte 300
+  (Minified/Generated Code) und jeden Whitespace-Anker (`^    assert `). Gegen
+  `_raw` matchen, gekuerzt nur ausliefern.
+- **Drei Stellen, an denen ein Pattern still 0 Treffer liefert — vor jedem
+  "Keine Treffer" im Report pruefen:** (1) Escaping-Ebene: `\\.` im JSON-Wert
+  sucht einen literalen Backslash, 13 Patterns der Regex→grep-Migration trugen
+  eine Ebene zu viel (S002 Secrets, S004 SQLi, S006 JWT darunter); (2) Dialekt:
+  `grep` ohne `-E` liest `(`, `|`, `?` literal, C009 fand 0 statt 2 Treffer;
+  (3) `--include` matcht den Basisnamen, ein Glob mit Verzeichnisanteil
+  (`**/admin/**/*.tsx` → `admin/*.tsx`) trifft nie — sieben Patterns inklusive
+  des P0-Auth-Bypass scannen dann null Dateien. Der Positiv-Fixture-Test unten
+  ist die einzige Gegenmassnahme, die alle drei abdeckt.
 - `scan_type="code_search"` mit Regex in `scan_query` wird als grep ausgefuehrt —
   vorher liefen diese 13 Patterns nie, weil `code_search` ein AST-Tool ist.
 - `_timeout_executor` hat 4 Worker statt 1.
@@ -495,7 +752,7 @@ entferntes Tool macht 5 Tests rot).
 | UI Gap Analysis | `analysis_ui_gap` | Manuelles Form-Vergleichen | Backend vs Frontend automatisch |
 | Code Review zwischen Branches | `analysis_review` oder `code_review_assistant` | Manuelles Diff-Checken | Security + Complexity + Dead Code |
 | Framework erkennen | `analysis_framework` | `package.json` + `go.mod` lesen | Automatischer Tech-Stack |
-| Nach Session-Details suchen | `session_search(query=...)` | `honcho_search` oder `grep` | FTS5, schnell, strukturiert |
+| Nach Session-Details suchen | `session_search(query=...)` | `grep` über die Session-Dateien | FTS5, schnell, strukturiert |
 
 ### 🔴 Wann NIEMALS grep im Terminal
 
@@ -561,7 +818,7 @@ Kwarg-Satz fest.
 Domain-Module rufen Hermes-Tools ueber `scout.shared.registry.registry.dispatch(name, args)`.
 In `register(ctx)` wird die echte Hermes-Registry via `ctx.dispatch_tool` angebunden.
 KEIN `tools.registry`-Shim mehr: der zeigte frueher auf eine lokale Dummy-Registry,
-wodurch `honcho_search`, `honcho_reasoning`, `code_search_by_error` usw. wirkungslos waren.
+wodurch die damaligen Memory-Tools, `code_search_by_error` usw. wirkungslos waren.
 
 Drei Fallen beim Aufruf fremder Plugins:
 
@@ -578,10 +835,25 @@ Drei Fallen beim Aufruf fremder Plugins:
   `code_search` liefert es immer `False` — dann schreibt `resolve_tool_call()` nie um.
   Richtig ist `tools.registry.registry.get_entry(name)` (ohne expliziten Scope sucht sie
   im aktuellen) **oder** die lokale Registry (`hermes_has_tool()`), nie nur letztere.
+  **Konkreter Schaden:** das damalige Memory-Modul holte seinen Handler
+  genau so — die drei Persistenz-Hooks liefen dadurch ins Leere, ohne Fehler und ohne
+  Log auf info. Das externe Memory-Backend ist im Host zusaetzlich gar nicht mehr
+  installiert (leere Config-Sektion, keine Unit, keine passenden Tools). Ein Hook, der ein
+  fremdes Tool per `get_entry` holt, ist ein stiller Ausfall: bei jedem solchen
+  Zugriff `hermes_has_tool()` gegenpruefen und im Zweifel direkt importieren
+  (Migrationsweg: [references/honcho-migration.md](references/honcho-migration.md)).
 - **`Unknown tool` kommt als String zurueck, nicht als Exception.** Jede
   `except Exception: logger.debug(...)`-Kette schluckt ihn, und der Aufrufer sieht ein
   leeres Ergebnis statt eines Fehlers. Nach einem Dispatch fremder Tools das Ergebnis
   auf das Muster pruefen, bevor es als Daten weiterverarbeitet wird.
+- **Eine leere oder fehlerhafte Dispatch-Antwort ist kein "Keine Treffer".**
+  `dispatch` liefert `None` (Exception im Host-Tool), `{"error": …}` oder `{}`;
+  wer das durch den Finding-Extractor laufen laesst, meldet `tool_status: ok`
+  mit 0 Befunden — der Report behauptet dann einen sauberen Scan, der nie lief.
+  Antwort bewerten (None / `error` / `status=error` / leer), den Legacy-Namen
+  als Rueckfall versuchen, erst dann Fehlerstatus melden. `hermes_has_tool`
+  gehoert dafuer in ein eigenes try/except, sonst kippt eine Host-Exception den
+  gesamten Scan-Batch statt nur eines Patterns.
 
 ### code_intel-Ergebnisse maschinell lesen
 

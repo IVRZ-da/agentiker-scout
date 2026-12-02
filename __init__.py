@@ -185,14 +185,14 @@ def _register_hooks(ctx: PluginContext) -> None:
         logger.debug("pre_llm_call hook nicht registriert: %s", e)
 
     try:
-        from scout.shared import honcho as honcho_mod
-        ctx.register_hook("post_tool_call", honcho_mod.on_post_tool_call)
-        ctx.register_hook("on_session_end", honcho_mod.on_session_end)
+        from scout.shared import memory as memory_mod
+        ctx.register_hook("post_tool_call", memory_mod.on_post_tool_call)
+        ctx.register_hook("on_session_end", memory_mod.on_session_end)
     except ImportError as e:
-        logger.debug("honcho hooks nicht registriert: %s", e)
+        logger.debug("memory hooks nicht registriert: %s", e)
 
-    # Nutzungs-Messung (v0.6.7): eigenständiger Handler, damit ein Defekt in honcho
-    # die Messung nicht mitreißt (und umgekehrt).
+    # Nutzungs-Messung (v0.6.7): eigenständiger Handler, damit ein Defekt im
+    # Memory-Modul die Messung nicht mitreißt (und umgekehrt).
     try:
         from scout.shared import usage as usage_mod
         ctx.register_hook("post_tool_call", usage_mod.on_post_tool_call)
@@ -248,7 +248,7 @@ def register(ctx: PluginContext) -> None:
     pip-Aufruf zur Laufzeit mehr.
     """
     # Plugin-Dispatch an die echte Hermes-Tool-Registry binden
-    # (analysis/research/bughunt rufen honcho_search, code_search_by_error, ...).
+    # (analysis/research/bughunt rufen fts5_memory_search, code_search_by_error, ...).
     from scout.shared import registry as _registry_mod
 
     binder = getattr(_registry_mod.registry, "bind_context", None)

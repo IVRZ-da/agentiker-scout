@@ -121,13 +121,13 @@ def test_grep_batch_returns_empty_list_for_no_match(tmp_path):
     assert result["S1"] == []
 
 
-def test_invalid_bre_pattern_does_not_kill_the_chunk(tmp_path, monkeypatch):
-    """Ein kaputtes BRE-Pattern darf die Treffer der anderen nicht verschlucken."""
+def test_invalid_ere_pattern_does_not_kill_the_chunk(tmp_path, monkeypatch):
+    """Ein kaputtes ERE-Pattern (unbalancierte Klammer) darf die Nachbarn nicht verschlucken."""
     (tmp_path / "a.py").write_text("needle_one\nneedle_two\n")
 
     patterns = [
         {"pattern_id": "GUT1", "scan_query": "needle_one"},
-        {"pattern_id": "KAPUTT", "scan_query": "a\\{2,"},   # ungueltig fuer grep
+        {"pattern_id": "KAPUTT", "scan_query": "a(b"},   # ungueltig fuer grep -E
         {"pattern_id": "GUT2", "scan_query": "needle_two"},
     ]
     result = grep_batch(patterns, str(tmp_path))
@@ -137,7 +137,25 @@ def test_invalid_bre_pattern_does_not_kill_the_chunk(tmp_path, monkeypatch):
     assert result["KAPUTT"] == []
 
 
-def test_returncode_2_triggers_single_runs(tmp_path, monkeypatch):
+def test_hit_behind_column_300_is_found(tmp_path):
+    """Gematcht wird gegen den vollen Zeileninhalt, nicht die 300-Zeichen-Kopie."""
+    padding = "x" * 400
+    (tmp_path / "long.py").write_text(
+        f"{padding} api_key = 'abcdefghijklmnop1234'\n", encoding="utf-8")
+    result = grep_batch([{"pattern_id": "S",
+                          "scan_query": r"api_key\s*=\s*'[A-Za-z0-9_]{16,}'"}], str(tmp_path))
+    assert result["S"], "Treffer hinter Spalte 300 ging verloren"
+
+
+def test_leading_whitespace_anchor_is_found(tmp_path):
+    """Ein Pattern mit fuehrendem Whitespace-Anker darf nicht am strip() scheitern."""
+    (tmp_path / "anch.py").write_text("    assert x == 1\n", encoding="utf-8")
+    result = grep_batch([{"pattern_id": "A", "scan_query": r"^    assert "}], str(tmp_path))
+    assert result["A"], "Whitespace-Anker traf nicht"
+
+
+def test_literal_paren_falls_back_to_fixed_string(tmp_path, monkeypatch):
+    """ERE kennt "eval(" nicht (unbalancierte Klammer) — der Fixed-Fallback muss greifen."""
     calls: list[list[str]] = []
     real_run = subprocess.run
 
@@ -146,11 +164,13 @@ def test_returncode_2_triggers_single_runs(tmp_path, monkeypatch):
         return real_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr("scout.shared.grep_batch.subprocess.run", counting)
-    (tmp_path / "f.py").write_text("x\n")
-    grep_batch([
-        {"pattern_id": "A", "scan_query": "a\\{3,"},
-        {"pattern_id": "B", "scan_query": "x"},
+    (tmp_path / "f.py").write_text("eval('1')\nneedle\n", encoding="utf-8")
+
+    result = grep_batch([
+        {"pattern_id": "A", "scan_query": "eval("},
+        {"pattern_id": "B", "scan_query": "needle"},
     ], str(tmp_path))
 
-    # 1 Sammellauf (scheitert) + 2 Einzellaeufe
-    assert len(calls) == 3, calls
+    assert result["A"], "Literal-Fallback verlor den eval(-Treffer"
+    assert result["B"], "guter Nachbar verlor seine Treffer"
+    assert len(calls) > 1, f"keine Eskalation nach rc=2: {calls}"

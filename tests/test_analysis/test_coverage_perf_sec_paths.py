@@ -363,8 +363,8 @@ class TestAskMetrics:
             data = _ask({"question": "Was macht das?", "path": str(project)})
 
         assert data["metrics"]["symbol_count"] == 2
-        assert data["metrics"]["has_honcho"] is False
-        assert "Kein Honcho-Kontext" in data["summary"]
+        assert data["metrics"]["has_memory"] is False
+        assert "Kein Memory-Kontext" in data["summary"]
 
     def test_symbols_data_fallback_and_list(self, project: Path) -> None:
         with (
@@ -414,33 +414,33 @@ class TestAskMetrics:
         assert data["metrics"]["symbol_count"] == 0
         assert log.called
 
-    def test_honcho_hint_is_appended(self) -> None:
+    def test_memory_hint_is_appended(self) -> None:
         with patch(
-            "scout.shared.registry.registry.dispatch",
-            return_value="Sehr langer Honcho-Kontext ueber das Projekt",
+            "scout.shared.memory.search_memory",
+            return_value=[{"content": "Sehr langer Memory-Kontext ueber das Projekt"}],
         ):
             data = _ask({"question": "q"})
 
-        assert data["metrics"]["has_honcho"] is True
-        assert "Honcho-Kontext vorhanden" in data["summary"]
+        assert data["metrics"]["has_memory"] is True
+        assert "Memory-Kontext vorhanden" in data["summary"]
         assert "→ Sehr langer" in data["summary"]
 
-    def test_short_honcho_result_gives_no_hint(self) -> None:
-        with patch("scout.shared.registry.registry.dispatch", return_value="kurz"):
+    def test_short_memory_result_gives_no_hint(self) -> None:
+        with patch("scout.shared.memory.search_memory", return_value=[{"content": "kurz"}]):
             data = _ask({"question": "q"})
 
-        assert data["metrics"]["has_honcho"] is True
+        assert data["metrics"]["has_memory"] is True
         assert "→" not in data["summary"]
 
-    def test_honcho_failure_is_swallowed(self) -> None:
+    def test_memory_failure_is_swallowed(self) -> None:
         with patch(
-            "scout.shared.registry.registry.dispatch",
-            side_effect=RuntimeError("honcho down"),
+            "scout.shared.memory.search_memory",
+            side_effect=RuntimeError("memory down"),
         ):
             data = _ask({"question": "q"})
 
         assert data["status"] == "ok"
-        assert data["metrics"]["has_honcho"] is False
+        assert data["metrics"]["has_memory"] is False
 
     def test_invalid_path_skips_context_collection(self) -> None:
         with (

@@ -128,7 +128,7 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
         "unchanged": len([c for c in diff_result["changes"] if c["status"] == "unchanged"]),
     }
 
-    # Persistieren (via Log, kein Honcho — das sind temporäre Vergleiche)
+    # Persistieren (via Log — das sind temporäre Vergleiche)
     logger.info(
         "analysis diff: %s | %d differences (%d changed, %d added, %d removed)",
         diff_result["scope"],
@@ -147,7 +147,7 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
 
 
 def analysis_trend_tool(args: dict, **kwargs) -> str:
-    """Trend-Analyse über Honcho-Historie."""
+    """Trend-Analyse über die Analyse-Historie im fts5-memory."""
     scope = args.get("scope", "")
     intent = args.get("intent", "")
     days = min(args.get("days", 30), 365)
@@ -161,9 +161,9 @@ def analysis_trend_tool(args: dict, **kwargs) -> str:
         "summary": {},
     }
 
-    # Honcho nach Analyse-Historie durchsuchen
+    # Analyse-Historie aus dem fts5-memory
     try:
-        from scout.shared.registry import registry
+        from scout.shared.memory import search_memory
 
         query_parts = ["analysis"]
         if intent:
@@ -171,19 +171,16 @@ def analysis_trend_tool(args: dict, **kwargs) -> str:
         if scope:
             query_parts.append(scope)
 
-        result = registry.dispatch("honcho_search", {
-            "query": " ".join(query_parts),
-            "max_tokens": 2000,
-        })
+        hits = search_memory(" ".join(query_parts), scope="analysis", limit=10)
 
-        if result:
-            text = str(result)
-            report["raw_history"] = text[:500]
+        if hits:
+            report["raw_history"] = " | ".join(
+                str(h.get("content", ""))[:120] for h in hits)[:500]
         else:
-            report["warning"] = "No analysis history found in Honcho"
+            report["warning"] = "Keine Analyse-Historie im fts5-memory"
 
     except Exception as e:
-        report["warning"] = f"Honcho query failed: {e}"
+        report["warning"] = f"Memory-Suche fehlgeschlagen: {e}"
 
     report["summary"] = {
         "history_available": "raw_history" in report,

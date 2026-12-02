@@ -6,9 +6,13 @@ from . import base  # noqa: F401
 # Phase 4: Advanced Tools
 # ======================================================================
 
-def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, core) -> tuple[list, list, dict | None]:  # noqa: E501
-    """Löst Preset + Pattern-IDs auf, inkl. Framework-Filterung."""
-    scan_path = core.PLUGIN_DIR or "."
+def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, core, scan_path: str | None = None) -> tuple[list, list, dict | None]:  # noqa: E501
+    """Löst Preset + Pattern-IDs auf, inkl. Framework-Filterung.
+
+    ``scan_path`` ist das Ziel des Scans — die Framework-Erkennung muss das
+    gescannte Projekt sehen, nicht das Plugin-Installverzeichnis.
+    """
+    scan_path = scan_path or core.PLUGIN_DIR or "."
 
     # Preset auflösen
     if preset_name:
@@ -137,6 +141,10 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         return base._err(f"Session {session_id} nicht gefunden")
     pattern_ids = args.get("patterns", [])
     preset_name = args.get("preset", "")
+    if not pattern_ids and not preset_name:
+        # Ohne diese Pruefung war die Preset-Faehigkeit tot: der Dispatcher
+        # verlangte 'patterns', das Preset greift aber nur ohne Pattern-Liste.
+        return base._err("patterns oder preset erforderlich")
     scan_path = args.get("path", session.project)
     auto_add = args.get("auto_add_findings", True)
     fw_list = args.get("frameworks", [])
@@ -144,7 +152,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # Patterns auflösen (Preset + Framework-Filter)
     try:
         resolved, fw_list, fw_profile = _resolve_scan_patterns(
-            pattern_ids, preset_name, fw_list, core
+            pattern_ids, preset_name, fw_list, core, scan_path
         )
     except ValueError as e:
         return base._err(str(e))
@@ -205,8 +213,23 @@ def bug_hunt_verify(args: dict, **kwargs) -> str:
         pattern = core.get_pattern(pattern_id)
         if pattern:
             parts.append(f"Führe code_search(pattern={pattern.scan_query!r}) aus")
+
+    # Status tatsaechlich setzen: vorher blieb das Finding 'open', obwohl das
+    # Schema eine Verifikation verspricht und der Agent sich darauf verlaesst.
+    if session.update_finding(finding_id, {"status": "verified"}):
+        core.save_session(session)
+        finding = next((f for f in session.findings if f.get("id") == finding_id), finding)
+
+    verified_count = sum(1 for f in session.findings if f.get("status") == "verified")
+    remaining_open = sum(1 for f in session.findings if f.get("status") == "open")
     return base._ok({
         "finding_id": finding_id, "finding": finding,
+        # 'status' ist im Antwort-Envelope bereits 'ok' — der Finding-Status
+        # braucht einen eigenen Schluessel.
+        "finding_status": finding.get("status"),
+        "verified_findings": verified_count,
+        "remaining_open": remaining_open,
+        "total_findings": len(session.findings),
         "instruction": " | ".join(parts) if parts else "Manuelle Prüfung nötig.",
     })
 

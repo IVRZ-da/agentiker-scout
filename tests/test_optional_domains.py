@@ -1,4 +1,4 @@
-"""Fehlerpfade der Honcho-Bruecke und der UI-Inspektion.
+"""Fehlerpfade der Memory-Bruecke und der UI-Inspektion.
 
 Beide Module tun so, als waeren sie optional: fehlt eine Domaene oder das MCP,
 soll der Aufrufer eine brauchbare Antwort bekommen statt eines Tracebacks.
@@ -10,51 +10,55 @@ import sys
 
 import pytest
 
-# ─── shared/honcho.py ───────────────────────────────────────────────────
+# ─── shared/memory_mod.py ───────────────────────────────────────────────────
 
-class TestHonchoSessionHelpers:
+class TestMemorySessionHelpers:
     """Jeder Helper faengt fehlende Domaenen ab und liefert None."""
 
     def test_analysis_session_none_when_import_fails(self, monkeypatch):
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         monkeypatch.setitem(sys.modules, "scout.analysis.analysis_session", None)
-        assert honcho._get_analysis_session() is None
+        assert memory_mod._get_analysis_session() is None
 
     def test_analysis_session_reports_intent(self, monkeypatch):
         import types
 
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
-        session = types.SimpleNamespace(intent="review", findings=[1, 2, 3])
+        session = types.SimpleNamespace(
+            active=True, intent="review", findings=[1, 2, 3], tools_used=[])
         fake = types.ModuleType("scout.analysis.analysis_session")
-        fake._active_session = session
+        fake._analysis_session = session
         monkeypatch.setitem(sys.modules, "scout.analysis.analysis_session", fake)
 
-        result = honcho._get_analysis_session()
-        assert result == {"intent": "review", "findings_count": 3}
+        result = memory_mod._get_analysis_session()
+        assert result == {"intent": "review", "findings_count": 3, "tools_used": 0}
 
     def test_bughunt_session_none_when_import_fails(self, monkeypatch):
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_core", None)
-        assert honcho._get_bughunt_session() is None
+        assert memory_mod._get_bughunt_session() is None
 
     def test_bughunt_session_maps_fields(self, monkeypatch):
         import types
 
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
-        fake = types.ModuleType("scout.bughunt.bughunt_core")
-        fake.get_active_session = lambda: {"findings": [1, 2], "severity": "P1"}
-        monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_core", fake)
+        session = types.SimpleNamespace(to_dict=lambda: {
+            "session_id": "s1",
+            "findings": [{"severity": "P2"}, {"severity": "P1"}],
+        })
+        monkeypatch.setattr(memory_mod, "_get_bughunt_session_obj", lambda: session)
 
-        assert honcho._get_bughunt_session() == {"findings_count": 2, "severity": "P1"}
+        assert memory_mod._get_bughunt_session() == {
+            "session_id": "s1", "findings_count": 2, "severity": "P1"}
 
     def test_bughunt_session_obj_none_without_active_tracker(self, monkeypatch):
         import types
 
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         class Tracker:
             def is_active(self):
@@ -65,12 +69,12 @@ class TestHonchoSessionHelpers:
         fake.load_session = lambda sid: {"id": sid}
         monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_core", fake)
 
-        assert honcho._get_bughunt_session_obj() is None
+        assert memory_mod._get_bughunt_session_obj() is None
 
     def test_bughunt_session_obj_loads_active_session(self, monkeypatch):
         import types
 
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         class Tracker:
             active_session_id = "s-1"
@@ -84,33 +88,34 @@ class TestHonchoSessionHelpers:
         fake.load_session = lambda sid: loaded
         monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_core", fake)
 
-        assert honcho._get_bughunt_session_obj() is loaded
+        assert memory_mod._get_bughunt_session_obj() is loaded
 
     def test_research_session_none_when_import_fails(self, monkeypatch):
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         monkeypatch.setitem(sys.modules, "scout.research.research_core", None)
-        assert honcho._get_research_session() is None
+        assert memory_mod._get_research_session() is None
 
     def test_research_session_maps_fields(self, monkeypatch):
         import types
 
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
         fake = types.ModuleType("scout.research.research_core")
         fake.get_active_research = lambda: {"query": "cannabis", "sources": ["a", "b"]}
         monkeypatch.setitem(sys.modules, "scout.research.research_core", fake)
 
-        assert honcho._get_research_session() == {"query": "cannabis", "sources_count": 2}
+        assert memory_mod._get_research_session() == {
+            "research_id": "", "query": "cannabis", "sources_count": 2}
 
 
-class TestHonchoPersist:
+class TestMemoryPersist:
     def test_pattern_deduction_failure_is_logged_not_raised(self, monkeypatch):
         """Ein Fehler in der Pattern-Ableitung darf den Session-End nicht kippen."""
-        import scout.shared.honcho as honcho
+        import scout.shared.memory as memory_mod
 
-        monkeypatch.setattr(honcho, "_get_bughunt_session", lambda: {"findings_count": 1})
-        monkeypatch.setattr(honcho, "_get_bughunt_session_obj", lambda: object())
+        monkeypatch.setattr(memory_mod, "_get_bughunt_session", lambda: {"findings_count": 1})
+        monkeypatch.setattr(memory_mod, "_get_bughunt_session_obj", lambda: object())
 
         def boom(session):
             raise RuntimeError("deduction kaputt")
@@ -122,7 +127,7 @@ class TestHonchoPersist:
         monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_hooks", broken)
 
         # darf nicht werfen
-        honcho._persist_bughunt_summary()
+        memory_mod.persist_bughunt()
 
 
 # ─── analysis/tools/ui_inspect.py ───────────────────────────────────────

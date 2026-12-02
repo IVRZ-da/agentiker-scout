@@ -1,0 +1,255 @@
+"""Persistenz in das fts5-memory.
+
+gate-allow-honcho: Ersatz fuer das frueher genutzte externe Memory-Modul.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scout.shared import memory
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.added: list[dict] = []
+        self.searches: list[tuple] = []
+        self.closed = False
+        self.fail = False
+
+    def add(self, content, source="manual", origin="", scope="", skill=""):
+        if self.fail:
+            raise RuntimeError("DB gesperrt")
+        self.added.append({"content": content, "source": source,
+                           "origin": origin, "scope": scope})
+        return len(self.added)
+
+    def search(self, query, limit=6, scope="", skill="", include_superseded=False):
+        self.searches.append((query, scope, limit))
+        return [{"content": "treffer", "scope": scope}]
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture()
+def fake_store(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: store)
+    return store
+
+
+class _FakeBughuntSession:
+    """Minimales Session-Objekt mit derselben Schnittstelle wie BugHuntSession."""
+
+    def __init__(self, session_id: str = "s1", severities: tuple[str, ...] = ("P1",)):
+        self._data = {
+            "session_id": session_id,
+            "findings": [{"severity": s} for s in severities],
+        }
+
+    def to_dict(self) -> dict:
+        return self._data
+
+
+def _fake_bughunt_session():
+    return _FakeBughuntSession()
+
+
+def test_persist_uses_scope_origin_and_source(fake_store):
+    assert memory.persist("bughunt", {"session_id": "abc", "findings_count": 3},
+                          store=fake_store) is True
+    entry = fake_store.added[0]
+    assert entry["scope"] == "bughunt"
+    assert entry["source"] == "memory"
+    assert entry["origin"] == "scout/bughunt/abc"
+    assert json.loads(entry["content"])["findings_count"] == 3
+
+
+def test_backend_off_writes_nothing(fake_store, monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "off")
+    assert memory.persist("analysis", {"intent": "x"}, store=fake_store) is False
+    assert fake_store.added == []
+
+
+def test_persist_without_store_is_false(monkeypatch):
+    monkeypatch.delenv(memory.BACKEND_ENV, raising=False)
+    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: None)
+    assert memory.persist("research", {"query": "q"}) is False
+
+
+def test_store_failure_does_not_raise(fake_store):
+    fake_store.fail = True
+    assert memory.persist("bughunt", {"session_id": "x"}, store=fake_store) is False
+
+
+def test_on_session_end_persists_all_three(monkeypatch, fake_store):
+    monkeypatch.setattr(memory, "_get_analysis_session", lambda: {"intent": "review", "findings_count": 2})
+    # persist_bughunt liest das Session-Objekt (einziger Weg zu den Daten)
+    monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: _fake_bughunt_session())
+    monkeypatch.setattr(memory, "_get_research_session", lambda: {"research_id": "r1", "query": "q"})
+
+    memory.on_session_end()
+
+    scopes = {e["scope"] for e in fake_store.added}
+    assert scopes == {"analysis", "bughunt", "research"}
+    assert fake_store.closed is True
+
+
+def test_on_session_end_skips_inactive_sessions(monkeypatch, fake_store):
+    monkeypatch.setattr(memory, "_get_analysis_session", lambda: None)
+    monkeypatch.setattr(memory, "_get_bughunt_session", lambda: None)
+    monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: None)
+    monkeypatch.setattr(memory, "_get_research_session", lambda: None)
+    memory.on_session_end()
+    assert fake_store.added == []
+
+
+def test_on_session_end_off_does_not_open_store(monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "off")
+    monkeypatch.setattr(memory, "_open_store",
+                        lambda: pytest.fail("Store darf bei off nicht geoeffnet werden"))
+    memory.on_session_end()
+
+
+def test_own_store_is_closed(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(memory, "_open_store", lambda: store)
+    memory.persist("analysis", {"intent": "x"})
+    assert store.closed is True
+
+
+def test_search_memory_passes_scope(fake_store):
+    hits = memory.search_memory("n1 query", scope="research", limit=3)
+    assert hits and fake_store.searches == [("n1 query", "research", 3)]
+    assert fake_store.closed is True
+
+
+def test_memory_hint_names_fts5_tool():
+    hint = memory.memory_hint("research")
+    assert "fts5_memory_search" in hint
+    assert "scope='research'" in hint
+
+
+def test_memory_available_closes_its_store(fake_store):
+    assert memory.memory_available() is True
+    assert fake_store.closed is True, "memory_available liess den Store offen"
+
+
+def test_memory_available_off_opens_nothing(monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "off")
+    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: pytest.fail(
+        "bei off darf kein Store geoeffnet werden"))
+    assert memory.memory_available() is False
+
+
+def test_unknown_backend_falls_back_to_fts5(monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "Vorgaenger")
+    assert memory.backend() == "fts5"
+
+
+def test_empty_backend_uses_default(monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "   ")
+    assert memory.backend() == memory.DEFAULT_BACKEND
+
+
+def test_close_error_does_not_raise(fake_store):
+    def boom():
+        raise RuntimeError("close kaputt")
+
+    fake_store.close = boom
+    assert memory.persist("analysis", {"intent": "x"}) is True
+
+
+def test_search_error_returns_empty(fake_store):
+    def boom(*args, **kwargs):
+        raise RuntimeError("db weg")
+
+    fake_store.search = boom
+    assert memory.search_memory("n1") == []
+
+
+def test_off_blocks_search(monkeypatch):
+    monkeypatch.setenv(memory.BACKEND_ENV, "off")
+    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: pytest.fail(
+        "bei off darf kein Store geoeffnet werden"))
+    assert memory.search_memory("n1") == []
+
+
+def test_analysis_getter_reads_real_session():
+    """Der Getter liest die echte AnalysisSession — nicht ein Fake-Modul."""
+    from scout.analysis.analysis_session import _analysis_session
+
+    _analysis_session.reset()
+    _analysis_session.start("code", "Test")
+    try:
+        data = memory._get_analysis_session()
+        assert data is not None, "aktive Session wurde nicht erkannt"
+        assert data["intent"] == "code"
+        assert data["findings_count"] == 0
+        assert data["tools_used"] == 0
+    finally:
+        _analysis_session.reset()
+
+
+def test_analysis_getter_none_when_inactive():
+    from scout.analysis.analysis_session import _analysis_session
+
+    _analysis_session.reset()
+    assert memory._get_analysis_session() is None
+
+
+def test_bughunt_summary_from_real_session_object():
+    from scout.bughunt.core.model import BugHuntSession
+
+    session = BugHuntSession.from_dict({
+        "session_id": "real-1", "project": "/tmp",
+        "findings": [
+            {"id": "1", "title": "x", "severity": "P2", "status": "open"},
+            {"id": "2", "title": "y", "severity": "P1", "status": "open"},
+        ],
+    })
+    summary = memory._bughunt_summary(session)
+    assert summary is not None
+    assert summary["session_id"] == "real-1"
+    assert summary["findings_count"] == 2
+    assert summary["severity"] == "P1", "hoechste Schwere muss gewinnen"
+
+
+def test_bughunt_summary_handles_none():
+    assert memory._bughunt_summary(None) is None
+
+
+def test_on_session_end_writes_analysis_from_real_session(monkeypatch, fake_store):
+    """Ende-zu-Ende: echte AnalysisSession → Eintrag im Store."""
+    from scout.analysis.analysis_session import _analysis_session
+
+    monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: None)
+    monkeypatch.setattr(memory, "_get_research_session", lambda: None)
+    _analysis_session.reset()
+    _analysis_session.start("performance", "Test")
+    try:
+        memory.on_session_end()
+    finally:
+        _analysis_session.reset()
+
+    scopes = [entry["scope"] for entry in fake_store.added]
+    assert "analysis" in scopes, "Analyse-Session wurde nicht persistiert"
+    stored = json.loads([e for e in fake_store.added if e["scope"] == "analysis"][0]["content"])
+    assert stored["intent"] == "performance"
+
+
+def test_real_store_roundtrip(tmp_path):
+    """Echte fts5-API auf einer Wegwerf-DB: schreiben, suchen, schliessen."""
+    store_mod = pytest.importorskip("fts5_memory.store")
+    store = store_mod.Store(db_path=str(tmp_path / "memory.db"))
+    try:
+        assert memory.persist("bughunt", {"session_id": "roundtrip", "findings_count": 7},
+                              store=store) is True
+        hits = store.search("findings_count", scope="bughunt")
+        assert hits, "geschriebener Eintrag nicht auffindbar"
+        assert json.loads(hits[0]["content"])["session_id"] == "roundtrip"
+    finally:
+        store.close()

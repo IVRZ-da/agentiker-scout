@@ -46,7 +46,7 @@ class TestAnalysisAskCompact:
         assert "symbol_count" in metrics
         assert "diag_errors" in metrics
         assert "diag_warnings" in metrics
-        assert "has_honcho" in metrics
+        assert "has_memory" in metrics
 
     def test_output_has_summary(self):
         """Output enthält eine lesbare Summary."""
@@ -72,7 +72,7 @@ class TestAnalysisAskCompact:
         )
 
     def test_without_path(self):
-        """Ohne path: Kein Code-Kontext, aber Frage + Honcho."""
+        """Ohne path: Kein Code-Kontext, aber Frage + Memory-Kontext."""
         result = analysis_ask_tool({"question": "Wer hat das Projekt gestartet?"})
         parsed = _parse_result(result)
         assert parsed.get("status") == "ok"

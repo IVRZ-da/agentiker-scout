@@ -1,7 +1,7 @@
 """Report-Tool für strukturierte Analyse-Reports.
 
 Extrahiert aus analysis_tools.py:
-  - analysis_report_tool: Report-Generierung + Honcho-Persistenz
+  - analysis_report_tool: Report-Generierung + fts5-memory-Persistenz
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ logger = logging.getLogger("analysis")
 
 
 def analysis_report_tool(args: dict, **kwargs) -> str:
-    """Generiert einen strukturierten Analyse-Report und persistiert in Honcho."""
+    """Generiert einen strukturierten Analyse-Report und persistiert im fts5-memory."""
     scope = args.get("scope", "")
     findings = args.get("findings", {})
     recommendations = args.get("recommendations", [])
@@ -43,6 +43,6 @@ def analysis_report_tool(args: dict, **kwargs) -> str:
                 "recommendations": recommendations,
             })
         except Exception as e:
-            logger.info("analysis persist skipped — Honcho not available: %s", e)
+            logger.info("analysis persist skipped — Memory-Backend nicht verfuegbar: %s", e)
 
     return fmt_ok(report)

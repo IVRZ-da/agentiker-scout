@@ -3,10 +3,10 @@
 Deckt die Pfade ab, die von den bestehenden Tests nicht beruehrt werden:
   - _shutdown_executors (Executor-Leak bei Plugin-Reload)
   - _run_shared_pattern_scans (Pattern-Filter, Match-Truncation, Zaehler)
-  - _persist_analysis (Honcho nicht verfuegbar)
+  - _persist_analysis (Memory nicht verfuegbar)
   - _try_create_plan_follow_plan / _try_create_bughunt_finding (lose Kopplung)
 
-Alle code-intel-/Honcho-Aufrufe sind gemockt — es findet kein echter Dispatch
+Alle code-intel-/Memory-Aufrufe sind gemockt — es findet kein echter Dispatch
 und kein echter grep statt.
 """
 
@@ -216,12 +216,12 @@ class TestRunSharedPatternScans:
 
 
 class TestPersistAnalysis:
-    def test_honcho_dispatch_error_is_swallowed(self) -> None:
-        """Ohne Honcho wird nur geloggt — kein Raise."""
+    def test_memory_error_is_swallowed(self) -> None:
+        """Ohne Memory-Backend wird nur geloggt — kein Raise."""
         with (
             patch(
-                "scout.shared.registry.registry.dispatch",
-                side_effect=RuntimeError("honcho down"),
+                "scout.shared.memory.persist",
+                side_effect=RuntimeError("memory down"),
             ),
             patch.object(base_mod.logger, "info") as log,
         ):
@@ -233,19 +233,19 @@ class TestPersistAnalysis:
 
         assert log.called
 
-    def test_success_dispatches_conclusion(self) -> None:
-        with patch("scout.shared.registry.registry.dispatch") as dispatch:
+    def test_success_persists_summary(self) -> None:
+        with patch("scout.shared.memory.persist") as persist:
             _persist_analysis(
                 "deadcode",
                 {"tool": "analysis_deadcode"},
                 {"path": "/tmp/y", "total_unused": 3},
             )
 
-        name, payload = dispatch.call_args[0]
-        assert name == "honcho_conclude"
-        assert payload["peer"] == "analysis"
-        assert payload["conclusion"].startswith("analysis:deadcode:")
-        assert "unused=3" in payload["conclusion"]
+        domain, payload = persist.call_args[0]
+        assert domain == "analysis"
+        assert payload["intent"] == "deadcode"
+        assert payload["type"] == "analysis"
+        assert "/tmp/y" in payload["summary"]
 
 
 # ── _try_create_plan_follow_plan ─────────────────────────────────────

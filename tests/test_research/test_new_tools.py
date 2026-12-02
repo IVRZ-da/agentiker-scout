@@ -210,7 +210,7 @@ class TestResearchSynthesize:
             "reasoning_level": "low",
         }))
         assert result["local_result_count"] == 0
-        assert "honcho_reasoning" in result["instruction"]
+        assert "fts5_memory_search" in result["instruction"]
 
     def test_synthesize_with_local(self, rt):
         """Synthese mit lokalen Ergebnissen."""

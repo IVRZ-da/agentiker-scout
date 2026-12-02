@@ -213,11 +213,31 @@
             "type": "boolean",
             "description": "Auto-add findings to session.",
             "default": true
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "all",
+              "go-backend",
+              "medusa-admin",
+              "medusa-backend",
+              "medusa-full",
+              "nextjs-storefront",
+              "python-backend",
+              "typescript-generic"
+            ],
+            "description": "Pattern-Preset statt expliziter Liste; 'patterns' bleibt alternativ."
+          },
+          "frameworks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Nur Patterns fuer diese Frameworks (Auto-Detection, wenn leer)."
           }
         },
         "required": [
-          "session_id",
-          "patterns"
+          "session_id"
         ]
       }
     }

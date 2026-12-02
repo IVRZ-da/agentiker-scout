@@ -1,6 +1,6 @@
 """Shared TTL cache — single cache layer for all 3 domains.
 
-Vermeint 3 separate Cache-Instanzen (analysis hatte Honcho-Cache,
+Vermeint 3 separate Cache-Instanzen (analysis hatte Memory-Cache,
 bughunt hatte Session-Cache, deep-research hatte nichts).
 """
 

@@ -30,7 +30,7 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
         "sessions": sessions[:limit], "count": min(len(sessions), limit),
         "instruction": (
             "Für Details: bug_hunt_history(session_id='...'). "
-            "Für Honcho: honcho_search(peer='bughunt')."
+            "Fuer die Hunt-Historie: fts5_memory_search(query=..., scope='bughunt')."
         ),
     }
 

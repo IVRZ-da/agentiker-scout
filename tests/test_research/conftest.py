@@ -105,7 +105,7 @@ def _mock_hermes():
         hermes_cli_plugins = sys.modules["hermes_cli.plugins"]
         hermes_cli_plugins.PluginContext = type("PluginContext", (), {})
 
-    # tools.registry — root conftest hat bereits Einträge (plan_create, honcho_conclude)
+    # tools.registry — root conftest hat bereits Einträge (plan_create, memory_persist)
     # Nur setzen wenn root conftest noch nicht aktiv war
     if "tools" not in sys.modules or not hasattr(sys.modules["tools"], "registry"):
         _tools_mod = types.ModuleType("tools")

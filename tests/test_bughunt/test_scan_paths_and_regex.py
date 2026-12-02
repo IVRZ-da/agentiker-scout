@@ -267,18 +267,24 @@ class TestSecurityPatternsOhneCodeIntel:
 # ═══════════════════════════════════════════════════════════════════════
 
 class _FakeEntry:
-    def __init__(self, result: str):
+    def __init__(self, result: object):
         self.handler = lambda args=None, **kw: result
 
 
 class _FakeRegistry:
-    def __init__(self, entries: dict[str, str]):
+    def __init__(self, entries: dict[str, object]):
         self.entries = {name: _FakeEntry(result) for name, result in entries.items()}
         self.seen: list[str] = []
 
     def get_entry(self, name: str):
         self.seen.append(name)
         return self.entries.get(name)
+
+    def dispatch(self, name: str, args=None, **kwargs):
+        entry = self.entries.get(name)
+        if entry is None:
+            raise LookupError(name)
+        return entry.handler(args, **kwargs)
 
 
 def _with_registry(monkeypatch, registry):
@@ -287,6 +293,9 @@ def _with_registry(monkeypatch, registry):
 
     module = types.ModuleType("scout.shared.registry")
     module.registry = registry  # type: ignore[attr-defined]
+    # Die echte Registry bietet diese Funktion; ohne sie kann der Scan-Runner
+    # die Host-Verfuegbarkeit nicht pruefen (genau der Runde-1-Befund).
+    module.hermes_has_tool = lambda name: registry.get_entry(name) is not None  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "scout.shared.registry", module)
 
 
@@ -335,3 +344,52 @@ class TestCodeIntelDispatch:
         result = _run_code_intel_scan("code_security_scan", "/tmp")
         assert result["tool_status"] == "ok"
         assert result["findings"] == []
+
+    def test_dispatch_none_gilt_nicht_als_sauber(self, monkeypatch):
+        from scout.bughunt.bughunt_scanrunner import _run_code_intel_scan
+
+        _with_registry(monkeypatch, _FakeRegistry({"code_review": None}))
+        result = _run_code_intel_scan("code_security_scan", "/tmp")
+        assert result["tool_status"] != "ok"
+        assert "keine Antwort" in result["tool_status"]
+
+    def test_dispatch_error_gilt_nicht_als_sauber(self, monkeypatch):
+        from scout.bughunt.bughunt_scanrunner import _run_code_intel_scan
+
+        _with_registry(monkeypatch, _FakeRegistry({"code_review": {"error": "op unbekannt"}}))
+        result = _run_code_intel_scan("code_security_scan", "/tmp")
+        assert result["tool_status"] != "ok"
+        assert "op unbekannt" in result["tool_status"]
+
+    def test_legacy_retry_wenn_namespace_fehler(self, monkeypatch):
+        """Antwortet der Namespace mit Fehler, muss der Legacy-Name versucht werden."""
+        from scout.bughunt.bughunt_scanrunner import _run_code_intel_scan
+
+        registry = _FakeRegistry({
+            "code_review": {"error": "op unbekannt"},
+            "code_security_scan": json.dumps({"findings": [
+                {"file": "a.py", "line": 1, "evidence": "x", "severity": "HIGH"}]}),
+        })
+        _with_registry(monkeypatch, registry)
+        result = _run_code_intel_scan("code_security_scan", "/tmp")
+        assert result["tool_status"] == "ok"
+        assert len(result["findings"]) == 1
+
+    def test_has_tool_exception_kippt_scan_nicht(self, monkeypatch):
+        """hermes_has_tool liegt im try — eine Host-Exception darf nicht durchschlagen."""
+        import sys
+        import types
+
+        from scout.bughunt.bughunt_scanrunner import _run_code_intel_scan
+
+        module = types.ModuleType("scout.shared.registry")
+
+        def boom(name):
+            raise RuntimeError("host weg")
+
+        module.hermes_has_tool = boom  # type: ignore[attr-defined]
+        module.registry = object()  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "scout.shared.registry", module)
+
+        result = _run_code_intel_scan("code_security_scan", "/tmp")
+        assert "nicht verfügbar" in result["tool_status"]

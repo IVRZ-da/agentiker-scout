@@ -89,7 +89,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in Honcho (default: true).",
+          "description": "Persist results in the local memory (fts5, default: true).",
           "default": true
         },
         "max_files": {
@@ -287,7 +287,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in Honcho (default: true).",
+          "description": "Persist results in the local memory (fts5, default: true).",
           "default": true
         },
         "response_format": {
@@ -343,7 +343,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in Honcho (default: true).",
+          "description": "Persist results in the local memory (fts5, default: true).",
           "default": true
         },
         "response_format": {
@@ -384,7 +384,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist in Honcho (default: true).",
+          "description": "Persist in the local memory (fts5, default: true).",
           "default": true
         }
       },
@@ -489,7 +489,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in Honcho (default: true).",
+          "description": "Persist results in the local memory (fts5, default: true).",
           "default": true
         },
         "response_format": {

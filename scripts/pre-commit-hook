@@ -637,7 +637,6 @@ MODULE_TEST_MAP = {
     "shared/patterns_research.py": ["test_bughunt/shared_patterns"],
     "shared/intent.py": ["test_analysis/analysis_core"],
     "shared/cache.py": ["test_bughunt/tools_basic"],
-    "shared/honcho.py": ["test_analysis/analysis_core"],
     "shared/__init__.py": ["test_analysis/analysis_core"],
     "shared/framework_detector.py": ["test_framework_detector"],
     "shared/pattern_loader.py": ["test_pattern_loader"],
@@ -789,7 +788,10 @@ def run_tests(test_files: list[str]) -> bool:
         args.extend(test_files)
 
     env = {**os.environ, "PYTHONPATH": os.path.expanduser("~/.hermes/plugins")}
-    r = run_cmd(args, timeout=120, cwd=REPO_ROOT)
+    # env MUSS durchgereicht werden: sonst erbt pytest das PYTHONPATH der Shell
+    # und laedt site-packages aus dem Hermes-Install-Venv (dort ist hypothesis
+    # defekt — ModuleNotFoundError: hypothesis._native).
+    r = run_cmd(args, timeout=300, cwd=REPO_ROOT, env=env)
 
     if r.returncode == 0:
         summary = [l for l in r.stdout.strip().split("\n") if "passed" in l]
@@ -893,6 +895,20 @@ def check_schema_budget() -> bool:
         return True
     print("  \u274c Schema-Budget verletzt:")
     print((r.stderr or r.stdout).strip()[:400])
+    return False
+
+
+def check_memory_gate() -> bool:
+    """Memory-Migration: kein Altbestand mehr in Code, Doku und Konfig."""
+    gate = os.path.join(REPO_ROOT, "scripts", "gate_memory_migration.py")
+    if not os.path.exists(gate):
+        return True
+    print("  🔎 Memory-Migration-Gate...", end=" ")
+    r = run_cmd([VENV_PYTHON, gate, "--check"], timeout=60)
+    if r.returncode == 0:
+        print("✅")
+        return True
+    print(f"❌\n{(r.stdout or r.stderr).strip()[:2000]}")
     return False
 
 
@@ -1019,7 +1035,11 @@ def main():
     if test_files == ["all"] and not check_coverage():
         return 1
 
-    print(f"\n✅ Alle 12 Pre-Commit-Checks bestanden")
+    # 14. Memory-Migration (kein Altbestand mehr im Baum)
+    if not check_memory_gate():
+        return 1
+
+    print(f"\n✅ Alle 13 Pre-Commit-Checks bestanden")
     elapsed = __import__("time").time() - (start_time if "start_time" in dir() else __import__("time").time())
     print(f"⏱️  Dauer: {elapsed:.1f}s")
     return 0

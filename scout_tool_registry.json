@@ -27,7 +27,7 @@
             },
             "persist": {
               "type": "boolean",
-              "description": "Persist results in Honcho (default: true).",
+              "description": "Persist results in the local memory (fts5, default: true).",
               "default": true
             },
             "response_format": {
@@ -73,7 +73,7 @@
             },
             "persist": {
               "type": "boolean",
-              "description": "Persist in Honcho (default: true).",
+              "description": "Persist in the local memory (fts5, default: true).",
               "default": true
             }
           },
@@ -163,7 +163,7 @@
             },
             "persist": {
               "type": "boolean",
-              "description": "Persist results in Honcho (default: true).",
+              "description": "Persist results in the local memory (fts5, default: true).",
               "default": true
             },
             "max_files": {
@@ -208,7 +208,7 @@
             },
             "persist": {
               "type": "boolean",
-              "description": "Persist results in Honcho (default: true).",
+              "description": "Persist results in the local memory (fts5, default: true).",
               "default": true
             },
             "response_format": {
@@ -258,7 +258,7 @@
             },
             "persist": {
               "type": "boolean",
-              "description": "Persist results in Honcho (default: true).",
+              "description": "Persist results in the local memory (fts5, default: true).",
               "default": true
             },
             "response_format": {
@@ -1006,11 +1006,31 @@
               "type": "boolean",
               "description": "Auto-add findings to session.",
               "default": true
+            },
+            "preset": {
+              "type": "string",
+              "enum": [
+                "all",
+                "go-backend",
+                "medusa-admin",
+                "medusa-backend",
+                "medusa-full",
+                "nextjs-storefront",
+                "python-backend",
+                "typescript-generic"
+              ],
+              "description": "Pattern-Preset statt expliziter Liste; 'patterns' bleibt alternativ."
+            },
+            "frameworks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Nur Patterns fuer diese Frameworks (Auto-Detection, wenn leer)."
             }
           },
           "required": [
-            "session_id",
-            "patterns"
+            "session_id"
           ]
         }
       }
@@ -1526,6 +1546,11 @@
               "description": "markdown keeps headings and lists, text is plain.",
               "default": "markdown"
             },
+            "all": {
+              "type": "boolean",
+              "default": false,
+              "description": "Export every stored result into one document instead of one id."
+            },
             "response_format": {
               "type": "string",
               "enum": [
@@ -1534,11 +1559,6 @@
               ],
               "default": "detailed",
               "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
-            },
-            "all": {
-              "type": "boolean",
-              "default": false,
-              "description": "Export every stored result into one document instead of one id."
             }
           },
           "required": []
@@ -1886,7 +1906,7 @@
       "handler_name": "research_synthesize",
       "schema": {
         "name": "research_synthesize",
-        "description": "Build a cross-cutting answer from several stored research results. Returns the matching local results and an instruction block for combining them with honcho_reasoning. Use it when the user asks what the research collectively says, not for a single result. Next: research_merge if the combined answer should become one record.",
+        "description": "Build a cross-cutting answer from several stored research results. Returns the matching local results plus an instruction block for combining them into one answer. The local memory is a full-text (BM25) index and does not synthesize — the agent writes the synthesis.",
         "parameters": {
           "type": "object",
           "properties": {

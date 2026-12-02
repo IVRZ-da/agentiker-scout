@@ -10,10 +10,11 @@ Architektur:
 Alle Wege teilen dieselben Verzeichnisausschlüsse (``shared/scan_paths``): kein
 Treffer aus ``node_modules``, ``dist`` oder ``.venv``.
 """
+import json
 import logging
 import re
 import subprocess
-from typing import Optional
+from typing import Any, Optional
 
 from scout.shared.grep_batch import grep_batch
 from scout.shared.regex_scan import regex_batch
@@ -312,6 +313,34 @@ def _map_security_severity(sev: str) -> str:
     return sev_map.get(sev.upper(), "P2")
 
 
+def _interpret_code_intel_result(tool_name: str, result: Any) -> tuple[bool, Any]:
+    """Antwort des Host-Tools bewerten: ``(verwertbar, payload|fehlertext)``.
+
+    Ohne diese Pruefung galt eine leere oder fehlerhafte Dispatch-Antwort als
+    "keine Treffer": der Report meldete einen sauberen Scan, der nie lief.
+    """
+    if result is None:
+        return False, f"{tool_name}: keine Antwort (dispatch None)"
+    if isinstance(result, str):
+        text = result
+        try:
+            result = json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            plain = _ANSI.sub("", text)
+            if "No Vulnerabilities Found" in plain:
+                return True, {"findings": []}
+            return False, (f"{tool_name}: Ergebnis ist Rich-Text, nicht JSON — "
+                           "bitte diesen Aufruf direkt ausführen")
+    if isinstance(result, dict):
+        if result.get("error"):
+            return False, f"{tool_name}: {result['error']}"
+        if str(result.get("status", "")).lower() == "error":
+            return False, f"{tool_name}: {result.get('message') or 'status error'}"
+        if not result:
+            return False, f"{tool_name}: leere Antwort"
+    return True, result
+
+
 def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
     """Führt einen code-intel Scan via Registry Dispatch aus.
 
@@ -337,7 +366,7 @@ def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
         kwargs["op"] = op
 
     try:
-        from scout.shared.registry import registry
+        from scout.shared.registry import hermes_has_tool, registry
     except (ImportError, AttributeError) as exc:
         return {"findings": [], "tool_status": f"registry nicht verfügbar: {exc}"}
 
@@ -346,51 +375,44 @@ def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
     if legacy and legacy not in candidates:
         candidates.append(legacy)
 
-    entry = None
-    tool_name = candidates[0]
-    for name in candidates:
-        entry = registry.get_entry(name)
-        if entry is not None:
-            tool_name = name
-            break
-    if entry is None:
+    # Verfuegbarkeit ueber die HOST-Registry pruefen. ``registry.get_entry``
+    # liest nur die lokale Plugin-Registry und findet code_* nie — deshalb
+    # galten alle code_intel-Scans als "nicht verfuegbar (Plugin?)".
+    def _available(name: str) -> bool:
+        try:
+            return bool(hermes_has_tool(name))
+        except Exception:  # noqa: BLE001 - Host-API darf den Scan nicht kippen
+            logger.debug("hermes_has_tool(%s) warf eine Exception", name)
+            return False
+
+    registered = [name for name in candidates if _available(name)]
+    if not registered:
         logger.debug("code_intel scan skipped — %s not registered", " / ".join(candidates))
         hint = f"{scan_config['tool']} (op={op})" if op else scan_config["tool"]
         return {"findings": [], "tool_status": f"{hint} nicht verfügbar (Plugin?)"}
 
-    try:
-        # Handle both handler signatures:
-        # (args: dict, **kwargs) — standard Hermes pattern
-        # (**kwargs) — some tools only accept keyword args
+    extractor = scan_config["finding_extractor"]
+    last_error = ""
+    for tool_name in registered:
         try:
-            result = entry.handler(kwargs)
-        except TypeError:
-            result = entry.handler(**kwargs)
-        if isinstance(result, str):
-            import json
-            try:
-                result = json.loads(result)
-            except (json.JSONDecodeError, TypeError):
-                # code_intel rendert Panels (Rich) — nicht als JSON parsebar.
-                # "keine Funde" lässt sich trotzdem sicher erkennen, alles andere
-                # muss der Agent selbst nachsehen.
-                plain = _ANSI.sub("", result)
-                if "No Vulnerabilities Found" in plain:
-                    return {"findings": [], "tool_status": "ok", "raw_count": 0}
-                hint = f"{scan_config['tool']} (op={op})" if op else tool_name
-                return {
-                    "findings": [],
-                    "tool_status": f"{hint}: Ergebnis ist Rich-Text, nicht JSON — bitte diesen Aufruf direkt ausführen",
-                }
+            # dispatch deckt Host-Tools ab (get_entry nur die lokalen).
+            result = registry.dispatch(tool_name, kwargs)
+        except Exception as e:  # noqa: BLE001 - naechster Kandidat
+            last_error = f"{tool_name}: {e}"
+            logger.debug("code_intel scan %s failed: %s", tool_name, e)
+            continue
 
-        extractor = scan_config["finding_extractor"]
-        findings = extractor(result) if callable(extractor) else []
+        usable, payload = _interpret_code_intel_result(tool_name, result)
+        if not usable:
+            # Namespace antwortet leer/fehlerhaft: Legacy-Namen versuchen.
+            last_error = str(payload)
+            logger.debug("code_intel scan %s unbrauchbar: %s", tool_name, payload)
+            continue
+
+        findings = extractor(payload) if callable(extractor) else []
         return {"findings": findings, "tool_status": "ok", "raw_count": len(findings)}
 
-    except Exception as e:
-        # 🔴 F2: Graceful Degradation — kein Abbruch
-        logger.debug("code_intel scan %s failed: %s", tool_name, e)
-        return {"findings": [], "tool_status": f"{tool_name}: {e}"}
+    return {"findings": [], "tool_status": last_error or "keine Antwort"}
 
 
 def _parse_grep_line(line: str) -> Optional[dict]:
@@ -441,14 +463,20 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
     grep_patterns = [
         p for p in patterns
         if p.get("scan_type") in ("grep", "code_search") and p.get("scan_query")
+        and "(?" not in p["scan_query"]
     ]
     grep_results = grep_batch(grep_patterns, project_root) if grep_patterns else {}
 
     # Python-Regex-Patterns (scan_type=regex): grep kann sie nicht abbilden
     # (BRE, kein (?x)). Ein Dateibaum-Durchlauf für alle, gleiche Ergebnisform.
+    # Auch grep-Patterns mit PCRE-Konstrukten ("(?...") landen hier: grep -E
+    # meldet sie nicht als Fehler, wuerde sie aber literal suchen und damit
+    # lautlos 0 Treffer liefern.
     regex_patterns = [
         p for p in patterns
-        if p.get("scan_type") == "regex" and p.get("scan_query")
+        if p.get("scan_query")
+        and (p.get("scan_type") == "regex"
+             or (p.get("scan_type") in ("grep", "code_search") and "(?" in p["scan_query"]))
     ]
     if regex_patterns:
         grep_results.update(regex_batch(regex_patterns, project_root))

@@ -2,7 +2,7 @@
 
 Funktionen:
   - track_tool_call: post_tool_call — trackt relevante Tool-Calls
-  - persist_analysis_session: on_session_end — persistiert in Honcho
+  - persist_analysis_session: on_session_end — persistiert im fts5-memory
 
 Der pre_llm_call-Hook lebt zentral in shared/intent.py (ein Hook pro Plugin).
 
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from typing import Any, Optional
 
 from scout.analysis.intent_helpers import (
@@ -25,7 +24,7 @@ from scout.analysis.intent_helpers import (
     _detect_intent,  # noqa: F401  Re-Export fuer Tests
     _extract_file_refs,  # noqa: F401  Re-Export fuer Tests
     _is_analysis_query,  # noqa: F401  Re-Export fuer Tests
-    _query_honcho_analysis_history,  # noqa: F401  Re-Export fuer Tests
+    _query_analysis_history,  # noqa: F401  Re-Export fuer Tests
 )
 
 from .analysis_session import (
@@ -152,7 +151,7 @@ def track_tool_call(**kwargs: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# on_session_end — Honcho-Persistenz
+# on_session_end — fts5-memory-Persistenz
 # ---------------------------------------------------------------------------
 
 def _build_analysis_summary(session: AnalysisSession) -> str:
@@ -178,46 +177,25 @@ def _build_analysis_summary(session: AnalysisSession) -> str:
 
 
 def persist_analysis_session(**kwargs: Any) -> None:
-    """on_session_end hook: Persistiert Analyse-Ergebnisse in Honcho."""
+    """Session-Ende-Handler.
+
+    Delegiert an ``scout.shared.memory``: ein zweiter Handler mit eigenem
+    Payload im selben Scope wuerde pro Session divergierende Eintraege
+    erzeugen. Bleibt fuer Rueckwaertskompatibilitaet erhalten.
+    """
     if not _analysis_session.active:
-        return
-    if not _analysis_session.tools_used:
-        _analysis_session.reset()
         return
 
     try:
-        summary = _build_analysis_summary(_analysis_session)
+        from scout.shared.memory import persist_analysis
 
-        try:
-            from scout.shared.registry import registry
-
-            registry.dispatch(
-                "honcho_conclude",
-                {
-                    "conclusion": (
-                        f"analysis:{_analysis_session.intent}:"
-                        f"{datetime.now().strftime('%Y-%m-%d')}: "
-                        f"{summary[:200]}"
-                    ),
-                    "peer": "analysis",
-                },
-            )
-            logger.debug(
-                "analysis persist: tools=%d files=%d findings=%s",
-                len(_analysis_session.tools_used),
-                len(_analysis_session.files_analyzed),
-                _analysis_session.findings,
-            )
-        except Exception as e:
-            logger.debug("honcho persist failed (expected if honcho not configured): %s", e)
-            logger.info(
-                "analysis session: %s | tools=%d | files=%d | findings=%s",
-                _analysis_session.intent,
-                len(_analysis_session.tools_used),
-                len(_analysis_session.files_analyzed),
-                _analysis_session.findings,
-            )
-
+        persist_analysis()
+        logger.debug(
+            "analysis persist: tools=%d files=%d findings=%s",
+            len(_analysis_session.tools_used),
+            len(_analysis_session.files_analyzed),
+            _analysis_session.findings,
+        )
     except Exception as e:
         logger.warning(
             "analysis-plugin: persist_analysis_session error: %s", e,

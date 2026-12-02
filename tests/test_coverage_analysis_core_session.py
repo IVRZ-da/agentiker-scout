@@ -5,7 +5,7 @@ Zwei Hook-Pfade, die bisher nie liefen:
 * ``_aggregate_findings`` für ``code_cycle_detector`` — Zyklen landen als
   Zähler plus Detail-Liste (max. 5) in der Session;
 * ``persist_analysis_session`` — Guard für inaktive Sessions und Session ohne
-  Tool-Calls (wird verworfen statt an Honcho geschickt).
+  Tool-Calls (wird verworfen statt persistiert).
 
 Die globale ``_analysis_session`` wird nach jedem Test zurückgesetzt.
 """

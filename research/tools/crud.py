@@ -385,8 +385,8 @@ def research_save(args: dict, **kwargs) -> str:
     # Max-Limit: älteste Results löschen wenn > 100
     _enforce_max_results()
 
-    # Anweisung für Honcho-Persistenz
-    honcho_summary = summary[:2000]
+    # Zusammenfassung fuer die Persistenz (Session-Ende / fts5_memory_add)
+    memory_summary = summary[:2000]
 
     return _ok({
         "research_id": research_id,
@@ -396,23 +396,11 @@ def research_save(args: dict, **kwargs) -> str:
         "findings_count": len(findings),
         "sources_count": len(sources),
         "instruction": (
-            f"Ergebnisse gespeichert (ID: {research_id}). Persistiere jetzt die Zusammenfassung in Honcho:\n\n"
-            f"honcho_conclude(\n"
-            f"  peer='research',\n"
-            f"  conclusion=json.dumps({{\n"
-            f'    "type": "deep_research",\n'
-            f'    "research_id": "{research_id}",\n'
-            f'    "query": {json.dumps(result["query"])},\n'
-            f'    "summary": {json.dumps(honcho_summary)},\n'
-            f'    "findings": {json.dumps(findings[:10], ensure_ascii=False)},\n'
-            f'    "sources": {json.dumps([s.get("url","") for s in sources[:10]], ensure_ascii=False)},\n'
-            f'    "depth": {result["depth"]},\n'
-            f'    "status": "{status}",\n'
-            f'    "timestamp": "{_now()}"\n'
-            f"  }}\n"
-            f")\n\n"
-            f"Später kannst du die Ergebnisse mit research_search(query='...') oder "
-            f"honcho_search(query='...', peer='research') wiederfinden."
+            f"Ergebnisse gespeichert (ID: {research_id}). Die Zusammenfassung wird beim "
+            f"Session-Ende automatisch ins lokale fts5-memory geschrieben (scope='research').\n"
+            f"Wiederfinden: research_search(query='...') oder "
+            f"fts5_memory_search(query='...', scope='research').\n"
+            f"Zusammenfassung ({len(memory_summary)} Zeichen): {memory_summary[:200]}"
         ),
         "result": result,
     })
@@ -944,7 +932,8 @@ def research_auto(args: dict, **kwargs) -> str:
         f'     sources=[{{"url": "<url>", "title": "<Titel>", "relevance": 0.9}}, ...],\n'
         f'     status="completed"\n'
         f"   ) auf\n"
-        f"5. **Persistieren:** honcho_conclude(peer='research', conclusion=json.dumps({{...}}))\n\n"
+        f"5. **Wiederfinden:** fts5_memory_search(query='...', scope='research') "
+        f"(Persistenz laeuft automatisch beim Session-Ende)\n\n"
         f"Wenn die Recherche abgeschlossen ist, präsentiere dem User die Ergebnisse."
     )
 

@@ -189,7 +189,7 @@ class TestToolRecommendations:
 
     def test_unknown_intent_falls_back(self):
         recs = core._build_tool_recommendations("unknown", [])
-        assert "honcho_search" in recs  # Basistools sollten immer da sein
+        assert "fts5_memory_search" in recs  # Basistools sollten immer da sein
 
 
 # ---------------------------------------------------------------------------
@@ -365,75 +365,75 @@ class TestAIIntentDetection:
         assert len(_ai_intent_cache) == 0
 
     def test_ai_detect_returns_none_on_exception(self):
-        """Ohne Honcho-Service sollte _ai_detect_intent None zurückgeben."""
+        """Ohne Memory-Backend sollte _ai_detect_intent None zurückgeben."""
         from scout.analysis.intent_helpers import _ai_detect_intent
         result = _ai_detect_intent("random gibberish xyz")
         assert result is None
 
 
 class TestCrossSessionCache:
-    """Tests für den Cross-Session-Cache (Honcho-Cache-Persistenz)."""
+    """Tests für den Cross-Session-Cache (Memory-Cache-Persistenz)."""
 
-    def test_honcho_cache_file_defined(self):
-        """_HONCHO_CACHE_FILE ist ein gültiger Pfad."""
-        from scout.analysis.intent_helpers import _HONCHO_CACHE_FILE
-        assert _HONCHO_CACHE_FILE
-        assert _HONCHO_CACHE_FILE.endswith(".honcho_cache.json")
+    def test_memory_cache_file_defined(self):
+        """_MEMORY_CACHE_FILE ist ein gültiger Pfad."""
+        from scout.analysis.intent_helpers import _MEMORY_CACHE_FILE
+        assert _MEMORY_CACHE_FILE
+        assert _MEMORY_CACHE_FILE.endswith(".memory_cache.json")
 
     def test_save_and_load_cache(self):
-        """_save_honcho_cache und _load_honcho_cache funktionieren."""
+        """_save_memory_cache und _load_memory_cache funktionieren."""
         import os
 
         from scout.analysis.intent_helpers import (
-            _HONCHO_CACHE_FILE,
-            _honcho_cache,
-            _load_honcho_cache,
-            _save_honcho_cache,
+            _MEMORY_CACHE_FILE,
+            _load_memory_cache,
+            _memory_cache,
+            _save_memory_cache,
         )
 
         # Original-Cache sichern
-        orig_cache = dict(_honcho_cache)
+        orig_cache = dict(_memory_cache)
         try:
             # Testdaten schreiben
-            _honcho_cache.clear()
-            _honcho_cache["test_key"] = ("test_value", 12345.0)
-            _save_honcho_cache()
+            _memory_cache.clear()
+            _memory_cache["test_key"] = ("test_value", 12345.0)
+            _save_memory_cache()
 
             # Prüfen dass Datei existiert
-            assert os.path.exists(_HONCHO_CACHE_FILE)
+            assert os.path.exists(_MEMORY_CACHE_FILE)
 
             # Cache leeren und laden
-            _honcho_cache.clear()
-            _load_honcho_cache()
+            _memory_cache.clear()
+            _load_memory_cache()
 
             # Prüfen dass Daten wieder da sind
-            assert "test_key" in _honcho_cache
-            val, ts = _honcho_cache["test_key"]
+            assert "test_key" in _memory_cache
+            val, ts = _memory_cache["test_key"]
             assert val == "test_value"
             assert ts == 12345.0
         finally:
             # Aufräumen
-            _honcho_cache.clear()
-            _honcho_cache.update(orig_cache)
-            if os.path.exists(_HONCHO_CACHE_FILE):
-                os.remove(_HONCHO_CACHE_FILE)
+            _memory_cache.clear()
+            _memory_cache.update(orig_cache)
+            if os.path.exists(_MEMORY_CACHE_FILE):
+                os.remove(_MEMORY_CACHE_FILE)
 
     def test_cache_nonexistent_file(self):
-        """_load_honcho_cache crasht nicht bei fehlender Datei."""
-        from scout.analysis.intent_helpers import _honcho_cache, _load_honcho_cache
-        orig = dict(_honcho_cache)
+        """_load_memory_cache crasht nicht bei fehlender Datei."""
+        from scout.analysis.intent_helpers import _load_memory_cache, _memory_cache
+        orig = dict(_memory_cache)
         try:
-            _honcho_cache.clear()
-            _load_honcho_cache()  # Sollte None zurückgeben ohne Fehler
+            _memory_cache.clear()
+            _load_memory_cache()  # Sollte None zurückgeben ohne Fehler
         finally:
-            _honcho_cache.clear()
-            _honcho_cache.update(orig)
+            _memory_cache.clear()
+            _memory_cache.update(orig)
 
     def test_cache_is_exported_from_core(self):
         """Cache-Funktionen sind in analysis_core re-exportiert."""
-        from scout.analysis.intent_helpers import _load_honcho_cache, _save_honcho_cache
-        assert callable(_load_honcho_cache)
-        assert callable(_save_honcho_cache)
+        from scout.analysis.intent_helpers import _load_memory_cache, _save_memory_cache
+        assert callable(_load_memory_cache)
+        assert callable(_save_memory_cache)
 
 
 # ---------------------------------------------------------------------------
@@ -568,7 +568,7 @@ class TestAggregateFindings:
 # Tests: persist_analysis_session Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Honcho-Persistenz — Mock-Konflikt")
+@pytest.mark.skip(reason="testet Memory-Persistenz — Mock-Konflikt")
 class TestPersistAnalysisSession:
     """Tests für persist_analysis_session — Fehlerpfade und Edge Cases."""
 
@@ -592,13 +592,13 @@ class TestPersistAnalysisSession:
         core.persist_analysis_session()
         assert core._analysis_session.active is False
 
-    def test_persist_honcho_failure_logged(self):
-        """Wenn honcho_persist fehlschlägt, wird geloggt und resetet."""
+    def test_persist_memory_failure_logged(self):
+        """Wenn memory_persist fehlschlägt, wird geloggt und resetet."""
         from hermes_cli.plugins import invoke_hook
         orig = invoke_hook
         try:
             def failing_hook(*a, **kw):
-                raise RuntimeError("Honcho not configured")
+                raise RuntimeError("Memory not configured")
             import hermes_cli.plugins
             hermes_cli.plugins.invoke_hook = failing_hook
 
@@ -674,209 +674,141 @@ class TestBuildAnalysisSummary:
 # ---------------------------------------------------------------------------
 
 class TestIntentDetectionAI:
-    """Tests für AI-gestützte Intent-Detection und Cache-Logik."""
+    """Der LLM-Fallback existiert ohne Reasoning-Backend nicht mehr."""
 
-    def test_ai_detect_cache_hit(self):
-        """Cache-Treffer in _ai_detect_intent gibt gecachten Wert zurück."""
+    def test_ai_detect_always_returns_none(self):
+        """Ohne LLM-Backend gibt es kein AI-Fallback — auch nicht bei Cache-Treffern.
+
+        Frueher lief hier ein Reasoning-Aufruf an ein externes Memory-Backend.
+        Die Regex-Erkennung davor bleibt die einzige Quelle.
+        """
         import hashlib
 
         from scout.analysis.intent_helpers import _ai_detect_intent, _ai_intent_cache
-        key = hashlib.md5(b"test text").hexdigest()[:16]
+
+        # Selbst ein gueltiger Cache-Eintrag darf das Ergebnis nicht aendern
+        key = hashlib.md5(b"cached text").hexdigest()[:16]
         _ai_intent_cache[key] = ("code", 9999999999.0)
-        result = _ai_detect_intent("test text")
-        assert result == "code"
-
-    def test_ai_detect_cache_expired(self):
-        """Abgelaufener Cache wird gelöscht und neu evaluiert."""
-        import hashlib
-
-        from scout.analysis.intent_helpers import _ai_detect_intent, _ai_intent_cache
-        key = hashlib.md5(b"stale text").hexdigest()[:16]
-        _ai_intent_cache[key] = ("code", 0.0)  # alte Timestamp
-        result = _ai_detect_intent("stale text")
-        # Sollte None zurückgeben weil dispatch mocked und kein intent findet
-        assert result is None or result == "code"
-        # Cache-Eintrag sollte aktualisiert worden sein
-
-    def test_ai_detect_non_json_result_returns_none(self):
-        """Wenn das Result mit { oder [ beginnt, wird None zurückgegeben."""
-        import hashlib
-
-        from scout.analysis.intent_helpers import _ai_detect_intent, _ai_intent_cache
-        # Cache so setzen dass registry nicht aufgerufen wird
-        key = hashlib.md5(b"json result").hexdigest()[:16]
+        assert _ai_detect_intent("cached text") is None
+        assert _ai_detect_intent("irgendein anderer text") is None
         _ai_intent_cache.pop(key, None)
 
-        from tools.registry import registry
-        orig = registry.dispatch
-        try:
-            def json_result(name, args):
-                return '{"classified": "something else"}'
-            registry.dispatch = json_result
-            result = _ai_detect_intent("json result")
-            assert result is None  # JSON-ähnliches Result -> None
-        finally:
-            registry.dispatch = orig
 
-    def test_ai_detect_honcho_result_contains_intent(self):
-        """Wenn honcho Result 'architecture' enthält, wird es erkannt."""
-        import hashlib
-
-        from scout.analysis.intent_helpers import _ai_detect_intent, _ai_intent_cache
-        key = hashlib.md5(b"arch intent").hexdigest()[:16]
-        _ai_intent_cache.pop(key, None)
-
-        from tools.registry import registry
-        orig = registry.dispatch
-        try:
-            def mock_honcho(name, args):
-                return "The intent is architecture related"
-            registry.dispatch = mock_honcho
-            result = _ai_detect_intent("arch intent")
-            assert result == "architecture"
-            # Prüfen dass es gecached wurde
-            cached = _ai_intent_cache.get(key)
-            assert cached is not None
-            assert cached[0] == "architecture"
-        finally:
-            registry.dispatch = orig
-
-    def test_ai_detect_error_returns_none(self):
-        """Fehler in _ai_detect_intent geben None zurück."""
-        import hashlib
-
-        from scout.analysis.intent_helpers import _ai_detect_intent, _ai_intent_cache
-        key = hashlib.md5(b"error test").hexdigest()[:16]
-        _ai_intent_cache.pop(key, None)
-
-        from tools.registry import registry
-        orig = registry.dispatch
-        try:
-            def broken_dispatch(name, args):
-                raise RuntimeError("Service unavailable")
-            registry.dispatch = broken_dispatch
-            result = _ai_detect_intent("error test")
-            assert result is None
-        finally:
-            registry.dispatch = orig
-
-
-class TestSaveHonchoCache:
-    """Tests für _save_honcho_cache und _load_honcho_cache Edge Cases."""
+class TestSaveMemoryCache:
+    """Tests für _save_memory_cache und _load_memory_cache Edge Cases."""
 
     def test_save_cache_write_error(self):
-        """Schreibfehler in _save_honcho_cache wird abgefangen."""
+        """Schreibfehler in _save_memory_cache wird abgefangen."""
         import os
 
         from scout.analysis.intent_helpers import (
-            _HONCHO_CACHE_FILE,
-            _honcho_cache,
-            _save_honcho_cache,
+            _MEMORY_CACHE_FILE,
+            _memory_cache,
+            _save_memory_cache,
         )
 
-        orig = dict(_honcho_cache)
+        orig = dict(_memory_cache)
         try:
-            _honcho_cache["test_key"] = ("test_value", 12345.0)
+            _memory_cache["test_key"] = ("test_value", 12345.0)
 
             # Schreibe in ein nicht-beschreibbares Verzeichnis
             # Alternative: cache path auf /dev/null setzen (kann nicht schreiben)
-            # Da _HONCHO_CACHE_FILE ein fester Pfad ist, mocken wir stattdessen
+            # Da _MEMORY_CACHE_FILE ein fester Pfad ist, mocken wir stattdessen
             # einen Schreibfehler: Pfad ist ein Verzeichnis
-            _honcho_cache["test_dir"] = ("value", 999.0)
-            _save_honcho_cache()  # Should not crash
+            _memory_cache["test_dir"] = ("value", 999.0)
+            _save_memory_cache()  # Should not crash
         finally:
-            _honcho_cache.clear()
-            _honcho_cache.update(orig)
-            if os.path.exists(_HONCHO_CACHE_FILE):
-                os.remove(_HONCHO_CACHE_FILE)
+            _memory_cache.clear()
+            _memory_cache.update(orig)
+            if os.path.exists(_MEMORY_CACHE_FILE):
+                os.remove(_MEMORY_CACHE_FILE)
 
     def test_save_cache_with_empty_cache(self):
         """Leerer Cache beim Speichern ist ok."""
         import os
 
         from scout.analysis.intent_helpers import (
-            _HONCHO_CACHE_FILE,
-            _honcho_cache,
-            _save_honcho_cache,
+            _MEMORY_CACHE_FILE,
+            _memory_cache,
+            _save_memory_cache,
         )
-        orig = dict(_honcho_cache)
+        orig = dict(_memory_cache)
         try:
-            _honcho_cache.clear()
-            _save_honcho_cache()
+            _memory_cache.clear()
+            _save_memory_cache()
             # Datei sollte existieren oder nicht, aber kein Fehler
         finally:
-            _honcho_cache.clear()
-            _honcho_cache.update(orig)
-            if os.path.exists(_HONCHO_CACHE_FILE):
-                os.remove(_HONCHO_CACHE_FILE)
+            _memory_cache.clear()
+            _memory_cache.update(orig)
+            if os.path.exists(_MEMORY_CACHE_FILE):
+                os.remove(_MEMORY_CACHE_FILE)
 
     def test_load_cache_with_corrupt_file(self):
         """Beschädigte Cache-Datei beim Laden wird abgefangen."""
         import os
 
         from scout.analysis.intent_helpers import (
-            _HONCHO_CACHE_FILE,
-            _honcho_cache,
-            _load_honcho_cache,
+            _MEMORY_CACHE_FILE,
+            _load_memory_cache,
+            _memory_cache,
         )
-        orig = dict(_honcho_cache)
+        orig = dict(_memory_cache)
         try:
-            _honcho_cache.clear()
+            _memory_cache.clear()
             # Schreibe korruptes JSON in die Cache-Datei
-            with open(_HONCHO_CACHE_FILE, "w") as f:
+            with open(_MEMORY_CACHE_FILE, "w") as f:
                 f.write("{invalid json")
-            _load_honcho_cache()  # Should not crash
+            _load_memory_cache()  # Should not crash
         finally:
-            _honcho_cache.clear()
-            _honcho_cache.update(orig)
-            if os.path.exists(_HONCHO_CACHE_FILE):
-                os.remove(_HONCHO_CACHE_FILE)
+            _memory_cache.clear()
+            _memory_cache.update(orig)
+            if os.path.exists(_MEMORY_CACHE_FILE):
+                os.remove(_MEMORY_CACHE_FILE)
 
     def test_load_cache_with_invalid_format(self):
         """Cache-Datei mit falschem Format wird abgefangen."""
         import os
 
         from scout.analysis.intent_helpers import (
-            _HONCHO_CACHE_FILE,
-            _honcho_cache,
-            _load_honcho_cache,
+            _MEMORY_CACHE_FILE,
+            _load_memory_cache,
+            _memory_cache,
         )
-        orig = dict(_honcho_cache)
+        orig = dict(_memory_cache)
         try:
-            _honcho_cache.clear()
-            with open(_HONCHO_CACHE_FILE, "w") as f:
+            _memory_cache.clear()
+            with open(_MEMORY_CACHE_FILE, "w") as f:
                 f.write('{"key": "not_a_list"}')  # Wert ist kein List mit 2 Elementen
-            _load_honcho_cache()  # Should not crash
+            _load_memory_cache()  # Should not crash
         finally:
-            _honcho_cache.clear()
-            _honcho_cache.update(orig)
-            if os.path.exists(_HONCHO_CACHE_FILE):
-                os.remove(_HONCHO_CACHE_FILE)
+            _memory_cache.clear()
+            _memory_cache.update(orig)
+            if os.path.exists(_MEMORY_CACHE_FILE):
+                os.remove(_MEMORY_CACHE_FILE)
 
     def test_load_cache_module_level_call(self):
-        """Module-level _load_honcho_cache() ist exportiert."""
+        """Module-level _load_memory_cache() ist exportiert."""
         # Wird bereits beim Import von analysis_intent ausgeführt
-        from scout.analysis.intent_helpers import _load_honcho_cache as lhc
+        from scout.analysis.intent_helpers import _load_memory_cache as lhc
         assert callable(lhc)
 
-    def test_honcho_cache_query_failure(self):
-        """Fehler in _query_honcho_analysis_history gibt None zurück."""
-
-        from scout.analysis.intent_helpers import _honcho_cache, _query_honcho_analysis_history
+    def test_memory_cache_query_failure(self):
+        """Fehler bei der Memory-Suche in _query_analysis_history gibt None zurück."""
+        from scout.analysis.intent_helpers import _memory_cache, _query_analysis_history
         # Cache-Eintrag löschen damit er neu geladen wird
-        cache_key = f"honcho_analysis:{hash('fail query')%10000}"
-        _honcho_cache.pop(cache_key, None)
+        cache_key = f"analysis:{hash('fail query')%10000}"
+        _memory_cache.pop(cache_key, None)
 
-        from tools.registry import registry
-        orig = registry.dispatch
+        import scout.shared.memory as memory_mod
+        orig = memory_mod.search_memory
         try:
-            def failing_dispatch(name, args):
-                raise RuntimeError("Honcho unavailable")
-            registry.dispatch = failing_dispatch
-            result = _query_honcho_analysis_history("fail query")
+            def failing_search(*args, **kwargs):
+                raise RuntimeError("Memory unavailable")
+            memory_mod.search_memory = failing_search
+            result = _query_analysis_history("fail query")
             assert result is None
         finally:
-            registry.dispatch = orig
+            memory_mod.search_memory = orig
 
 
 class TestIntentDetectionEdgeCases:
@@ -885,7 +817,7 @@ class TestIntentDetectionEdgeCases:
     def test_detect_intent_ai_fallback(self):
         """Wenn Regex keine Intention findet, AI-Fallback wird genutzt."""
         # 'blargh blargh' matched keine Keywords, geht zu AI-Fallback
-        # AI-Fallback dispatched zu honcho_reasoning, was mocked ist
+        # AI-Fallback greift ohne LLM-Backend nicht (gibt None zurück)
         result = core._detect_intent("blargh blargh")
         # Ohne spezielle AI sollte None zurückkommen
         assert result is None
@@ -1046,7 +978,7 @@ class TestBuildToolRecommendationsEdgeCases:
     def test_unknown_intent_shows_base_tools(self):
         """Unbekannter Intent zeigt trotzdem Basistools."""
         recs = core._build_tool_recommendations("unknown_intent", [])
-        assert "honcho_search" in recs
+        assert "fts5_memory_search" in recs
         assert "code_symbols" in recs
         assert "Basis-Tools" in recs
 

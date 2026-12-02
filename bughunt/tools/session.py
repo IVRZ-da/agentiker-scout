@@ -131,7 +131,7 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
         "session_id": session_id, "status": "closed",
         "total_findings": len(session.findings),
         "counts_by_severity": session.findings_count(),
-        "instruction": "Session abgeschlossen. Nutze honcho_conclude() zum Persistieren.",
+        "instruction": "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt').",
     })
 
 
@@ -184,6 +184,11 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
         return base._err(f"Session {session_id} nicht gefunden")
     report_format = args.get("format", "json")
     group_by = args.get("group_by", "severity")
+    valid_group_by = {"severity", "category", "file", "status"}
+    if group_by not in valid_group_by:
+        return base._err(
+            f"group_by={group_by!r} ungueltig — erlaubt: "
+            f"{', '.join(sorted(valid_group_by))}")
     if report_format == "markdown":
         return base._ok({"session_id": session_id, "format": "markdown",
                     "report": core.generate_markdown_report(session, group_by)})

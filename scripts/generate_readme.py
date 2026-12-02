@@ -22,7 +22,7 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 
 ANALYSIS_DESCRIPTIONS = {
     "analysis_architecture": "Full architecture analysis: workspace structure to dependency graph to hot paths to cycle detection to complexity hotspots.",
-    "analysis_ask": "Ask a natural language question about a codebase using Honcho context.",
+    "analysis_ask": "Ask a natural language question about a codebase using fts5-memory context.",
     "analysis_code_move": "Move a symbol (function/class) between files via AST extraction.",
     "analysis_code_query": "Smart query router for code intelligence — auto-selects the best tool.",
     "analysis_deadcode": "Dead code analysis: unused imports, unused functions, orphaned error handlers.",
@@ -37,7 +37,7 @@ ANALYSIS_DESCRIPTIONS = {
     "analysis_migration": "Run YAML-based bulk migrations across a project (dry-run by default).",
     "analysis_pattern_discover": "Discover code patterns that look like bugs but aren't covered by shared patterns.",
     "analysis_performance": "Performance analysis: bottlenecks, complexity hotspots, slow paths.",
-    "analysis_report": "Generate a structured analysis report from findings and persist in Honcho.",
+    "analysis_report": "Generate a structured analysis report from findings and persist in the local memory.",
     "analysis_review": "Automated code review between git refs: diff + security + complexity delta.",
     "analysis_risk": "Multi-factor risk assessment: dependency + complexity + deadcode + security + hotspots.",
     "analysis_security": "Security analysis: orphaned error handlers, vulnerability patterns, anti-patterns.",

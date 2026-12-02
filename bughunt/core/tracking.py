@@ -149,7 +149,7 @@ def generate_markdown_report(session: BugHuntSession,
             lines.append(f"- {icons.get(sev, '⚪')} **{sev}:** {counts[sev]}")
     lines.append("")
 
-    from scout.bughunt.core.model import FINDING_CATEGORIES
+    from scout.bughunt.core.model import FINDING_CATEGORIES, FINDING_STATUSES
 
     if group_by == "severity":
         for sev in ["P0", "P1", "P2", "P3", "INFO"]:
@@ -174,6 +174,25 @@ def generate_markdown_report(session: BugHuntSession,
             lines += [f"## {filepath} ({len(findings)})", ""]
             for f in findings:
                 lines += _finding_md(f)
+    elif group_by == "status":
+        # Vorher fehlte dieser Zweig: der Report endete nach der
+        # Severity-Uebersicht und lieferte keine einzige Fundstelle.
+        for status in FINDING_STATUSES:
+            findings = [f for f in session.findings if f.get("status") == status]
+            if findings:
+                lines += [f"## Status: {status} ({len(findings)})", ""]
+                for f in findings:
+                    lines += _finding_md(f)
+        # Nicht-kanonische Status nicht verschlucken: der Header zaehlt sie mit.
+        known = set(FINDING_STATUSES)
+        unknown = [f for f in session.findings if f.get("status") not in known]
+        if unknown:
+            lines += [f"## Status: sonstige ({len(unknown)})", ""]
+            for f in unknown:
+                lines += _finding_md(f)
+    else:
+        lines += [f"> Unbekanntes group_by={group_by!r} — "
+                  f"erlaubt: severity, category, file, status", ""]
     return "\n".join(lines)
 
 

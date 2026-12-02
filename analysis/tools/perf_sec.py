@@ -190,7 +190,7 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
 def analysis_ask_tool(args: dict, **kwargs) -> str:
     """KI-gestützte Analyse-Frage — kompakte Antwort.
 
-    Sammelt Code-Kontext + Honcho-Memory und gibt eine kurze
+    Sammelt Code-Kontext + Memory-Treffer und gibt eine kurze
     Zusammenfassung zurück (kein voller Data-Dump).
     """
     from scout._fmt import fmt_err, fmt_ok
@@ -204,7 +204,7 @@ def analysis_ask_tool(args: dict, **kwargs) -> str:
     symbol_count = 0
     diag_errors = 0
     diag_warnings = 0
-    has_honcho = False
+    has_memory = False
     error_hint = ""
 
     if path:
@@ -232,28 +232,28 @@ def analysis_ask_tool(args: dict, **kwargs) -> str:
                     logger.warning("analysis_ask context collection error: %s", e)
 
     try:
-        from scout.shared.registry import registry
-        honcho = registry.dispatch("honcho_search", {
-            "query": question[:200],
-            "max_tokens": 400,
-        })
-        has_honcho = bool(honcho)
-        if has_honcho and isinstance(honcho, str) and len(honcho) > 10:
-            error_hint = honcho[:200]
+        from scout.shared.memory import search_memory
+        hits = search_memory(question[:200], scope="analysis", limit=3)
+        has_memory = bool(hits)
+        if has_memory:
+            text = " | ".join(str(h.get("content", ""))[:120] for h in hits)
+            # Sehr kurze Treffer sind als Hinweis wertlos
+            if len(text) > 10:
+                error_hint = text[:200]
     except Exception:
-        logger.warning("analysis_ask honcho_search failed", exc_info=True)
+        logger.warning("analysis_ask memory search failed", exc_info=True)
 
     question_short = question[:120]
     parts = [f"📝 {question_short}"]
     if path:
         parts.append(f"📁 {path}")
         parts.append(f"  Symbole: {symbol_count} | Diagnostics: ⚠{diag_warnings} ✗{diag_errors}")
-    if has_honcho:
-        parts.append("🧠 Honcho-Kontext vorhanden")
+    if has_memory:
+        parts.append("🧠 Memory-Kontext vorhanden")
         if error_hint:
             parts.append(f"  → {error_hint}")
     else:
-        parts.append("🧠 Kein Honcho-Kontext")
+        parts.append("🧠 Kein Memory-Kontext")
 
     result = {
         "question": question[:200],
@@ -262,7 +262,7 @@ def analysis_ask_tool(args: dict, **kwargs) -> str:
             "symbol_count": symbol_count,
             "diag_errors": diag_errors,
             "diag_warnings": diag_warnings,
-            "has_honcho": has_honcho,
+            "has_memory": has_memory,
         },
     }
 

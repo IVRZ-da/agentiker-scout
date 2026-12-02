@@ -1,7 +1,7 @@
 """
-research_core.py — Research Session-Tracker für Honcho-Integration.
+research_core.py — Research Session-Tracker für fts5-memory-Integration.
 
-Stellt get_active_research() bereit, das von shared/honcho.py
+Stellt get_active_research() bereit, das von shared/memory.py
 für die Post-Session-Persistenz verwendet wird.
 """
 

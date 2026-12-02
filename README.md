@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.10-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2834%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.13-blue.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.10
+**Version:** 0.6.13
 
-**Tests:** 2834 tests
+**Tests:** ?
 
 **Tools (50):**
 
@@ -87,7 +87,7 @@ bug_hunt_pattern(action="list_categories")
 | Tool | Description |
 |------|-------------|
 | `analysis_architecture` | Full architecture analysis: workspace structure to dependency graph to hot paths to cycle detection to complexity hotspots. |
-| `analysis_ask` | Ask a natural language question about a codebase using Honcho context. |
+| `analysis_ask` | Ask a natural language question about a codebase using fts5-memory context. |
 | `analysis_deadcode` | Dead code analysis: unused imports, unused functions, orphaned error handlers. |
 | `analysis_dependency_risk` | Rate dependency risks (score 0-10) for a file or project. |
 | `analysis_diff` | Compare two analysis results and show what changed — structured diff. |
@@ -97,7 +97,7 @@ bug_hunt_pattern(action="list_categories")
 | `analysis_inspect` | Multi-step code analysis: symbols → definition → references → call hierarchy. |
 | `analysis_pattern_discover` | Discover code patterns that look like bugs but aren't covered by shared patterns. |
 | `analysis_performance` | Performance analysis: bottlenecks, complexity hotspots, slow paths. |
-| `analysis_report` | Generate a structured analysis report from findings and persist in Honcho. |
+| `analysis_report` | Generate a structured analysis report from findings and persist in the local memory. |
 | `analysis_review` | Automated code review between git refs: diff + security + complexity delta. |
 | `analysis_risk` | Multi-factor risk assessment: dependency + complexity + deadcode + security + hotspots. |
 | `analysis_security` | Security analysis: orphaned error handlers, vulnerability patterns, anti-patterns. |
@@ -151,65 +151,68 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
-## [0.6.10] — 2026-11-20
+## [0.6.13] — 2026-12-01
 
-### 🔒 Hermes-Katalog-Review (PR #157391) — 4 Blocker + 2 Empfehlungen
+### 🔴 Zwei Befunde an derselben Stelle: der zweite verschwand still
 
-Alle vier blockierenden Punkte aus dem Review von `teknium1` (gegen `e4bce1dd`,
-v0.6.6) sind umgesetzt, dazu beide Empfehlungen.
+Der Duplikat-Schlüssel in `BugHuntSession.add_finding` war
+`file + line + pattern_id` — **ohne den Titel**. Zwei verschiedene Befunde an
+derselben Datei/Zeile galten damit als derselbe Eintrag: der zweite wurde nicht
+gespeichert, der Aufrufer bekam die `finding_id` des ersten zurück — mit
+`status: open`, also wie ein neuer Eintrag. Einziges Symptom: `total_findings`
+stieg nicht. In einer Runde hat das zwei Befunde gekostet (der P2-Sammelbefund
+überschrieb den Direction-Enum-Befund).
 
-- **Schema-Dateien sind wieder im Repo** (Punkt 1): Das `.gitignore`-Muster `data/`
-  ignorierte auch `bughunt/data/` und `research/data/`. `collect()` sah damit nur die
-  analysis-Domäne — der research-Dispatcher hatte für Katalog-Nutzer keine Ops und
-  bughunt/research registrierten nicht. Muster auf `/data/` verengt (plus
-  `/data/sessions/`, `/data/patterns/`), beide `tool_schemas.json` versioniert.
-  `bughunt/data/patterns_data.json` war schon getrackt (Built-in-Patterns = Code).
-- **research-Domäne vervollständigt**: `research/data/tool_schemas.json` enthielt nur
-  9 der 17 Tools — `research_verify`, `_delete`, `_tag`, `_auto`, `_compare`,
-  `_merge`, `_export_all`, `_schedule` waren für den Dispatcher unsichtbar. Jetzt 50
-  Tools overall (20 analysis + 13 bughunt + 17 research), Registry und README
-  entsprechend neu erzeugt.
-- **`bug_hunt_export` ist confined** (Punkt 2): Der `output`-Pfad kam vom Modell und
-  wurde mit `mkdir(parents=True)` überall angelegt — inklusive Shell-RCs und
+Jetzt:
 
-## [0.6.9] — 2026-11-19
+- Der Titel (whitespace-/case-normalisiert) gehört zum Schlüssel. Zwei Befunde
+  an derselben Stelle mit unterschiedlichem Titel sind zwei Einträge.
+- Ein echtes Duplikat meldet sich: `created: false`, `duplicate: true`, der
+  Status des bestehenden Eintrags und ein Hinweis, den Titel zu variieren —
+  statt eines scheinbaren Erfolgs.
+- Letzte Sicherung gegen eine zufällig doppelte `uuid8`: die ID wird neu
 
-### 🐛 Live-Debug aller 42 Tools: stille Nullen, Alias-Totpunkt, UnboundLocal
+## [0.6.12] — 2026-11-23
 
-Alle 42 Ops wurden ueber die echte Registrierung aufgerufen
-(``scripts/debug_all_tools.py``) und zusaetzlich gegen echtes code_intel
-(``scripts/e2e_code_intel_probe.py``). Die Unit-Suite war gruen — diese Bugs
-kamen alle als *success mit leeren Feldern* zurueck.
+### 🔴 Migration liess den Altbestand liegen, sobald das Ziel existierte
 
-- **Alias-Layer war toter Code.** ``code_symbols`` & Co. wurden nur an 2 von
-  ~50 Stellen auf die Namespace-Dispatcher umgeschrieben, und
-  ``registry_is_available()`` fragte die lokale Registry — dort steht ein
-  Host-Tool nie, das Praedikat war also immer ``False``. Folge:
-  ``Unknown tool: code_symbols``, von den Analysis-Tools als 0 Symbole / 0
-  Findings ausgegeben. Jetzt zentral in ``Registry.dispatch()`` (deckt
-  ``_call_tool``, ``_call_tool_direct`` und direkte Dispatch-Aufrufe ab) plus
-  Fallback nach einem ``Unknown tool``; ``shared/tool_alias.py`` prueft die
-  echte Host-Registry.
-- **``_raw`` wird mitgesendet.** code_intel liefert ohne ``_raw`` ein rich-Panel
-  (kein JSON). ``_call_tool`` setzt es jetzt und faellt bei ``TypeError`` je
+`migrate_legacy_root()` brach ab, wenn `~/.hermes/plugin-data/agentiker-scout` schon
+existierte — ohne Warnung. Betroffen war der Normalfall: Das neue Wurzelverzeichnis
+entsteht beim ersten Start mit neuem Code, der alte Store füllt sich danach weiter
+(beobachtet: Session vom 25.11. unter `data/scout`, während `plugin-data` seit dem 20.11.
+bestand). Folge: Sessions, Recherchen und Custom-Patterns waren unsichtbar, obwohl sie
+auf der Platte lagen.
 
-## [0.6.8] — 2026-11-19
+- Ziel fehlt weiterhin: ganzes Verzeichnis verschieben.
+- Ziel existiert: fehlende Dateien einzeln nachziehen; nichts überschreiben (die Datei im
+  Ziel gilt als die neuere Quelle und der Konflikt bleibt mit Warnung liegen), leere
+  Verzeichnisse aufräumen.
+- `bug_hunt_history` ignoriert Hermes' eigene Session-ID (`local-…`), die als Argument
+  durchgereicht wird — vorher antwortete das Tool immer mit „Session … nicht gefunden".
 
-### 🔌 Hint folgt dem echten Bridge-Status
+### 🔴 Brücke zu code_intel: JSON-Schalter statt wirkungslosem `_raw`
 
-`tools.tool_search.enabled: off` setzt alle Plugin-Tools eager — dann existiert
-`tool_call` nicht mehr. Der Intent-Hint hatte den Bridge-Block aber an
-`namespaces_enabled()` gekoppelt (das nur die *Namensform* bestimmt) und nannte
-weiter `tool_call(...)`: ein toter Tool-Name im Prompt, bei jedem Code-/Bug-
-Intent.
 
-- `_tool_search_active()` fragt jetzt `should_activate(load_config_readonly(), …)` —
-  der Hint baut den Aufrufblock nur, wenn Hermes die Bridge tatsächlich aktiviert hat.
-- Der Cache-Key von `_contexts_for_mode()` enthält beide Dimensionen
-  (Namensform + Bridge-Status); ein Umschalten zur Laufzeit lässt keine toten
-  Namen stehen.
-- Test `test_eager_hints_have_no_bridge_payload` deckt den eager-Fall ab; die
-  bestehenden Hint-Tests mocken den Bridge-Status statt ihn zu erben.
+## [0.6.11] — 2026-11-23
+
+### 🐛 Interop: `analysis(op=deadcode|security)` erreichte code_intel nicht
+
+Befund aus Bughunt Runde 5 (code_intel): Beide Ops lieferten
+`Unknown tool: code_unused_finder`. Der Alias existiert seit der Fusion
+(`shared/tool_alias.py`), der Fallback in `registry.dispatch` ebenfalls —
+trotzdem kam kein Ergebnis.
+
+- **Ursache:** `PluginContext.dispatch_tool` ruft
+  `tools.registry.dispatch(name, args, scope=<eigener Plugin-Scope>)`. Ein
+  fremdes Plugin-Tool (code_intel) liegt in einem anderen Scope und ist
+  darüber grundsätzlich nicht erreichbar — jeder Dispatch endet in
+  `Unknown tool`. Alias und Fallback liefen beide in denselben Scope-Fehler.
+- **Fix:** `Registry._dispatch_hermes_tool` dispatcht zuerst über die
+  Host-Registry **ohne** Plugin-Scope (`tools.registry.registry.dispatch`)
+  und nutzt den Context nur noch als Rückfallebene. Ist
+  `tools.registry` auf das Plugin selbst geshimt (Tests), wird der Host-Pfad
+  übersprungen statt in eine Rekursion zu laufen.
+- **Nebenbefund gleicher Klasse:** `shared/paths.py::_hermes_home()` fragte
 
 <!-- END README_AUTO -->
 
@@ -297,7 +300,7 @@ cd ~/.hermes/plugins/agentiker-scout
                        │
            ┌───────────▼───────────┐
            │  Persistence          │
-           │  • Honcho (Sessions)  │
+           │  • fts5 memory        │
            │  • JSON (Research)    │
            │  • SQLite (Patterns)  │
            └───────────────────────┘

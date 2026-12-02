@@ -136,7 +136,7 @@ _INTENT_SPECS: dict[str, tuple[str, list[tuple[str, str, str, str]]]] = {
         ("research", "start", "query, depth, pattern", "Recherche starten"),
         ("research", "save", "id, summary, findings", "Ergebnisse speichern"),
         ("research", "search", "query", "Lokale Recherchen durchsuchen"),
-        ("research", "synthesize", "query", "Honcho-Synthese"),
+        ("research", "synthesize", "query", "lokale Synthese"),
         ("research", "update", "id, findings", "Recherche fortschreiben"),
         ("research", "status", "id", "Fortschritt prüfen"),
     ]),

@@ -233,11 +233,11 @@ class TestOrphanPlans:
 
 
 # ---------------------------------------------------------------------------
-# Honcho-Erkennung
+# Memory-Erkennung
 # ---------------------------------------------------------------------------
 
 
-def test_honcho_check_returns_false_on_registry_error(monkeypatch):
+def test_memory_check_returns_false_on_error(monkeypatch):
     from scout.shared.registry import registry
 
     def _boom(*_a, **_kw):
@@ -245,7 +245,7 @@ def test_honcho_check_returns_false_on_registry_error(monkeypatch):
 
     monkeypatch.setattr(registry, "get_entry", _boom, raising=True)
 
-    assert search_mod._check_honcho_available() is False
+    assert search_mod._memory_available() is False
 
 
 # ---------------------------------------------------------------------------

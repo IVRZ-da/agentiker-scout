@@ -98,7 +98,7 @@ def inject_subagent_steering() -> str:
         "- `analysis_inspect(path, depth)` — multi-step code inspection\n"
         "- `analysis_architecture(path)` — full architecture analysis\n"
         "- `analysis_deadcode(path)` — dead code detection\n"
-        "- `analysis_report(scope, findings)` — persist in Honcho\n\n"
+        "- `analysis_report(scope, findings)` — persist im fts5-memory\n\n"
         "**Manual code-intel tools (prefer over grep/read_file):**\n"
         "- `code_symbols` / `code_capsule` / `code_overview` — understand file structure\n"
         "- `code_definition` / `code_references` / `code_callers` — navigate code\n"
@@ -106,5 +106,5 @@ def inject_subagent_steering() -> str:
         "- `code_cycle_detector` / `code_dependency_graph` — architecture analysis\n"
         "- `code_unused_finder` — dead code detection\n"
         "- `code_complexity` / `code_hot_paths` — performance hotspots\n\n"
-        "Results are automatically tracked and persisted in Honcho for future reference."
+        "Results are automatically tracked and persisted im fts5-memory for future reference."
     )
