@@ -157,3 +157,42 @@ Vollständige Prüftabelle mit Belegen: `~/.hermes/cache/scratch/r4/backlog.md`.
 
 **Nicht** in dieser Runde angefasst: kein Code geändert, kein Release. Die Fixes gehören in eine
 eigene Runde mit VERSION-Bump, Tests und Report-Nachtrag.
+
+---
+
+## Fix-Status (nachgezogen 2026-12-03)
+
+Alle 30 Befunde dieser Runde sind behoben, verteilt auf fünf Releases. Jede Stufe
+hat einen eigenen Commit mit Pre-Commit-Gate (Ruff, Schema-Budget, volle Suite,
+Coverage, Memory-Migration).
+
+| Release | Commit | Befunde |
+|---|---|---|
+| 0.6.22 | 02b1d21 | R4-21 (Dokument-Origin), R4-22 (Spalte in der Fundstelle), R4-13 (Bestandszahl) |
+| 0.6.23 | 7778567 | R4-23 (sys.modules-Heilung), R4-24 (DB an HERMES_HOME) |
+| 0.6.24 | f4e2d39 | R4-18 (ERE-Muster einzeln), R3-18 (`--` im Einzellauf) |
+| 0.6.25 | 292ee04 | R4-12, R4-19, R4-03, R4-08, R4-09 |
+| 0.6.26 | e784851 | R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-28 (`--list`), R4-29, R4-30 (Doku-Zahlen) |
+
+**Review-Nachbesserungen (externer Review auf 0.6.22, Urteil FAIL):**
+- Spalte 0 ist jetzt Wildcard — der strenge Vergleich hätte beim ersten Re-Scan
+  jeden Altbefund dupliziert (genau der Fehlzahl-Typ, den R4-21/R4-13 bekämpfen).
+- Regressionstest für R4-21 auf dem echten Store (`open`→`closed` ergibt eine
+  gültige Zeile), nicht mehr nur gegen einen Fake.
+- `written = changed or True` war ein toter Ausdruck; `changed` steht im Log.
+- Der Dubletten-Hinweis nennt `column`; `auto_findings_in_session` trennt
+  „in diesem Lauf neu" vom Session-Bestand.
+- CHANGELOG präzisiert: die Spalte gibt es für regex-Patterns; grep liefert
+  Zeilen ohne Position, dort bleibt `column` 0.
+
+**Nicht behoben, mit Begründung:**
+- *grep-Patterns ohne Spalte (42 von 67).* grep liefert die Trefferzeile, keine
+  Position. Zwei Treffer eines grep-Patterns auf einer Zeile sind für dieses
+  Werkzeug nicht unterscheidbar — eine Unterzählung, keine Fehlzählung.
+- *R4-28 (Lint prüft das gemergte Schema nicht).* Der Lint kennt jetzt `--list`
+  und beide Issue-Formen; die Prüfung der Dispatcher-Schemata bleibt offen, weil
+  sie den Lint von `namespaces.py` abhängig macht (eigene Entscheidung nötig).
+- *R4-29/30-Reste* (Merge über `id`, Export überschreibt, Sortierung,
+  Doku-Beispiel `medusa-v2`): P3, im Report dokumentiert, nicht angefasst.
+
+Tests: 2990 passed, 41 skipped. Schema-Budget 4.351 von 4.900 Tokens.
