@@ -166,6 +166,16 @@ def track_tool_call(**kwargs: Any) -> None:
     if not tool_name:
         return
 
+    # R4-02: in der Default-Oberflaeche ruft Hermes den Dispatcher `analysis`
+    # mit `op` im Argument. Ohne diese Aufloesung startete keine Session und
+    # kein Aufruf wurde getrackt — die Fixes aus Runde 3 wirkten nur mit
+    # SCOUT_NAMESPACES=0.
+    if tool_name == "analysis":
+        args = kwargs.get("args")
+        op = args.get("op") if isinstance(args, dict) else ""
+        if op:
+            tool_name = f"analysis_{op}"
+
     _start_session_if_needed(tool_name, kwargs.get("args"))
 
     if not _analysis_session.active:

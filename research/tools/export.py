@@ -402,8 +402,12 @@ def research_merge(args: dict, **kwargs) -> str:
 def research_export_all(args: dict, **kwargs) -> str:
     """Exportiert ALLE gespeicherten Recherchen als Bundle."""
     export_format = args.get("format", "json")
+    # R4-25: das Schema bewirbt markdown und text, der Handler lehnte text ab
+    # und konnte json/csv, die das Schema nicht nannte.
+    if export_format == "text":
+        export_format = "markdown"
     if export_format not in ("json", "markdown", "csv"):
-        return _err("format muss 'json', 'markdown' oder 'csv' sein")
+        return _err("format muss 'json', 'markdown', 'csv' oder 'text' sein")
 
     results = _list_results()
     if not results:

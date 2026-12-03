@@ -1,5 +1,71 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.26] — 2026-12-03
+
+### Vertrag und Rest (R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-29)
+
+**R4-01 — `evidence` ist ein eigener Parameter.** `bug_hunt_finding` schrieb die
+Beschreibung zweimal (in `description` und `evidence`); der Report druckte sie
+als Beweis. `evidence` ist jetzt deklariert und mit Default auf `description`
+rueckwaerts-kompatibel. Damit das 8er-Budget haelt, faellt `pattern_id` aus der
+Parameterliste (der Scan-Runner setzt es intern).
+
+**R4-02 — die Hooks verstehen den Dispatcher.** Hermes ruft `bughunt` und
+`analysis` mit `op`; die Hooks matchten nur `bug_hunt_*`/`analysis_*`. Der
+Tracker blieb leer und die F3-Auto-Findings feuerten nie. `_dispatcher_tool_name`
+loest `bughunt` + `op=scan` in `bug_hunt_scan` auf, `track_tool_call` macht
+dasselbe fuer `analysis`.
+
+**R4-04 — Obergrenze fuer automatische Findings.** Ein Preset-Lauf legte 5264
+Eintraege an (3,7 MB Session). `MAX_AUTO_FINDINGS = 500`; was der Cap
+weggelassen hat, steht als `findings_truncated` im Ergebnis.
+
+**R4-05 — das gemergte Schema behaelt ein eindeutiges Enum.** Vorher fiel ein
+Enum weg, sobald auch nur ein Op keins deklarierte — `bughunt.category` bot
+dadurch gar keine Werte. Jetzt wird nur bei *unterschiedlichen* Enums entfernt.
+
+**R4-14/15 — Zaehlungen und Hinweise.** `bug_hunt_list` zaehlt nach dem Filter
+(vorher 3x P0 im Kopf, 0 offene in der Liste); die Instruction nennt
+`bughunt(op=...)` statt der Legacy-Namen.
+
+**R4-17 — `sys.path` bleibt sauber**, wenn kein Plugin-Pfad funktioniert hat:
+die selbst gesetzten Eintraege werden zurueckgenommen.
+
+**R4-20 — `scan_language="javascript"` liefert Patterns.** Die Sprach-Map kannte
+JavaScript nicht (0 Patterns, waehrend TypeScript 62 bekam).
+
+**R4-25/26 — Schema und Handler stimmen ueberein.** `research_export_all`
+akzeptiert `text` (Alias fuer markdown) und bewirbt jetzt json/markdown/csv/text;
+`research_schedule` versteht `24h`/`7d`/`30d` neben daily/weekly/monthly.
+
+**R4-27 — `load_session` prueft die Form.** Eine Datei mit `[]` oder
+`findings: null` warf `AttributeError` aus dem Tool; jetzt `None` mit Log.
+
+**R4-29 — Serialisieren im try**, der eigene Store wird auch bei nicht
+serialisierbarem Payload geschlossen (fd-Leak).
+
+### Review-Nachbesserungen (Stufe 1, Commit 02b1d21)
+
+- **Spalte 0 ist Wildcard.** Der strenge Spalten-Vergleich haette beim ersten
+  Re-Scan fuer jeden Altbefund ein Duplikat angelegt — genau der Fehlzahl-Typ,
+  den R4-21/R4-13 bekaempfen. `column == 0` (Alt-Finding, grep-Treffer ohne
+  Position) matcht jede Spalte.
+- **`written` ist ehrlich `True`**, `changed` steht im Debug-Log statt als
+  toter Ausdruck.
+- **Regressionstest auf dem echten Store**: `open` → `closed` auf einem Origin
+  ergibt genau eine gueltige Zeile (vorher nur gegen einen Fake getestet).
+- Der Dubletten-Hinweis nennt `column`, `auto_findings_in_session` liefert den
+  Session-Bestand getrennt von „in diesem Lauf neu".
+- CHANGELOG praezisiert: die Spalte gibt es fuer regex-Patterns; grep liefert
+  Zeilen ohne Position, dort bleibt `column` 0 (zwei Treffer auf einer Zeile
+  sind fuer grep nicht unterscheidbar).
+
+Nebenbei: der geteilte README-Generator (`~/.hermes/scripts/generate_readme_base.py`)
+schnitt jeden Changelog-Eintrag hart nach 20 Zeilen ab — mitten im Satz. Er
+kürzt jetzt an der letzten Leerzeile davor.
+
+Tests: 2990 passed, 41 skipped (+21 in `tests/test_r4_fix_stufe5.py`).
+
 ## [0.6.25] — 2026-12-03
 
 ### Statuskanal und Zaehlungen sagen die Wahrheit (R4-12, R4-19, R4-03, R4-08, R4-09)

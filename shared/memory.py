@@ -129,19 +129,28 @@ def _load_store_cls() -> Any:
         first_error = exc
 
     _drop_broken_module()
-    for root in _plugin_roots():
-        entry = str(root)
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
-        try:
-            from fts5_memory.store import Store
+    added_entries: list[str] = []
+    try:
+        for root in _plugin_roots():
+            entry = str(root)
+            if entry not in sys.path:
+                sys.path.insert(0, entry)
+                added_entries.append(entry)
+            try:
+                from fts5_memory.store import Store
 
-            logger.debug("scout.memory: fts5_memory ueber %s geladen", entry)
-            return Store
-        except ImportError:
-            continue
-
-    raise ImportError(f"fts5_memory nicht importierbar: {first_error}")
+                logger.debug("scout.memory: fts5_memory ueber %s geladen", entry)
+                return Store
+            except ImportError:
+                continue
+        raise ImportError(f"fts5_memory nicht importierbar: {first_error}")
+    finally:
+        # R4-17: nur die Pfade zuruecknehmen, die wir selbst gesetzt haben und
+        # die nicht gebraucht wurden. Bei Erfolg bleibt der Pfad stehen — das
+        # geladene Paket kann spaeter weitere Submodule importieren.
+        for entry in added_entries:
+            if "fts5_memory" not in sys.modules and entry in sys.path:
+                sys.path.remove(entry)
 
 
 def _open_store(read_only: bool = False) -> Any:
@@ -226,9 +235,12 @@ def persist(domain: str, payload: dict, *, store: Any = None) -> bool:
         _warn_once("kein fts5-Store verfuegbar — Persistenz faellt aus")
         return False
 
-    content = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    origin = f"scout/{domain}/{_session_key(payload)}"
+    content = None
     try:
+        # R4-29: serialisieren IM try. Ein nicht serialisierbarer Payload warf
+        # vorher am finally vorbei — der Store blieb offen (fd-Leak).
+        content = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        origin = f"scout/{domain}/{_session_key(payload)}"
         # R4-21: ein Origin ist ein DOKUMENT (eine Session/ein Lauf), kein
         # Append-Log. `add()` dedupliziert nur ueber (hash, origin) — ein
         # geaenderter Stand auf demselben Origin legte eine ZWEITE gueltige
@@ -238,10 +250,12 @@ def persist(domain: str, payload: dict, *, store: Any = None) -> bool:
             {origin: [{"content": content, "source": "memory", "scope": domain}]})
         changed = sum(int(stats.get(k, 0) or 0)
                       for k in ("added", "removed", "superseded", "reactivated"))
-        # Kein Delta heisst: der Stand IST bereits gespeichert. `False` hier
-        # haette on_session_end "Write fehlgeschlagen" loggen lassen und die
-        # Session fuer einen Retry offen gehalten, der nichts aendern kann.
-        written = changed or True
+        if not changed:
+            logger.debug("scout.memory: %s unveraendert (Stand bereits gespeichert)", origin)
+        # Kein Delta heisst: der Stand IST bereits gespeichert. Das ist Erfolg,
+        # kein Fehlschlag — `False` hier haette on_session_end ewig retrien
+        # lassen, ohne dass ein Retry etwas aendern koennte.
+        written = True
     except Exception as exc:  # noqa: BLE001 - Persistenz darf nichts kippen
         _warn_once(f"write fuer {domain} fehlgeschlagen: {exc}")
         written = None

@@ -190,6 +190,14 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        # R4-27: die Datei kam ungeprueft in from_dict. Eine Liste oder ein
+        # `findings: null` warf danach AttributeError/TypeError aus dem Tool.
+        if not isinstance(data, dict):
+            logger.warning("Session %s hat keine Objektform (%s)", session_id, type(data).__name__)
+            return None
+        if not isinstance(data.get("findings", []), list):
+            logger.warning("Session %s: findings ist keine Liste", session_id)
+            return None
         return BugHuntSession.from_dict(data)
     except (json.JSONDecodeError, KeyError) as e:
         logger.warning("Failed to load session %s: %s", session_id, e)

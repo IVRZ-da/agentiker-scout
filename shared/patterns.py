@@ -106,6 +106,10 @@ def get_patterns_for_analysis(scan_language: str = "") -> list[dict]:
 
     lang_map = {
         "python": {"py"},
+        # R4-20: JavaScript ist eine eigene Sprache, kein TS-Anhaengsel. Ohne
+        # den Eintrag war `valid_exts` leer und ein `scan_language="javascript"`
+        # (das graph_patterns selbst ableitet) lieferte 0 Patterns.
+        "javascript": {"js", "jsx", "mjs", "cjs"},
         "typescript": {"ts", "tsx", "js", "jsx"},
         "go": {"go"},
         "rust": {"rs"},

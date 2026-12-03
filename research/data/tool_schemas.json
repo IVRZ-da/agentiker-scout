@@ -173,10 +173,12 @@
           "format": {
             "type": "string",
             "enum": [
+              "json",
               "markdown",
+              "csv",
               "text"
             ],
-            "description": "markdown keeps headings, text is plain.",
+            "description": "Output format: json, markdown, csv or text (alias for markdown).",
             "default": "markdown"
           }
         },
@@ -313,7 +315,7 @@
           },
           "interval": {
             "type": "string",
-            "description": "Interval such as 24h or 7d.",
+            "description": "Interval: daily/weekly/monthly or 24h/7d/30d.",
             "default": "24h"
           },
           "max_sources": {

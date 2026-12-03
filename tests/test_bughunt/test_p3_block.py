@@ -286,14 +286,17 @@ def test_fix_schema_no_longer_promises_a_status_change():
 def test_schemas_declare_the_parameters_the_handlers_read():
     """B11: undeklarierte Lese-Parameter — deklarieren oder den Code entfernen.
 
-    `finding`s status/suggested_fix/evidence und `pattern`s filter_pattern_id/
+    `finding`s status/suggested_fix/pattern_id und `pattern`s filter_pattern_id/
     auto_deduce wurden aus dem Code entfernt (Status setzt triage, den Fix
-    fix, den Codeauszug description) — das 8er-Parameter-Budget bleibt so
-    eingehalten. history liest path/symbol und deklariert sie jetzt.
+    fix, pattern_id der Scan-Runner) — das 8er-Parameter-Budget bleibt so
+    eingehalten. `evidence` ist seit R4-01 deklariert: ohne eigenen Parameter
+    speicherte der Handler die Beschreibung doppelt und der Report druckte sie
+    als Beweis. history liest path/symbol und deklariert sie.
     """
     finding = _schema("bug_hunt_finding")["parameters"]["properties"]
     assert "category" in finding
-    for removed in ("status", "suggested_fix", "evidence"):
+    assert "evidence" in finding
+    for removed in ("status", "suggested_fix", "pattern_id"):
         assert removed not in finding, removed
     assert len(finding) <= 8
     history = _schema("bug_hunt_history")["parameters"]["properties"]

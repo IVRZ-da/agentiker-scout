@@ -204,6 +204,21 @@ def _map_security_severity(sev: str) -> str:
 # Hook: on_post_tool_call (erweitert)
 # ======================================================================
 
+def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
+    """Loest den Dispatcher-Namen in den Legacy-Namen auf (R4-02).
+
+    Hermes ruft im Default ``bughunt`` mit ``op`` im Argument. Der Hook matchte
+    nur ``bug_hunt_*``/``code_*`` — der Tracker blieb leer und die
+    F3-Auto-Findings feuerten nie. Aus ``bughunt`` + ``op=scan`` wird
+    ``bug_hunt_scan``.
+    """
+    if tool_name == "bughunt":
+        op = args.get("op") if isinstance(args, dict) else ""
+        if op:
+            return f"bug_hunt_{op}"
+    return tool_name
+
+
 def on_post_tool_call(**kwargs: Any) -> None:
     """Track code_* and bug_hunt_* tool calls for the active session.
 
@@ -218,6 +233,8 @@ def on_post_tool_call(**kwargs: Any) -> None:
         return
 
     tool_name = kwargs.get("tool_name", "")
+    # R4-02: Dispatcher + op -> Legacy-Name (siehe _dispatcher_tool_name).
+    tool_name = _dispatcher_tool_name(tool_name, kwargs.get("args"))
     if not tool_name.startswith(("code_", "bug_hunt_", "mcp_chrome_devtools_")):
         # 🔴 F3: Auch analysis_security verarbeiten
         if tool_name != "analysis_security":

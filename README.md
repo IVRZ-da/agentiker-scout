@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3019%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3031%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.25
+**Version:** 0.6.26
 
-**Tests:** 3019 tests
+**Tests:** 3031 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.26] — 2026-12-03
+
+### Vertrag und Rest (R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-29)
+
+**R4-01 — `evidence` ist ein eigener Parameter.** `bug_hunt_finding` schrieb die
+Beschreibung zweimal (in `description` und `evidence`); der Report druckte sie
+als Beweis. `evidence` ist jetzt deklariert und mit Default auf `description`
+rueckwaerts-kompatibel. Damit das 8er-Budget haelt, faellt `pattern_id` aus der
+Parameterliste (der Scan-Runner setzt es intern).
+
+**R4-02 — die Hooks verstehen den Dispatcher.** Hermes ruft `bughunt` und
+`analysis` mit `op`; die Hooks matchten nur `bug_hunt_*`/`analysis_*`. Der
+Tracker blieb leer und die F3-Auto-Findings feuerten nie. `_dispatcher_tool_name`
+loest `bughunt` + `op=scan` in `bug_hunt_scan` auf, `track_tool_call` macht
+dasselbe fuer `analysis`.
+
+**R4-04 — Obergrenze fuer automatische Findings.** Ein Preset-Lauf legte 5264
+Eintraege an (3,7 MB Session). `MAX_AUTO_FINDINGS = 500`; was der Cap
+weggelassen hat, steht als `findings_truncated` im Ergebnis.
+
+
 ## [0.6.25] — 2026-12-03
 
 ### Statuskanal und Zaehlungen sagen die Wahrheit (R4-12, R4-19, R4-03, R4-08, R4-09)
@@ -169,8 +190,6 @@ Treffer lieferte, las sich als vollstaendig. Die Trefferzeile traegt jetzt
 „UNVOLLSTAENDIG (timeout)", `batch_grep_scans` gibt den Statuskanal zurueck und
 das Scan-Ergebnis enthaelt `scan_status` plus `incomplete`.
 
-**R4-03 — ein kaputter Dateiglob lieferte stille 0 Treffer.** `[a-` wurde zum
-Literal escaped und traf nie eine Datei. `_glob_is_valid` erkennt
 
 ## [0.6.24] — 2026-12-03
 
@@ -187,31 +206,6 @@ datei 'total = 3'   Patterns {X_digit: \d, Y_eq: =}
 datei 'a b'         Pattern 'a[[:space:]]b'
   0 Treffer, status={} — grep -E findet die Zeile               VERSCHLUCKT
 ```
-
-Muster mit ERE-Konstrukten, die `re` anders liest (`[[:`, `\d`, `\D`, `\s`,
-`\S`, `\<`, `\>`, `\p{`, `\P{`, `\z`), laufen jetzt in einem eigenen
-grep-Aufruf. Dort ist die Zuordnung eindeutig, und der `re`-Nachfilter faellt
-weg (`_assign(..., check_regex=False)`). Alle anderen Patterns bleiben im
-
-## [0.6.23] — 2026-12-03
-
-### Persistenz haelt Prozess und Profil (R4-23, R4-24)
-
-**R4-23 — ein halb installiertes `fts5_memory` legte die Persistenz prozessweit
-still.** Scheitert `from fts5_memory.store import Store`, weil das Paket an einem
-falschen Ort liegt, bleibt der Paketeintrag trotzdem in `sys.modules` — mit dem
-`__path__` des abgelehnten Verzeichnisses. Jeder weitere Versuch scheitert dann
-auch dann, wenn `~/.hermes/plugins/fts5_memory/store.py` existiert (gemessen:
-zweiter Import `ModuleNotFoundError` trotz vorhandenem `store.py`). `_drop_broken_module()`
-verwirft jetzt genau diesen Zustand, bevor der Zweitversuch ueber die
-Plugin-Pfade laeuft; ein gesundes Paket bleibt unangetastet.
-
-**R4-24 — fremdes `HERMES_HOME` schrieb in die Produktions-DB.** `_plugin_roots()`
-faellt bei fehlendem Plugin-Verzeichnis auf `~/.hermes/plugins` zurueck, und
-`fts5_memory.DEFAULT_DB` ist hartkodiert. Ein Lauf mit frischem oder abweichendem
-Profil haette damit die Wissensbasis des Default-Profils beschrieben. `_store_kwargs()`
-bindet den Store jetzt an `HERMES_HOME/fts5_memory/memory.db`, sobald die Variable
-gesetzt ist; ohne `HERMES_HOME` bleibt der Store-Default.
 
 
 <!-- END README_AUTO -->

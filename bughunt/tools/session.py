@@ -43,9 +43,9 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
         "focus_areas": focus_areas, "status": "open", "findings_count": 0,
         **plan_info,
         "instruction": (
-            "Möchtest du automatische Scans ausführen? Rufe bug_hunt_scan() auf mit "
-            "Pattern-IDs wie ['security'] oder ['S001', 'C001']. Oder füge manuell "
-            "Findings via bug_hunt_finding() hinzu."
+            "Möchtest du automatische Scans ausführen? Rufe bughunt(op='scan', "
+            "session_id=..., patterns=['security'] oder ['S001','C001']) auf. "
+            "Oder erfasse Findings manuell mit bughunt(op='finding', ...)."
         ),
     })
 
@@ -73,10 +73,14 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     finding = core.Finding(
         title=title, severity=severity, category=category,
         file=args.get("file", ""), line=args.get("line", 0),
-        description=args.get("description", ""), evidence=args.get("description", ""),
-        pattern_id=args.get("pattern_id", ""),
-        # B11/R5: status setzt bug_hunt_triage, den Fix-Vorschlag bug_hunt_fix —
-        # als Parameter hier mitzuzaehlen sprengte das 8er-Budget ohne Mehrwert.
+        # R4-01: evidence ist ein eigener Parameter. Vorher wurde description
+        # doppelt gespeichert und der Report druckte die Beschreibung als Beweis.
+        description=args.get("description", ""),
+        evidence=args.get("evidence") or args.get("description", ""),
+        # B11/R5: status setzt bug_hunt_triage, den Fix-Vorschlag bug_hunt_fix,
+        # pattern_id der Scan-Runner — als Parameter hier mitzuzaehlen sprengte
+        # das 8er-Budget ohne Mehrwert (R4-01 tauscht pattern_id gegen evidence).
+        pattern_id="",
         suggested_fix="", status="open",
     )
     finding_id, created = session.add_finding_unique(finding)
@@ -98,8 +102,8 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         payload["status"] = existing.get("status", "open")
         payload["duplicate"] = True
         payload["note"] = (
-            "an identical finding (same file, line, pattern_id and title) already "
-            "exists — nothing was stored. Vary the title to add a separate finding."
+            "an identical finding (same file, line, column, pattern_id and title) "
+            "already exists — nothing was stored. Vary the title to add a separate finding."
         )
     return base._ok(payload)
 
@@ -117,9 +121,16 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
         severity=args.get("severity"), status=args.get("status"),
         category=args.get("category"), file=args.get("file"),
     )
+    # R4-14: die Zaehlungen gehoeren zum Filter. Vorher standen im Kopf 3x P0,
+    # waehrend die Liste (status=false_positive) drei geschlossene Eintraege zeigte.
+    counts = {s: 0 for s in ("P0", "P1", "P2", "P3", "INFO")}
+    for f in findings:
+        sev = f.get("severity", "P3")
+        if sev in counts:
+            counts[sev] += 1
     return base._ok({"session_id": session_id, "findings": findings,
                 "count": len(findings), "total": len(session.findings),
-                "counts_by_severity": session.findings_count()})
+                "counts_by_severity": counts})
 
 
 def bug_hunt_close(args: dict, **kwargs) -> str:

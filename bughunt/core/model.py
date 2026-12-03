@@ -153,10 +153,16 @@ class BugHuntSession:
         has_id_fields = bool(finding.file or finding.pattern_id)
         if has_id_fields:
             for existing in self.findings:
+                existing_col = int(existing.get("column", 0) or 0)
+                new_col = int(finding.column or 0)
                 if (existing.get("file") == finding.file
                         and existing.get("line") == finding.line
                         # R4-22: gleiche Zeile, andere Spalte = anderer Fund.
-                        and int(existing.get("column", 0) or 0) == int(finding.column or 0)
+                        # Spalte 0 heisst "unbekannt" (Alt-Findings aus der Zeit
+                        # vor dem Feld, grep-Treffer ohne Position): sie ist
+                        # Wildcard, sonst legt der erste Re-Scan nach dem
+                        # Upgrade fuer jeden Altbefund ein Duplikat an.
+                        and (existing_col == new_col or existing_col == 0 or new_col == 0)
                         and existing.get("pattern_id") == finding.pattern_id
                         and _title_key(existing.get("title", "")) == key
                         and existing.get("status") not in

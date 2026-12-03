@@ -81,10 +81,6 @@
             "type": "string",
             "description": "Description."
           },
-          "pattern_id": {
-            "type": "string",
-            "description": "Pattern ID."
-          },
           "category": {
             "type": "string",
             "enum": [
@@ -100,6 +96,10 @@
               "typescript"
             ],
             "description": "Finding category. Values match the handler's FINDING_CATEGORIES."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "Evidence: the matched line or proof text. Falls back to description when empty."
           }
         },
         "required": [

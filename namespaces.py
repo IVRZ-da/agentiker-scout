@@ -166,13 +166,17 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
 
     for name, sets in enum_sets.items():
         nonempty = {s for s in sets if s}
-        # Konflikt, wenn Ops verschiedene Werte bewerben oder nur ein Teil
-        # ueberhaupt ein Enum deklariert. Dann lieber kein Enum als ein falsches.
-        if len(nonempty) > 1 or (nonempty and any(not s for s in sets)):
+        # R4-05: Konflikt nur, wenn Ops UNTERSCHIEDLICHE Enums bewerben. Deklariert
+        # genau ein Op ein Enum und die anderen gar keins (sie akzeptieren alles),
+        # ist das Enum des einen die richtige Auskunft — vorher fiel es weg und
+        # `bughunt.category` bot dem Aufrufer gar keine Werte an.
+        if len(nonempty) > 1:
             props[name].pop("enum", None)
             props[name]["description"] = (
                 props[name].get("description", "") + " (Werte je nach op)"
             ).strip()
+        elif nonempty:
+            props[name]["enum"] = sorted(next(iter(nonempty)))
     return {"type": "object", "properties": props}
 
 

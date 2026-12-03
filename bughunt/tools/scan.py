@@ -8,6 +8,11 @@ _VERIFIABLE_STATUSES = frozenset({"open", "triaged", "in_progress", "verified"})
 #: Endzustaende, die verify nicht mehr anfasst (und die als "settled" zaehlen).
 _SETTLED_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
 
+#: R4-04: Obergrenze automatischer Findings je Scan-Lauf. Ein Preset-Lauf gegen
+#: ein grosses Repo legte sonst Tausende Eintraege an und machte die Session
+#: (und jeden Report daraus) unbrauchbar.
+MAX_AUTO_FINDINGS = 500
+
 # ======================================================================
 # Phase 4: Advanced Tools
 # ======================================================================
@@ -95,16 +100,22 @@ def _pattern_matches_frameworks(pat, fw_list: list) -> bool:
     return any(fw in fw_list for fw in pat.frameworks)
 
 
-def _add_auto_findings(session, scan_result: dict, core) -> tuple[list, int]:
+def _add_auto_findings(session, scan_result: dict, core,
+                       max_findings: int = MAX_AUTO_FINDINGS) -> tuple[list, int]:
     """Fügt automatische Findings zur Session hinzu.
 
     R4-13: gibt ``(ids, duplicates)`` zurück. Vorher zählte der Aufrufer die
     *Versuche* — bei einem Re-Scan meldete der Handler „N Findings erfasst",
     während der Store nichts anlegte.
+
+    R4-04: hoechstens ``max_findings`` je Lauf. Ohne Cap legte ein Preset-Lauf
+    gegen das eigene Repo 5264 Findings an (Session 3,7 MB, davon 5058 aus
+    einem einzigen Pattern).
     """
     added = []
     duplicates = 0
-    for f_data in scan_result.get("auto_findings", []):
+    candidates = (scan_result.get("auto_findings") or [])[:max_findings]
+    for f_data in candidates:
         f = core.Finding(
             title=f_data["title"],
             severity=f_data["severity"],
@@ -143,6 +154,8 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # nicht wie ein neuer Fund aussehen; die Dubletten stehen daneben.
         "auto_findings_count": created,
         "duplicates": duplicates,
+        # R4-04: was der Cap weggelassen hat, wird benannt statt verschwiegen.
+        "findings_truncated": max(0, int(scan_result.get("auto_count", 0)) - len(added_findings)),
         "auto_findings": scan_result["auto_findings"][:20],
         "manual_scan_instructions": scan_result["manual_instructions"],
         # R4-19: Statuskanal durchreichen. `incomplete` ist die Kurzfassung
@@ -154,7 +167,7 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
             f"Automatische Scans: {created} Findings erfasst"
             + (f" ({duplicates} Dubletten uebersprungen)" if duplicates else "")
             + f". Manuelle Scans: {len(scan_result['manual_instructions'])} offen.\n"
-            f"Nutze bug_hunt_list(session_id='{session_id}') für Details."
+            f"Nutze bughunt(op='list', session_id='{session_id}') für Details."
         ),
     }
     if fw_profile:
@@ -229,6 +242,8 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         session_id, pattern_ids, resolved, added_findings,
         scan_result, summary, fw_profile, fw_list, duplicates
     )
+    # R4-13: der Bestand der Session steht getrennt von "in diesem Lauf neu".
+    result["auto_findings_in_session"] = len(session.findings)
     return base._ok(result)
 
 

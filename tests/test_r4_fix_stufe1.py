@@ -80,6 +80,34 @@ def test_legacy_findings_without_column_still_deduplicate():
     assert created is False
 
 
+def test_legacy_finding_matches_a_new_finding_with_real_column():
+    """Review-Befund 1: Spalte 0 ist Wildcard, sonst dupliziert der Re-Scan."""
+    session = BugHuntSession()
+    session.findings.append({"id": "old1", "title": "Secret", "file": "a.py",
+                             "line": 3, "pattern_id": "S020", "status": "open"})
+    _, created = session.add_finding_unique(
+        Finding(title="Secret", file="a.py", line=3, column=11, pattern_id="S020"))
+    assert created is False
+    assert len(session.findings) == 1
+
+
+def test_persist_replaces_open_with_closed_on_a_real_store(tmp_path):
+    """R4-21 Regressionstest auf dem echten Store (nicht auf einem Fake)."""
+    from fts5_memory.store import Store
+
+    store = Store(db_path=str(tmp_path / "memory.db"))
+    try:
+        assert memory.persist("bughunt", {"session_id": "probe-r4", "status": "open"},
+                              store=store) is True
+        assert memory.persist("bughunt", {"session_id": "probe-r4", "status": "closed"},
+                              store=store) is True
+        hits = store.search("probe-r4", limit=10, scope="bughunt")
+        statuses = [json.loads(h["content"]).get("status") for h in hits]
+        assert statuses == ["closed"], statuses
+    finally:
+        store.close()
+
+
 def test_regex_scan_reports_column():
     import tempfile
     from pathlib import Path
