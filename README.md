@@ -73,9 +73,9 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3031%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3031%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.26
+**Version:** 0.6.27
 
 **Tests:** 3031 tests
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.27] — 2026-12-03
+
+### Build-Fix — die Deklaration ließ sich nicht installieren (`setuptools.backends`)
+
+`pyproject.toml` nannte `build-backend = "setuptools.backends._legacy._Backend"`.
+Dieses Modul gibt es in setuptools nicht (auch nicht in 82.0.1) — jeder Wheel-Build
+brach in der Build-Isolation mit `ModuleNotFoundError: No module named
+'setuptools.backends'` ab. Der Plugin-Manager konnte die `python_dependencies`
+dadurch nicht installieren; das Umfeld jeder neuen Session blieb ohne `scout`.
+
+- `build-backend = "setuptools.build_meta:__legacy__"`, `requires = ["setuptools>=69", "wheel"]`.
+- Danach kam die zweite Schicht: die Flat-Layout-Autoerkennung brach mit "Multiple
+  top-level packages discovered" ab (`analysis`, `bughunt`, `research`, `shared`,
+  `data`, `skills`, `references`). Bewusst **kein** Code im Wheel
+  (`[tool.setuptools] packages = []`): Hermes lädt das Plugin aus seinem
+  Verzeichnis als Paket `scout`; eine Kopie in `site-packages` würde diese Fassung
+  verschatten und nach Updates veralteten Code ausliefern.
+- Verifiziert über den echten PM-Pfad: `pm.workspace._workspace_member` erzeugt
+  `plugin-sources/scout-6f7787d32f82a585` (genau der Pfad aus der Fehlermeldung),
+  `uv pip install` darauf installiert `scout 0.6.27` + `PyYAML` + `packaging`.
+
 ## [0.6.26] — 2026-12-03
 
 ### Vertrag und Rest (R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-29)
@@ -189,23 +210,6 @@ Severity-Breakdown und die Gruppen `severity`/`category`/`file` nutzen sie.
 Treffer lieferte, las sich als vollstaendig. Die Trefferzeile traegt jetzt
 „UNVOLLSTAENDIG (timeout)", `batch_grep_scans` gibt den Statuskanal zurueck und
 das Scan-Ergebnis enthaelt `scan_status` plus `incomplete`.
-
-
-## [0.6.24] — 2026-12-03
-
-### Trefferzuordnung respektiert ERE (R4-18, R3-18)
-
-`grep_batch` liess grep matchen und pruefte jede gelieferte Zeile danach noch
-einmal mit `re.compile(scan_query)` gegen den Zeileninhalt. `grep -E` und
-Python-`re` sind nicht dieselbe Sprache — die Abweichung wirkte in **beide**
-Richtungen:
-
-```
-datei 'total = 3'   Patterns {X_digit: \d, Y_eq: =}
-  X_digit: 1 Treffer  — grep -E '\d' findet dort nichts (rc=1)   ERFUNDEN
-datei 'a b'         Pattern 'a[[:space:]]b'
-  0 Treffer, status={} — grep -E findet die Zeile               VERSCHLUCKT
-```
 
 
 <!-- END README_AUTO -->

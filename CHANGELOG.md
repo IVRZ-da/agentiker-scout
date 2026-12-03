@@ -1,5 +1,26 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.27] — 2026-12-03
+
+### Build-Fix — die Deklaration ließ sich nicht installieren (`setuptools.backends`)
+
+`pyproject.toml` nannte `build-backend = "setuptools.backends._legacy._Backend"`.
+Dieses Modul gibt es in setuptools nicht (auch nicht in 82.0.1) — jeder Wheel-Build
+brach in der Build-Isolation mit `ModuleNotFoundError: No module named
+'setuptools.backends'` ab. Der Plugin-Manager konnte die `python_dependencies`
+dadurch nicht installieren; das Umfeld jeder neuen Session blieb ohne `scout`.
+
+- `build-backend = "setuptools.build_meta:__legacy__"`, `requires = ["setuptools>=69", "wheel"]`.
+- Danach kam die zweite Schicht: die Flat-Layout-Autoerkennung brach mit "Multiple
+  top-level packages discovered" ab (`analysis`, `bughunt`, `research`, `shared`,
+  `data`, `skills`, `references`). Bewusst **kein** Code im Wheel
+  (`[tool.setuptools] packages = []`): Hermes lädt das Plugin aus seinem
+  Verzeichnis als Paket `scout`; eine Kopie in `site-packages` würde diese Fassung
+  verschatten und nach Updates veralteten Code ausliefern.
+- Verifiziert über den echten PM-Pfad: `pm.workspace._workspace_member` erzeugt
+  `plugin-sources/scout-6f7787d32f82a585` (genau der Pfad aus der Fehlermeldung),
+  `uv pip install` darauf installiert `scout 0.6.27` + `PyYAML` + `packaging`.
+
 ## [0.6.26] — 2026-12-03
 
 ### Vertrag und Rest (R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-29)
