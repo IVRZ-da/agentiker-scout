@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import unicodedata
+from pathlib import Path
 from typing import Any, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -79,10 +80,13 @@ def session_context() -> str | None:
         lines.append(f"  Tools: {ts['tools_used']}, Files: {ts['files_touched']}")
         session = core.load_session(tracker.active_session_id)
         if session:
-            counts = session.findings_count()
+            # R5-33: abgeschlossene Findings (false_positive/fixed) sind keine
+            # offenen Befunde — der Report zaehlt sie laengst nicht mehr.
+            counts = session.findings_count(only_open=True)
+            open_total = sum(counts.values())
             parts = [f"{sev}={counts[sev]}" for sev in ["P0", "P1", "P2", "P3"] if counts.get(sev, 0) > 0]
             if parts:
-                lines.append(f"  Findings: {len(session.findings)} ({', '.join(parts)})")
+                lines.append(f"  Findings: {open_total} offen ({', '.join(parts)})")
         lines.append("  Nutze bug_hunt_list() für Details oder bug_hunt_finding() für neue Funde.")
     else:
         # 2. Recent sessions (cached)
@@ -158,7 +162,10 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     # treffen und Findings in der falschen Session landen.
     active_id = getattr(core.get_tracker(), "active_session_id", None)
     if active_id:
-        session = core.load_session(active_id)
+        candidate = core.load_session(active_id)
+        # R5-14: nur uebernehmen, wenn der Scan zu diesem Projekt gehoert.
+        if candidate is not None and _same_project(getattr(candidate, "project", ""), path):
+            session = candidate
 
     if session is None:
         for s_data in sessions:
@@ -205,18 +212,65 @@ def _map_security_severity(sev: str) -> str:
 # ======================================================================
 
 def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
-    """Loest den Dispatcher-Namen in den Legacy-Namen auf (R4-02).
+    """Loest den Dispatcher-Namen in den Legacy-Namen auf (R4-02, R5-05).
 
     Hermes ruft im Default ``bughunt`` mit ``op`` im Argument. Der Hook matchte
     nur ``bug_hunt_*``/``code_*`` — der Tracker blieb leer und die
     F3-Auto-Findings feuerten nie. Aus ``bughunt`` + ``op=scan`` wird
     ``bug_hunt_scan``.
+
+    R5-05: ``analysis`` und ``research`` wurden nicht aufgeloest, obwohl beide
+    genauso dispatchen. Ein ``analysis(op='security')`` war fuer den Hook
+    unsichtbar — kein Tracking, keine Auto-Findings.
     """
-    if tool_name == "bughunt":
+    prefixes = {
+        "bughunt": "bug_hunt_",
+        "analysis": "analysis_",
+        "research": "research_",
+    }
+    prefix = prefixes.get(tool_name)
+    if prefix:
         op = args.get("op") if isinstance(args, dict) else ""
         if op:
-            return f"bug_hunt_{op}"
+            return f"{prefix}{op}"
     return tool_name
+
+
+def _is_error_result(result: Any) -> bool:
+    """True nur fuer echte Fehlerantworten (R5-35).
+
+    Vorher reichte das Wort ``error`` in den ersten 200 Zeichen — ein Finding
+    mit dem Feld ``error_handling`` oder ein Titel mit "Error" galt damit als
+    Fehler und wurde still verworfen.
+    """
+    if not isinstance(result, str) or not result.strip():
+        return False
+    try:
+        data = json.loads(result)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return False
+    if isinstance(data, dict):
+        if str(data.get("status", "")).strip().lower() in ("error", "failed"):
+            return True
+        if data.get("error"):
+            return True
+    return False
+
+
+def _same_project(session_project: str, path: str) -> bool:
+    """Gehoeren Session-Projekt und Scan-Pfad zusammen? (R5-14)
+
+    Ohne diese Pruefung landeten Auto-Findings eines Scans in Projekt B in der
+    offenen Session von Projekt A, weil irgendeine aktive Session existierte.
+    """
+    if not session_project or not path:
+        return True
+    try:
+        proj = Path(session_project).resolve()
+        target = Path(path).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return target == proj or proj in target.parents or target in proj.parents
 
 
 def on_post_tool_call(**kwargs: Any) -> None:
@@ -242,7 +296,7 @@ def on_post_tool_call(**kwargs: Any) -> None:
 
     args = kwargs.get("args", {})
     result = kwargs.get("result", "")
-    if isinstance(result, str) and "error" in result.lower()[:200]:
+    if _is_error_result(result):
         return
 
     tracker.track_tool(tool_name, args, kwargs.get("status", "ok"))

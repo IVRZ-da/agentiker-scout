@@ -46,8 +46,21 @@ def resolve_preset(preset_name: str) -> list[str]:
     return pattern_ids
 
 
+def _ensure_patterns_loaded() -> None:
+    """R5-34: jeder oeffentliche Accessor muss die Daten laden.
+
+    `_ensure_loaded` stand nur in `resolve_preset` — auf einer frischen Instanz
+    lieferten `list_presets`, `list_categories` und `get_pattern` leere
+    Ergebnisse, obwohl `resolve_preset('all')` 67 Patterns fand.
+    """
+    from scout.bughunt.data import patterns_data
+
+    patterns_data._ensure_loaded()
+
+
 def list_presets() -> list[dict]:
     """Listet alle verfügbaren Presets mit Beschreibung und Pattern-Count."""
+    _ensure_patterns_loaded()
     result = []
     for name, data in sorted(PRESETS.items()):
         ids = resolve_preset(name)
@@ -61,18 +74,22 @@ def list_presets() -> list[dict]:
 
 
 def get_pattern(pattern_id: str) -> Optional[BugPattern]:
+    _ensure_patterns_loaded()
     return PATTERNS_BY_ID.get(pattern_id)
 
 
 def get_patterns_by_category(category: str) -> list[BugPattern]:
+    _ensure_patterns_loaded()
     return PATTERNS_BY_CATEGORY.get(category, [])
 
 
 def get_patterns_by_ids(pattern_ids: list[str]) -> list[BugPattern]:
+    _ensure_patterns_loaded()
     return [p for p in (get_pattern(pid) for pid in pattern_ids) if p]
 
 
 def list_categories() -> list[dict]:
+    _ensure_patterns_loaded()
     return [
         {"category": cat, "count": len(patterns)}
         for cat, patterns in sorted(PATTERNS_BY_CATEGORY.items())
@@ -80,4 +97,5 @@ def list_categories() -> list[dict]:
 
 
 def list_all_patterns() -> list[dict]:
+    _ensure_patterns_loaded()
     return [p.to_dict() for p in ALL_PATTERNS]

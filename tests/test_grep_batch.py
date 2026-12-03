@@ -419,3 +419,135 @@ def test_single_file_with_anchored_glob_does_not_claim_a_filter_problem(tmp_path
     )
     assert batch["P"] == []
     assert status == {}
+
+# ---------------------------------------------------------------------------
+# Runde 5: Teiltreffer beim Timeout, Symlinks, gescheiterter -F-Fallback,
+# ungefilterter Lauf bei kaputtem Glob.
+# ---------------------------------------------------------------------------
+
+def _timeout_with(output: str):
+    """subprocess.run, das wie ein echter Timeout mit Teilausgabe abbricht."""
+    def raiser(cmd, *args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=1, output=output)
+    return raiser
+
+
+def test_timeout_keeps_the_partial_hits_of_the_chunk(tmp_path, monkeypatch):
+    """R5-08: grep schrieb vor dem Abbruch Treffer — die sind gueltig.
+
+    Ohne Zuordnung kam "timeout" mit 0 Treffern an; der Teiltreffer-Zweig in
+    bughunt_scanrunner (R4-19) war damit unerreichbar.
+    """
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+    line = f"{tmp_path / 'a.py'}:1:needle here"
+    monkeypatch.setattr("scout.shared.grep_batch.subprocess.run",
+                        _timeout_with(line + "\n"))
+    status: dict[str, str] = {}
+    result = grep_batch([{"pattern_id": "P", "scan_query": "needle"}],
+                        str(tmp_path), status=status)
+
+    assert status["P"] == "timeout"
+    assert len(result["P"]) == 1, "Teiltreffer des Timeouts wurde verworfen"
+    assert result["P"][0]["line"] == 1
+
+
+def test_timeout_keeps_the_partial_hits_of_a_single_run(tmp_path, monkeypatch):
+    """R5-08 auch fuer den Einzellauf (ERE-only-Muster)."""
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+    line = f"{tmp_path / 'a.py'}:1:needle here"
+    monkeypatch.setattr("scout.shared.grep_batch.subprocess.run",
+                        _timeout_with(line + "\n"))
+    status: dict[str, str] = {}
+    result = grep_batch([{"pattern_id": "S", "scan_query": r"\<needle"}],
+                        str(tmp_path), status=status)
+
+    assert status["S"] == "timeout"
+    assert len(result["S"]) == 1, "Einzellauf verwarf den Teiltreffer"
+
+
+def test_failed_fixed_fallback_is_an_error_not_no_hits(tmp_path):
+    """R5-41: auch ``grep -F`` kann scheitern (rc=2, kein stdout).
+
+    Nur unlesbare Dateien im Baum: erst scheitert ``-E`` am Muster, dann ``-F``
+    an der Datei. Frueher blieb der Status leer — das sah wie "keine Treffer"
+    aus, obwohl kein Lauf stattfand.
+    """
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignoriert Dateirechte — Fall nicht reproduzierbar")
+
+    locked = tmp_path / "locked.py"
+    locked.write_text("x = 1\n", encoding="utf-8")
+    locked.chmod(0o000)
+    status: dict[str, str] = {}
+    try:
+        result = grep_batch([{"pattern_id": "X", "scan_query": "eval("}],
+                            str(tmp_path), status=status)
+    finally:
+        locked.chmod(0o644)
+
+    assert result["X"] == []
+    assert status.get("X") == "error", status
+
+
+def test_symlinked_file_is_scanned(tmp_path):
+    """R5-44: ``-r`` ueberspringt symlinkte Dateien, ``regex_batch`` findet sie."""
+    target = tmp_path / "real.py"
+    target.write_text("needle\n", encoding="utf-8")
+    (tmp_path / "link.py").symlink_to(target)
+
+    result = grep_batch([{"pattern_id": "P", "scan_query": "needle",
+                          "scan_file_glob": "*.py"}], str(tmp_path))
+    names = sorted(hit["file"].rsplit("/", 1)[-1] for hit in result["P"])
+    assert names == ["link.py", "real.py"]
+
+
+def test_invalid_glob_marks_the_run_as_unfiltered(tmp_path):
+    """R5-10: kaputter Glob -> Status bleibt ``invalid_glob``, plus unfiltered.
+
+    Der Lauf geht dann ueber den ganzen Baum. Ohne das Flag las der Aufrufer
+    die Treffer als "gefiltert" und den Lauf als "keine Aussage".
+    """
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    unfiltered: dict[str, bool] = {}
+    result = grep_batch(
+        [{"pattern_id": "P", "scan_query": "needle", "scan_file_glob": "[a-"}],
+        str(tmp_path), status=status, unfiltered=unfiltered)
+
+    assert status["P"] == "invalid_glob"
+    assert unfiltered["P"] is True
+    assert len(result["P"]) == 1
+
+
+def test_valid_glob_is_not_marked_unfiltered(tmp_path):
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+    status: dict[str, str] = {}
+    unfiltered: dict[str, bool] = {}
+    grep_batch([{"pattern_id": "P", "scan_query": "needle",
+                 "scan_file_glob": "*.py"}], str(tmp_path),
+               status=status, unfiltered=unfiltered)
+    assert status == {}
+    assert unfiltered == {}
+
+
+def test_whitespace_escape_runs_inside_the_batch(tmp_path, monkeypatch):
+    """R5-09: ``\\s``/``\\S`` sind keine ERE-Sonderfaelle — ein Prozess, nicht zwei."""
+    (tmp_path / "a.py").write_text("a b\n", encoding="utf-8")
+    calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def counting(cmd, *args, **kwargs):
+        calls.append(list(cmd))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr("scout.shared.grep_batch.subprocess.run", counting)
+    result = grep_batch([
+        {"pattern_id": "S", "scan_query": r"a\sb"},
+        {"pattern_id": "T", "scan_query": r"a\Sb"},
+    ], str(tmp_path))
+
+    assert len(calls) == 1, f"\\s/\\S liefen einzeln statt im Batch: {calls}"
+    assert len(result["S"]) == 1
+    assert result["T"] == []

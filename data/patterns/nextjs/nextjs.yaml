@@ -1,0 +1,202 @@
+# Next.js Bug-Patterns — Manuell kuratiert
+# Total: 15 Patterns
+# ID-Schema: NEXT-{KATEGORIE}-{NR}
+# Kategorien: PR=Pages Router, AR=App Router, MW=Middleware, API=API Routes
+# Basis: Next.js Best Practices, React Server Components, Vercel Docs
+
+# ============================================================================
+# 1. PAGES ROUTER Patterns (PR) — 4 Patterns
+# ============================================================================
+- id: NEXT-PR-01
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: getServerSideProps ohne Error-Boundary
+  scan_query: >-
+    export async function getServerSideProps|getServerSideProps\s*\(|
+    GetServerSideProps|GetServerSidePropsContext
+  fix_description: "getServerSideProps in try-catch wrappen. Bei API-Fehlern (4xx/5xx) auf error-Seite redirecten oder notFound:true zurueckgeben. Nie unhandled Rejections durchlassen."
+  confidence: high
+
+- id: NEXT-PR-02
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: Fehlendes getStaticPaths bei getStaticProps mit dynamischen Routen
+  scan_query: >-
+    export async function getStaticProps|getStaticProps\s*\(|
+    GetStaticProps.*\[|GetStaticProps.*\[\.\.\.|pages/\[
+  fix_description: "getStaticPaths implementieren wenn getStaticProps mit dynamischen Routen ([id].tsx) verwendet wird. fallback: blocking fuer SSR-Fallback."
+  confidence: high
+
+- id: NEXT-PR-03
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Exponierte Secrets in getStaticProps/getServerSideProps Props
+  scan_query: >-
+    process\.env.*API_KEY|process\.env.*SECRET|process\.env.*TOKEN|
+    process\.env.*PASSWORD|\.env.*private|\.env.*internal
+  fix_description: "Server-seitige Secrets in getStaticProps/getServerSideProps sind sicher. Jedoch Props die Secrets enthalten nicht an Client-Komponenten weitergeben. NEXT_PUBLIC_ Variablen sind client-seitig."
+  confidence: high
+
+- id: NEXT-PR-04
+  cwe: CWE-770
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: getStaticProps ohne revalidate (ISR-Konfiguration fehlt)
+  scan_query: >-
+    export async function getStaticProps|getStaticProps
+    [\s\S]{0,500}revalidate
+  fix_description: "Incremental Static Regeneration (ISR) mit revalidate-Feld aktivieren: revalidate: 60 (Sekunden). Ohne ISR nur einmal beim Build generiert."
+  confidence: medium
+
+# ============================================================================
+# 2. APP ROUTER Patterns (AR) — 5 Patterns
+# ============================================================================
+- id: NEXT-AR-01
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: "use client in Server-Komponenten (uebermaessige Clientisierung)"
+  scan_query: >-
+    "'use client'"|\"use client\"|`use client`
+  fix_description: "use client nur wenn noetig (Interaktivitaet, useState, useEffect). Uebertriebene Clientisierung erhoeht Bundle-Size und verhindert Server-Side-Rendering."
+  confidence: medium
+
+- id: NEXT-AR-02
+  cwe: CWE-770
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: Fehlendes revalidate in fetch-Aufrufen (Cache-Bypass)
+  scan_query: >-
+    fetch\(|fetch\(.*next.*revalidate|fetch\(.*cache.*force-cache|
+    fetch\(.*cache.*no-store|fetch\(.*revalidate
+  fix_description: "fetch in Server Components: { next: { revalidate: 3600 } } fuer ISR-aehnliches Verhalten. { cache: no-store } fuer dynamische Daten."
+  confidence: high
+
+- id: NEXT-AR-03
+  cwe: CWE-200
+  category: security
+  severity: critical
+  languages: [typescript, javascript]
+  title: Direkter Import von server-only Modulen in Client-Komponente
+  scan_query: >-
+    import.*from 'server-only'|import.*from '@/lib/db'|import.*from '@/lib/auth'|
+    import.*from '@/lib/server'|import.*from 'next/headers'|
+    import.*from 'next/cookies'|import.*from 'next/navigation'
+  fix_description: "server-only Module (Datenbank-Client, Auth-Logik, Tokens) nicht in Client-Komponenten importieren. Verwende 'server-only' Package zum Schutz."
+  confidence: high
+
+- id: NEXT-AR-04
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: Fehlendes Error-Boundary in App-Router Layout
+  scan_query: >-
+    layout\.tsx|Layout\s*\(.*children|RootLayout|export default function.*Layout|
+    layout\.jsx
+  fix_description: "error.tsx und global-error.tsx im App-Router-Layout definieren. Error-Boundary verhindert dass ein Fehler die ganze App crasht."
+  confidence: high
+
+- id: NEXT-AR-05
+  cwe: CWE-20
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: Fehlende Metadata-Exporte in Page-Komponenten
+  scan_query: >-
+    export default function.*Page|export default function.*page|
+    export default async function.*Page
+  fix_description: "Fuer jede App-Router-Seite metadata-Objekt (export const metadata) oder generateMetadata() definieren. SEO und Open-Graph-Tags verbessern Auffindbarkeit."
+  confidence: low
+
+# ============================================================================
+# 3. MIDDLEWARE Patterns (MW) — 3 Patterns
+# ============================================================================
+- id: NEXT-MW-01
+  cwe: CWE-287
+  category: security
+  severity: critical
+  languages: [typescript, javascript]
+  title: Fehlende Auth-Checks in Middleware
+  scan_query: >-
+    middleware\.ts|middleware\.js|export function middleware|export default function|
+    NextResponse\.next\(\)|NextRequest.*middleware
+  fix_description: "Middleware muss geschuetzte Routen (admin, dashboard) auf Auth pruefen. Bei fehlendem Auth: NextResponse.redirect(/login). Matcher-Konfiguration praezise setzen."
+  confidence: high
+
+- id: NEXT-MW-02
+  cwe: CWE-862
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Zu breite Matcher-Config in Middleware
+  scan_query: >-
+    config\.matcher|matcher:\s*\[\s*'/|matcher:\s*'/:path|
+    matcher:\s*\[[\s\S]*?:path|matcher:\s*['\"].*
+  fix_description: "Matcher auf minimum noetige Routen beschraenken. /:path* matched ALLE Routen und erhoeht Latenz. Spezifisch: [/admin/:path*, /dashboard/:path*]."
+  confidence: high
+
+- id: NEXT-MW-03
+  cwe: CWE-400
+  category: security
+  severity: medium
+  languages: [typescript, javascript]
+  title: Middleware ohne Rate-Limiting
+  scan_query: >-
+    NextResponse\.next|middleware\.ts|response\.headers|setHeader|
+    NextResponse\.redirect|NextResponse\.rewrite
+  fix_description: "Rate-Limiting in Middleware oder via Vercel Edge Config/WAF implementieren. Token-Bucket fuer API-Routen. 429 Too Many Requests zurueckgeben."
+  confidence: medium
+
+# ============================================================================
+# 4. API ROUTE Patterns (API) — 3 Patterns
+# ============================================================================
+- id: NEXT-API-01
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Fehlender Response-Type in API-Route (Pages Router)
+  scan_query: >-
+    export async function.*req.*res|handler\(.*req.*res|NextApiRequest|
+    NextApiResponse|RouteHandler|\.json\(|res\.status|res\.send
+  fix_description: "API-Routen mit TypeScript-Typen (NextApiRequest, NextApiResponse) typisieren. Return-Type definieren. Validierung der Response-Struktur sicherstellen."
+  confidence: high
+
+- id: NEXT-API-02
+  cwe: CWE-754
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Fehlendes Error-Handling in Route Handlern (App Router)
+  scan_query: >-
+    export async function GET\(|export async function POST\(|
+    export async function PUT\(|export async function DELETE\(|
+    export async function PATCH\(
+  fix_description: "Route Handler (App Router) muessen try-catch verwenden. NextResponse.json({error: ...}, {status: 500}) zurueckgeben. Route Handler duerfen nicht crashen."
+  confidence: high
+
+- id: NEXT-API-03
+  cwe: CWE-20
+  category: security
+  severity: critical
+  languages: [typescript, javascript]
+  title: Fehlende Input-Validierung in API-Route Handlern
+  scan_query: >-
+    req\.body|request\.json\(\)|await.*body|data\.|params:|
+    formData\(\)|searchParams|query|search
+  fix_description: "API-Route Inputs (Body, Query-Params, Headers) mit Zod-Schema validieren. request.json() ohne Schema kann zu Injection-Angriffen fuehren."
+  confidence: high
+
+# ============================================================================
+# Summary: 15 Next.js Patterns
+# ============================================================================

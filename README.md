@@ -38,7 +38,11 @@ The **shared pattern pipeline** lets bug-hunt patterns feed into analysis scans 
 cd ~/.hermes/plugins
 git clone https://github.com/IVRZ-da/agentiker-scout.git
 cd agentiker-scout
-pip install -e .
+# Nur die Laufzeit-Abhaengigkeiten. Das Plugin selbst laedt Hermes aus DIESEM
+# Verzeichnis — `pip install .` legt bewusst KEINEN Code ab (siehe pyproject:
+# packages = []), sonst wuerde eine Kopie in site-packages die Verzeichnis-
+# Fassung verschatten und nach Updates veralteten Code ausliefern.
+pip install "PyYAML>=6.0,<7" "packaging>=23.0,<27"
 ```
 
 ### Analyse einen Codebase
@@ -73,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3031%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3127%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.27
+**Version:** 0.6.28
 
-**Tests:** 3031 tests
+**Tests:** 3127 tests
 
 **Tools (50):**
 
@@ -151,6 +155,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.28] — 2026-12-03
+
+### Runde 6 — 4 P1 und 27 P2 aus dem Runde-5-Report
+
+**R5-01 — die YAML-Bibliothek ist jetzt im Repo.** `data/` stand in
+`.gitignore`; ein frischer Checkout hatte 47 failed + 105 errors und die
+Framework-Detection verlor 695 von 734 Detektoren (still, nur eine Log-Warnung).
+`data/patterns/` und `data/rules/` sind Quellcode, ignoriert werden nur
+`data/sessions|plans|results`. Neu: `tests/test_data_library.py` haelt Dateien
+UND Detektorzahl fest.
+
+**R5-02 — `items` wird wie `enum` gemergt.** `namespaces.py` kopierte `items`
+vom ersten Op; `analysis.security` bewarb dadurch das Enum von `deadcode`
+(`imports/functions/errors/all`), und der einzige wirksame Wert
+(`vulnerabilities`) fehlte. Gemessen: `kinds=['functions']` → 0 Funde bei zwei
+echten Vulnerabilities. Bei Konflikt faellt `items` jetzt weg.
+
+
 ## [0.6.27] — 2026-12-03
 
 ### Build-Fix — die Deklaration ließ sich nicht installieren (`setuptools.backends`)
@@ -191,25 +213,6 @@ dasselbe fuer `analysis`.
 **R4-04 — Obergrenze fuer automatische Findings.** Ein Preset-Lauf legte 5264
 Eintraege an (3,7 MB Session). `MAX_AUTO_FINDINGS = 500`; was der Cap
 weggelassen hat, steht als `findings_truncated` im Ergebnis.
-
-
-## [0.6.25] — 2026-12-03
-
-### Statuskanal und Zaehlungen sagen die Wahrheit (R4-12, R4-19, R4-03, R4-08, R4-09)
-
-**R4-12 — Report, stats und close zaehlten `false_positive` als offene P0.**
-Nach einer Triage auf 60 Fixture-Treffer meldete der Report weiter „P0: 35" und
-druckte die Fixtures als „Hardcodierte Secrets". `findings_count(only_open=True)`
-laesst `fixed`/`verified`/`false_positive`/`wont_fix` weg; Report-Header,
-Severity-Breakdown und die Gruppen `severity`/`category`/`file` nutzen sie.
-`group_by="status"` zeigt weiterhin alles, `stats` ergaenzt `open`/`closed` und
-`close` nennt `closed_findings`.
-
-**R4-19 — ein Timeout mit Teiltreffern verlor seinen Status.** Im Runner stand
-`if matches:` vor `elif run_status:`; ein Lauf, der nach dem Zeitlimit noch
-Treffer lieferte, las sich als vollstaendig. Die Trefferzeile traegt jetzt
-„UNVOLLSTAENDIG (timeout)", `batch_grep_scans` gibt den Statuskanal zurueck und
-das Scan-Ergebnis enthaelt `scan_status` plus `incomplete`.
 
 
 <!-- END README_AUTO -->

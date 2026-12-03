@@ -129,6 +129,9 @@ def test_migration_respects_explicit_env(monkeypatch, tmp_path):
 
 def test_no_hardcoded_legacy_path_in_module_source():
     source = Path(_paths.__file__).read_text(encoding="utf-8")
-    # Der alte Pfad darf nur noch als Migrationskonstante auftauchen.
-    assert source.count('Path.home() / ".hermes" / "data" / "scout"') == 1
+    # R5-20: Der alte Pfad darf gar nicht mehr hartkodiert sein — er wird aus
+    # _hermes_home() abgeleitet, sonst migriert ein fremdes Profil den Store
+    # des Default-Profils und loescht ihn dort.
+    assert 'Path.home() / ".hermes" / "data" / "scout"' not in source
     assert "plugin-data" in source
+    assert "def legacy_root()" in source

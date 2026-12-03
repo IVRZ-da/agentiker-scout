@@ -1,0 +1,893 @@
+# OWASP Secure Coding Patterns — Based on OWASP Secure Coding Practices Checklist
+# Total: 86 patterns across 7 categories (IV, AU, SM, AC, CR, EH, FS)
+# ID-Schema: OWASP-{KATEGORIE}-{NUMMER}
+# Kategorien: IV=Input Validation, AU=Authentication, SM=Session Management,
+#             AC=Access Control, CR=Cryptography, EH=Error Handling, FS=File Security
+
+# ============================================================================
+# 1. INPUT VALIDATION (IV) — 13 Patterns
+# ============================================================================
+
+- id: OWASP-IV-01
+  cwe: CWE-20
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java]
+  title: Fehlende Input-Validierung auf Formular-Daten
+  scan_query: req\.body
+  fix_description: "Validierung mit Zod/Yup/Joi/Schema-Bibliothek vor Verarbeitung der req.body Daten implementieren. Niemals direkte Benutzereingaben ohne Prüfung verwenden."
+  confidence: high
+
+- id: OWASP-IV-02
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Type-Prüfung nach API-Eingabe
+  scan_query: request\.json\(\) |json\.loads\(request|body_params = request|ctx\.body
+  fix_description: "Eingabetypen mit Bibliotheken wie Pydantic (Python), Zod (TS), oder encoding/json Structs (Go) strikt validieren."
+  confidence: high
+
+- id: OWASP-IV-03
+  cwe: CWE-770
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Length-Limits bei Benutzereingaben
+  scan_query: input\(|\.value\)|req\.param|\.query\b
+  fix_description: "Maximale Längen für alle Eingabefelder definieren (z.B. 255 Zeichen für Namen, 2000 für Textbereiche) und serverseitig validieren."
+  confidence: high
+
+- id: OWASP-IV-04
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende HTML-Escaping bei Benutzereingaben in Web-Outputs
+  scan_query: innerHTML\s*=|\bhtml\b.*=.*\$|res\.send\(.*\$|format\(.*%s
+  fix_description: "Benutzereingaben immer mit kontextspezifischem Escaping versehen (HTML-Entities, URL-Encoding, JS-Escaping). Template-Engines mit Auto-Escaping verwenden."
+  confidence: high
+
+- id: OWASP-IV-05
+  cwe: CWE-89
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: SQL Injection durch unescaped Benutzereingaben in Datenbank-Queries
+  scan_query: execute\(.*\$|query\(.*\$|exec\(.*\+|rawQuery|format\(.*%s.*sql|format\(.*%s.*query
+  fix_description: "Parameterisierte Queries (Prepared Statements) verwenden. Niemals Strings mit Benutzereingaben konkatenieren."
+  confidence: high
+
+- id: OWASP-IV-06
+  cwe: CWE-601
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Open Redirect durch unvalidierte Redirect-URLs
+  scan_query: redirect\(.*req|redirect\(.*request|res\.redirect\(.*param|redirect\(.*\.query
+  fix_description: "Redirect-URLs gegen eine Whitelist erlaubter Ziele prüfen oder relative Pfade erzwingen. Keine direkten Benutzereingaben als Ziel-URL verwenden."
+  confidence: high
+
+- id: OWASP-IV-07
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Whitelist-Validierung bei Eingabefeldern
+  scan_query: if.*input|switch.*input|allowlist|whitelist
+  fix_description: "Whitelist-basierte Validierung durchführen: Nur bekannte, erlaubte Werte akzeptieren. Blacklists sind unzureichend."
+  confidence: medium
+
+- id: OWASP-IV-08
+  cwe: CWE-917
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, java]
+  title: Server-Side Template Injection (SSTI) durch unescaped User-Input
+  scan_query: render\(.*\$|render_template_string|\.render\(.*req|template\.compile\(.*\$|eval\(.*template
+  fix_description: "Templates niemals mit direkten Benutzereingaben rendern. Template-Sandboxing verwenden und Benutzereingaben vorher escapen."
+  confidence: high
+
+- id: OWASP-IV-09
+  cwe: CWE-643
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java]
+  title: XPath Injection durch unvalidierte Eingaben in XPath-Queries
+  scan_query: xpath.*\$|xpath.*\+|XPath\.evaluate|selectSingleNode.*\$|evaluate.*request
+  fix_description: "Parameterisierte XPath-Queries verwenden oder Benutzereingaben strikt gegen eine Whitelist validieren bevor sie in XPath-Ausdrücke eingefügt werden."
+  confidence: medium
+
+- id: OWASP-IV-10
+  cwe: CWE-776
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: XML Entity Expansion (XXE / Billion Laughs) durch XML-Parser ohne Limits
+  scan_query: XMLParser|xml\.parse|SAXParser|DocumentBuilder|parseString|etree\.parse|lxml|minidom
+  fix_description: "XML-Parser mit Deaktivierung von DTD-Entitäten konfigurieren und maximale Entitätsexpansion begrenzen."
+  confidence: medium
+
+- id: OWASP-IV-11
+  cwe: CWE-94
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Code Injection durch eval() / exec() mit Benutzereingaben
+  scan_query: eval\(.*\$|exec\(.*\$|Function\(.*\$|setTimeout\(.*\$|setInterval\(.*\$|eval\(.*request
+  fix_description: "Die Verwendung von eval() und exec() komplett vermeiden. Alternative sichere Parsing-Ansätze verwenden (JSON.parse, AST-Interpreter, Sandboxing)."
+  confidence: high
+
+- id: OWASP-IV-12
+  cwe: CWE-20
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Content-Type Validierung bei API-Endpunkten
+  scan_query: '@Post|@Put|@Patch|app\.post|app\.put|Router\.post|\.post\(|\.put\('
+  fix_description: "Content-Type Header aller eingehenden Requests validieren. Nur erwartete Formate (application/json, application/xml) akzeptieren."
+  confidence: medium
+
+- id: OWASP-IV-13
+  cwe: CWE-1321
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Prototype Pollution durch unsichere Object-Merge-Operationen
+  scan_query: Object\.assign\(.*req|\.concat\(.*req|merge\(.*req|extend\(.*req|assign\(.*body|_.*merge\(.*body|\.assign\(.*body
+  fix_description: "Object-Merge-Funktionen vermeiden oder mit HasOwnProperty-Checks sichern. Bibliotheken ohne Prototype-Pollution-Schutz vermeiden. Object.freeze() auf Prototypen anwenden."
+  confidence: high
+
+# ============================================================================
+# 2. AUTHENTICATION (AU) — 13 Patterns
+# ============================================================================
+
+- id: OWASP-AU-01
+  cwe: CWE-798
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Hardcodierte Credentials im Quellcode
+  scan_query: password\s*=\s*['\"][^'\"]{3,}['\"]|passwd\s*=\s*['\"][^'\"]{3,}['\"]|api_key\s*=\s*['\"][^'\"]{8,}['\"]|secret\s*=\s*['\"][^'\"]{8,}['\"]|token\s*=\s*['\"][^'\"]{8,}['\"]|apikey\s*=\s*['\"][^'\"]{5,}['\"]|credentials\s*=\s*['\"]
+  fix_description: "Credentials aus dem Quellcode entfernen und über Umgebungsvariablen (process.env), Secrets-Manager (Vault) oder Konfigurationsdateien außerhalb des Repos bereitstellen."
+  confidence: high
+
+- id: OWASP-AU-02
+  cwe: CWE-521
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Schwache Passwort-Richtlinien (keine Mindestanforderungen)
+  scan_query: minLength.*password|password.*minLength|PASSWORD_MIN|password.*requirement|registerUser|createUser.*password|signup.*password
+  fix_description: "Passwort-Richtlinien mit mindestens 8 Zeichen, Groß-/Kleinbuchstaben, Zahlen und Sonderzeichen implementieren. Bibliotheken wie zxcvbn für Stärkeprüfung verwenden."
+  confidence: medium
+
+- id: OWASP-AU-03
+  cwe: CWE-522
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unzureichender Credential-Storage (Plaintext-Passwörter)
+  scan_query: password.*=.*password|passwd.*=.*passwd|\.password\s*==|\.password\s*!=|password.*==.*input|passwd.*==.*input|password.*eq.*input|checkPassword|verifyPassword.*plain
+  fix_description: "Passwörter niemals im Klartext speichern. Immer langsame, salted Hash-Algorithmen wie bcrypt, argon2 oder scrypt verwenden."
+  confidence: high
+
+- id: OWASP-AU-04
+  cwe: CWE-613
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlender Session-Timeout nach Login
+  scan_query: jwt\.sign|createSession|session\.save|req\.session|generateToken|signToken
+  fix_description: "Session-Timeout implementieren (z.B. 30 Minuten Inaktivität, 8 Stunden absolute Gültigkeit). JWT-Tokens mit kurzer Ablaufzeit (exp-Claim) ausstellen."
+  confidence: high
+
+- id: OWASP-AU-05
+  cwe: CWE-308
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Multi-Faktor-Authentifizierung (MFA/2FA)
+  scan_query: login|signin|authenticateUser|local\.authenticate|passport\.authenticate|signIn|logIn
+  fix_description: "MFA/2FA für administrative Accounts und sensible Aktionen implementieren. TOTP (RFC 6238) oder WebAuthn als zweiten Faktor anbieten."
+  confidence: low
+
+- id: OWASP-AU-06
+  cwe: CWE-307
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlendes Rate-Limiting bei Login-Versuchen
+  scan_query: login.*route|post.*login|app\.post.*login|router\.post.*login|authenticate.*route|signIn.*route
+  fix_description: "Rate-Limiting für Login-Endpunkte implementieren (z.B. 5 Fehlversuche in 15 Minuten). Account-Lockout nach zu vielen Fehlversuchen."
+  confidence: high
+
+- id: OWASP-AU-07
+  cwe: CWE-640
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unsichere Passwort-Zurücksetzen-Funktion
+  scan_query: forgotPassword|resetPassword|forgot_password|reset_password|passwordReset|password.*token.*email|sendResetLink
+  fix_description: "Zeitlich begrenzte, kryptographisch sichere Reset-Tokens verwenden. Token per separatem Kanal versenden. Altes Passwort vor Änderung verifizieren."
+  confidence: high
+
+- id: OWASP-AU-08
+  cwe: CWE-620
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unvalidierte Account-Aktivierung
+  scan_query: activateAccount|verifyEmail|confirmEmail|accountActivation|confirmAccount|activationToken|verify.*token.*email
+  fix_description: "Account-Aktivierungs-Tokens müssen signiert, zeitlich begrenzt und nur einmal verwendbar sein. Aktivierte Accounts vor Login prüfen."
+  confidence: medium
+
+- id: OWASP-AU-09
+  cwe: CWE-258
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Leere Passwörter oder Standard-Passwörter erlaubt
+  scan_query: password.*==.*''|password.*===.*\"\"|password.*===.*''|if.*!password$|if.*password.*length.*===.*0|default.*password.*admin|DEFAULT_PASSWORD|default_pass
+  fix_description: "Leere Passwörter verbieten. Bei Erstanmeldung Passwort-Änderung erzwingen. Keine Standard-Passwörter ausliefern."
+  confidence: high
+
+- id: OWASP-AU-10
+  cwe: CWE-287
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Authentifizierung an geschützten Endpunkten
+  scan_query: '@Get\(|@Post\(|@Put\(|@Delete\(|router\.get\(|router\.post\(|router\.put\(|router\.delete\(|app\.get\(|app\.post\(|app\.put\(|app\.delete\('
+  fix_description: "Sicherstellen, dass jeder API-Endpunkt eine Authentifizierungsprüfung durchführt. Middleware-basierte Auth-Checks verwenden, die standardmäßig alle Routen schützen."
+  confidence: high
+
+- id: OWASP-AU-11
+  cwe: CWE-350
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Reliance on Reverse DNS for Security-Critical Decisions
+  scan_query: reverse.*dns|gethostbyaddr|resolveAddr|dns\.reverse|rDNS|hostLookup|remote.*host
+  fix_description: "Keine sicherheitskritischen Entscheidungen auf Reverse-DNS-basierte Identitätsprüfungen stützen. DNS ist manipulierbar. Alternativ verwenden: Zertifikate, API-Keys."
+  confidence: medium
+
+- id: OWASP-AU-12
+  cwe: CWE-799
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlender CAPTCHA-Schutz bei öffentlichen Formularen
+  scan_query: register|signup|sign_up|createAccount|createUser|contact.*form|feedback.*form|comment.*post
+  fix_description: "CAPTCHA (reCAPTCHA, hCaptcha) oder Anti-Bot-Maßnahmen (Honeypot, Time-based Tokens) bei öffentlichen Formularen implementieren."
+  confidence: medium
+
+- id: OWASP-AU-13
+  cwe: CWE-262
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Verwendung von reversibler Verschlüsselung statt Hashing für Passwörter
+  scan_query: AES.*password|encrypt.*password|CryptoJS\.AES|cipher\.update.*password|crypto\.createCipheriv.*password|crypto\.encrypt.*password|decrypt.*password
+  fix_description: "Passwörter müssen mit einer langsamen, salted One-Way-Hash-Funktion (bcrypt, argon2, scrypt) gehasht werden. Reversible Verschlüsselung ist für Passwörter ungeeignet."
+  confidence: high
+
+# ============================================================================
+# 3. SESSION MANAGEMENT (SM) — 11 Patterns
+# ============================================================================
+
+- id: OWASP-SM-01
+  cwe: CWE-613
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlender Session-Timeout (Inaktivität)
+  scan_query: connect-redis|session-store|redisStore|sessionStore|maxAge|session\.maxAge|cookie\.maxAge|rolling.*session
+  fix_description: "Session-Inaktivitäts-Timeout konfigurieren (15-30 Minuten empfohlen). Sitzung nach Inaktivität automatisch ungültig machen. rolling sessions vermeiden."
+  confidence: high
+
+- id: OWASP-SM-02
+  cwe: CWE-1004
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java]
+  title: Fehlende HttpOnly Cookie-Flags bei Session-Cookies
+  scan_query: res\.cookie\(|Set-Cookie|cookie\(.*session|cookie\(.*token|cookie\(.*sid|ctx\.cookies|setCookie|\.cookie(\"|').*session
+  fix_description: "HttpOnly-Flag auf allen Session-Cookies setzen, um Zugriff durch clientseitige Skripte (XSS) zu verhindern. Beispiel: { httpOnly: true, secure: true }"
+  confidence: high
+
+- id: OWASP-SM-03
+  cwe: CWE-614
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Secure-Flags bei Session-Cookies über HTTPS
+  scan_query: res\.cookie\(|Set-Cookie|cookie\(|ctx\.cookies|setCookie|\"cookie\"
+  fix_description: "Secure-Flag auf allen Cookies setzen, wenn die Applikation über HTTPS ausgeliefert wird. Cookies nur über verschlüsselte Verbindungen senden."
+  confidence: high
+
+- id: OWASP-SM-04
+  cwe: CWE-1275
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java]
+  title: Fehlende SameSite Cookie-Attribute
+  scan_query: res\.cookie\(|Set-Cookie|cookie\(.*session|ctx\.cookies|setCookie|cookies\(\)\.set
+  fix_description: "SameSite-Attribut auf Cookies setzen: 'Lax' für die meisten Anwendungsfälle oder 'Strict' für sicherheitskritische Cookies. SameSite=None nur mit Secure-Flag."
+  confidence: medium
+
+- id: OWASP-SM-05
+  cwe: CWE-539
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Session-ID in URL-Parametern (URL-Rewriting)
+  scan_query: sessionId.*=|session_id.*=|sid.*=|jsessionid|PHPSESSID|ASPSESSIONID|SID=|session.*url|url.*session
+  fix_description: "Session-IDs niemals in URLs übertragen. Immer Cookies mit Secure+HttpOnly verwenden. URL-Rewriting serverseitig deaktivieren."
+  confidence: high
+
+- id: OWASP-SM-06
+  cwe: CWE-331
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Vorhersagbare Session-IDs (ungenügende Entropie)
+  scan_query: Math\.random\(\)|Date\.now\(\)|new Date\(\)\.getTime|uuid.*v1|uuidv1|crypto\.randomBytes|crypto\.randomUUID
+  fix_description: "Kryptographisch sichere Zufallszahlen für Session-IDs verwenden (crypto.randomUUID, crypto.randomBytes). Keine Zeitstempel oder Math.random() verwenden."
+  confidence: high
+
+- id: OWASP-SM-07
+  cwe: CWE-384
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Session-Regeneration nach erfolgreichem Login
+  scan_query: login|signin|authenticate|passport\.authenticate|verifyLogin|checkPassword|signIn|logIn
+  fix_description: "Nach erfolgreichem Login eine neue Session-ID generieren (Session-Regeneration), um Session-Fixation-Angriffe zu verhindern."
+  confidence: high
+
+- id: OWASP-SM-08
+  cwe: CWE-613
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Session-Revocation bei Logout / Password-Change
+  scan_query: logout|signout|destroy|clearSession|session\.destroy|removeSession|deleteSession|logOut|signOut
+  fix_description: "Bei Logout die Session serverseitig löschen (nicht nur Client-Cookie entfernen). Alle aktiven Sessions nach Passwortänderung ungültig machen."
+  confidence: high
+
+- id: OWASP-SM-09
+  cwe: CWE-384
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Session Fixation (Server akzeptiert fremde Session-IDs vor Login)
+  scan_query: session.*=.*req|session\.token|session.*middleware|session.*before.*login|session\.id.*=.*params
+  fix_description: "Vom Client gesendete Session-IDs vor dem Login niemals akzeptieren. Neue Session nach erfolgreichem Login erzwingen. Session-Regeneration implementieren."
+  confidence: medium
+
+- id: OWASP-SM-10
+  cwe: CWE-525
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Cache-Control Header für sensitive Seiten
+  scan_query: Cache-Control|res\.setHeader|res\.header|setHeader|\.header\(|response\.setHeader
+  fix_description: "Cache-Control: no-store, no-cache, must-revalidate Header für alle Seiten mit sensitiven Daten setzen. Pragma: no-cache für Abwärtskompatibilität."
+  confidence: medium
+
+- id: OWASP-SM-11
+  cwe: CWE-613
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Concurrent-Session-Limits
+  scan_query: login|signin|authenticate|createSession|generateToken|signToken|session.*save
+  fix_description: "Maximale Anzahl gleichzeitiger Sessions pro Benutzer begrenzen (z.B. max. 5 Sessions). Bei Überschreitung älteste Session ungültig machen."
+  confidence: medium
+
+# ============================================================================
+# 4. ACCESS CONTROL (AC) — 13 Patterns
+# ============================================================================
+
+- id: OWASP-AC-01
+  cwe: CWE-862
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Authorization-Checks in API-Endpunkten
+  scan_query: '@Get|@Post|@Put|@Delete|router\.get|router\.post|router\.put|router\.delete|app\.get|app\.post|app\.put|app\.delete|\.route\('
+  fix_description: "In jeden API-Endpunkt Authorization-Checks integrieren. Middleware-basierte Autorisierung verwenden, die standardmäßig verweigert (default-deny)."
+  confidence: high
+
+- id: OWASP-AC-02
+  cwe: CWE-863
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Inkonsistente Authorization-Prüfung (einige Endpunkte ungeschützt)
+  scan_query: if.*role|if.*isAdmin|if.*user\.role|if.*permission|checkRole|requireRole|requireAdmin|hasRole|authorize
+  fix_description: "Eine einheitliche, zentrale Authorization-Schicht implementieren. Nicht einzelne Rollen-Checks in verschiedenen Endpunkten verteilen — das führt zu Lücken."
+  confidence: high
+
+- id: OWASP-AC-03
+  cwe: CWE-639
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Insecure Direct Object Reference (IDOR) über benutzerkontrollierte IDs
+  scan_query: params\.id|req\.params\.id|:id|req\.query\.id|request\.params|\.id = req|documentId.*=.*req|userId.*=.*req|\.findById\(.*id\b|\.find\(.*id\b
+  fix_description: "Zugriffsprüfung: Darf der Benutzer auf die angeforderte Ressource zugreifen? Besitzer-Prüfung (ownership check) bei jeder ID-basierten Ressource."
+  confidence: high
+
+- id: OWASP-AC-04
+  cwe: CWE-285
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Improper Authorization Schema (fehlerhaftes Rollen-Modell)
+  scan_query: role.*=.*'user'|role.*=.*\"user\"|role.*=.*\"admin\"|isAdmin.*true|admin.*:.*true|role.*admin
+  fix_description: "Ein hierarchisches oder attributbasiertes Zugriffskontrollmodell (RBAC/ABAC) implementieren. Keine Magic-Strings für Rollen. Enums oder Konstanten verwenden."
+  confidence: high
+
+- id: OWASP-AC-05
+  cwe: CWE-269
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Role-Based Access Control (RBAC) in Admin-Funktionen
+  scan_query: admin|dashboard|adminPanel|adminArea|userManagement|adminRoute|settings.*admin
+  fix_description: "RBAC implementieren. Administrative Routen explizit über eine Admin-Rolle schützen. Keine reinen clientseitigen Sichtbarkeitskontrollen."
+  confidence: high
+
+- id: OWASP-AC-06
+  cwe: CWE-276
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Falsche Default-Berechtigungen für neue Benutzer
+  scan_query: register|signup|createUser|newUser|defaultRole|DEFAULT_ROLE|user\.role =|\.role =.*'user'|\.role =.*\"user\"
+  fix_description: "Neuen Benutzern standardmäßig die minimal notwendigen Berechtigungen (Least Privilege) zuweisen. Keine Admin-Rechte als Default."
+  confidence: medium
+
+- id: OWASP-AC-07
+  cwe: CWE-732
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unsichere Datei-Berechtigungen für sensitive Konfigurationsdateien
+  scan_query: chmod.*777|chmod.*666|chmod.*0777|chmod.*0666|chmod.*a\+w|chmod.*ugo\+w|writeFileSync.*config|writeFile.*config|fs\.writeFile.*\.env(?:)|fs\.writeFile.*secret
+  fix_description: "Datei-Berechtigungen restriktiv setzen (600 für sensitive Dateien, 644 für öffentliche). Keine world-writable Berechtigungen."
+  confidence: high
+
+- id: OWASP-AC-08
+  cwe: CWE-284
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Improper Access Control auf API-Endpunkten (Allgemein)
+  scan_query: '@Public|@AllowAll|permitAll|skipAuth|bypassAuth|noAuth|\.unless\(|except.*route|exclude.*auth|\.skip\(|allowUnauthenticated'
+  fix_description: "Zugriffskontrollen standardmäßig auf 'verweigert' setzen (default-deny). Ausnahmen explizit und dokumentiert freigeben, aber niemals Großmutter-Regeln verwenden."
+  confidence: high
+
+- id: OWASP-AC-09
+  cwe: CWE-754
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Privileg-Checks in Bulk-Operationen
+  scan_query: bulk|batch.*update|bulk.*delete|mass.*update|updateMany|deleteMany|bulkWrite|db\.collection\.updateMany|db\.collection\.deleteMany|update_all|delete_all
+  fix_description: "In Bulk-Operationen für jedes Element einzeln prüfen, ob der Benutzer die Berechtigung hat. Keine Massenoperationen ohne Berechtigungsprüfung."
+  confidence: medium
+
+- id: OWASP-AC-10
+  cwe: CWE-425
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Direct Request (Forced Browsing) auf geschützte Ressourcen
+  scan_query: static.*files|serveStatic|express\.static|serve-favicon|public.*dir|staticDir|sendFile|res\.sendFile|download\(|res\.download
+  fix_description: "Direkte URL-Zugriffe auf geschützte Ressourcen durch Authentifizierungs-Middleware schützen. IDOR-Prüfungen auch bei statischen Dateien."
+  confidence: medium
+
+- id: OWASP-AC-11
+  cwe: CWE-552
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unsichere API-Endpunkte (unauthenticated Zugriff auf interne APIs)
+  scan_query: internal|health|metrics|status|debug|admin.*api|internal.*api|private.*api|_internal|/api/v1|/api/internal
+  fix_description: "Interne API-Endpunkte nicht ohne Authentifizierung exponieren. Health-Endpunkte minimal halten. API-Gateway mit Authentifizierung vorschalten."
+  confidence: medium
+
+- id: OWASP-AC-12
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Information Exposure durch fehlende Access-Controls
+  scan_query: (?:.env)|config\.json|config\.yaml|app\.config|application\.yml|application\.properties|config\.php|config\.ini|credentials\.json
+  fix_description: "Access Controls für Konfigurationsdateien und sensible Endpunkte implementieren. Keine .git-Header oder Metadaten im Produktionsbetrieb ausliefern."
+  confidence: medium
+
+- id: OWASP-AC-13
+  cwe: CWE-770
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlendes API-Rate-Limiting
+  scan_query: rateLimit|express-rate-limit|limiter|throttle|rate-limiting|rate_limit|slowDown|bottleneck|p-limit
+  fix_description: "Rate-Limiting auf API-Ebene implementieren. Unterschiedliche Limits für authentifizierte vs. nicht authentifizierte Benutzer. 429 Too Many Requests zurückgeben."
+  confidence: high
+
+# ============================================================================
+# 5. CRYPTOGRAPHY (CR) — 13 Patterns
+# ============================================================================
+
+- id: OWASP-CR-01
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Verwendung von MD5 oder SHA1 als kryptographischer Hash
+  scan_query: MD5|SHA1|sha1|md5\(|hash\.md5|crypto\.createHash\('md5|crypto\.createHash\('sha1|crypto\.createHash\(\"md5|crypto\.createHash\(\"sha1|MessageDigest.*MD5|MessageDigest.*SHA-1
+  fix_description: "MD5 und SHA1 gelten als kryptographisch gebrochen. SHA-256, SHA-3 oder SHA-512 für Integritätsprüfungen verwenden. Für Passwörter: bcrypt, argon2 oder scrypt."
+  confidence: high
+
+- id: OWASP-CR-02
+  cwe: CWE-328
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Verwendung von schwachen oder reversiblen Hash-Verfahren
+  scan_query: CRC32|Adler32|CRC-32|adler32|crc32|hashCode|hashCode32|FNV|fnv1a|murmur|xxHash|hash.*===.*hash|compare.*hash.*==
+  fix_description: "Keine Prüfsummen oder schnellen Hashes für sicherheitskritische Anwendungen verwenden. Kryptographische Hashes (SHA-256+) oder dedizierte Password-Hashes nutzen."
+  confidence: high
+
+- id: OWASP-CR-03
+  cwe: CWE-321
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Hardcodierte kryptographische Schlüssel im Quellcode
+  scan_query: secretKey\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]|privateKey\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]|publicKey\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]|encryptionKey\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]|aesKey\s*=\s*['\"]|jwt.*secret.*=.*['\"][A-Za-z0-9]
+  fix_description: "Kryptographische Schlüssel aus dem Quellcode entfernen. Keys über Umgebungsvariablen, Secrets-Manager (Vault, AWS Secrets Manager) oder HSM beziehen."
+  confidence: high
+
+- id: OWASP-CR-04
+  cwe: CWE-326
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unzureichende Schlüssellänge bei RSA/DSA (kleiner als 2048 Bit)
+  scan_query: RSA.*1024|RSA.*512|RSA.*128|1024.*RSA|generateKeyPair.*1024|KeySize.*1024|keySize.*1024|4096|2048|keySize.*2048|keySize.*4096
+  fix_description: "Mindestens RSA 2048 Bit (oder 4096 Bit) für asymmetrische Verschlüsselung. ECDSA mit mindestens P-256 Kurve verwenden. Symmetrische Keys: mindestens 256 Bit."
+  confidence: high
+
+- id: OWASP-CR-05
+  cwe: CWE-311
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende TLS-Verschlüsselung für Client-Server-Kommunikation
+  scan_query: http\.createServer|http:.*//|listen\(80|port.*80|http\.Server|createServer.*http|app\.listen.*80
+  fix_description: "TLS/SSL für die gesamte Kommunikation erzwingen (HTTPS). HTTP-Anfragen auf HTTPS weiterleiten. HSTS-Header setzen."
+  confidence: high
+
+- id: OWASP-CR-06
+  cwe: CWE-319
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Klartext-Übertragung sensibler Daten (keine Ende-zu-Ende-Verschlüsselung)
+  scan_query: http://|ws://|tcp://|send.*password|send.*credit|send.*ssn|send.*token.*plain|axios\.post.*http:|fetch\(.*http:`
+  fix_description: "Immer HTTPS/TLS für die Übertragung sensibler Daten verwenden. Keine sensiblen Daten über unverschlüsselte Kanäle senden."
+  confidence: high
+
+- id: OWASP-CR-07
+  cwe: CWE-759
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Passwort-Hashing ohne Salt-Wert
+  scan_query: hash\.hash\(.*password|hashSync.*password|bcrypt\.hash\(|scrypt\.hash|pbkdf2.*password|crypto\.pbkdf2|hash_password|password_hash|hashPassword|makeHash
+  fix_description: "Immer einen eindeutigen, kryptographisch zufälligen Salt pro Passwort verwenden. Moderne Bibliotheken (bcrypt, argon2) generieren Salts automatisch."
+  confidence: high
+
+- id: OWASP-CR-08
+  cwe: CWE-916
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Password-Hashing mit zu schnellem Algorithmus
+  scan_query: md5\(.*password|sha1\(.*password|sha256.*password|sha512.*password|crypto\.createHash.*password|MessageDigest.*password|hash.*password.*md5|hash.*password.*sha
+  fix_description: "Langsame Password-Hashing-Algorithmen verwenden: bcrypt (cost >= 10), argon2 oder scrypt. Schnelle Hashes sind gegen Brute-Force nicht resistent."
+  confidence: high
+
+- id: OWASP-CR-09
+  cwe: CWE-261
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Verwendung schwacher kryptographischer Algorithmen (DES, RC4, Blowfish)
+  scan_query: DES|DESede|3DES|RC4|ARC4|Blowfish|Cipher.*DES|Cipher.*RC4|Cipher.*Blowfish|crypto\.createCipheriv.*des|crypto\.createCipher.*des
+  fix_description: "DES, RC4 und Blowfish gelten als unsicher. AES-256-GCM für symmetrische Verschlüsselung verwenden. Keine veralteten Algorithmen einsetzen."
+  confidence: high
+
+- id: OWASP-CR-10
+  cwe: CWE-780
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende TLS-Zertifikatsvalidierung (unsichere Verbindungen)
+  scan_query: rejectUnauthorized.*false|NODE_TLS_REJECT_UNAUTHORIZED|process\.env\.NODE_TLS|ssl.*verify.*false|tls\.connect.*rejectUnauthorized.*false|checkServerIdentity.*false|ssl_verify.*false
+  fix_description: "TLS-Zertifikatsvalidierung niemals deaktivieren. rejectUnauthorized: true setzen. Zertifikats-Pinning für zusätzliche Sicherheit in Betracht ziehen."
+  confidence: high
+
+- id: OWASP-CR-11
+  cwe: CWE-338
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Predictable Random Number Generator (Math.random()) für Sicherheitsfunktionen
+  scan_query: Math\.random\(\)|random\(\)|rand\(\)|Random\(\)|java\.util\.Random|rand\.randint|secrets\.choice|token.*Math\.random|id.*Math\.random
+  fix_description: "Für sicherheitskritische Zufallszahlen immer einen kryptographisch sicheren Zufallszahlengenerator verwenden: crypto.randomBytes, crypto.randomUUID, secrets.randbelow."
+  confidence: high
+
+- id: OWASP-CR-12
+  cwe: CWE-325
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende digitale Signatur oder Message Authentication (MAC)
+  scan_query: jwt\.sign|jsonwebtoken|createToken|signJWT|jwt_encode|jwt\.verify|JWT\.decode|verifyToken
+  fix_description: "JWT-Implementierung mit Signaturprüfung (HS256 oder RS256). Unsigned/Unverified-Header ablehnen. Algorithm-Confusion-Angriffe durch explizite Algorithmus-Prüfung verhindern."
+  confidence: high
+
+- id: OWASP-CR-13
+  cwe: CWE-1240
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Cryptographic Timing Attacks (variable Zeit bei Vergleichen)
+  scan_query: ===.*hash|==.*hash|.*===.*token|.*==.*password|string.*==.*string|===.*secret|===.*signature|==.*signature|compare.*password.*===|compare.*token.*===
+  fix_description: "Konstante-Zeit-Vergleiche (constant-time comparison) für kryptographische Operationen implementieren. Bibliotheken wie crypto.timingSafeEqual oder hmac.compare_digest verwenden."
+  confidence: medium
+
+# ============================================================================
+# 6. ERROR HANDLING / LOGGING (EH) — 11 Patterns
+# ============================================================================
+
+- id: OWASP-EH-01
+  cwe: CWE-209
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Stacktraces in Produktionsumgebung (Information Disclosure)
+  scan_query: stack\.trace|\.stack|console\.error|printStackTrace|e\.stack|traceback\.format_exc|logger\.exception|sys\.exc_info|\.message\.error|debug\.error
+  fix_description: "In Produktion keine Stacktraces an den Client ausgeben. Generische Fehlermeldungen anzeigen. Error-Details nur in Server-Logs schreiben."
+  confidence: high
+
+- id: OWASP-EH-02
+  cwe: CWE-532
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Logging von sensitiven Daten (Passwörter, Tokens, Kreditkarten)
+  scan_query: log.*password|log.*token|log.*secret|log.*credit|log.*ssn|console\.log.*password|logger\.info.*password|print.*password|write.*password.*log|log.*authorization|log.*bearer|log.*api.?key
+  fix_description: "Sensitive Daten vor dem Logging maskieren oder entfernen. Log-Filter für bekannte sensitive Felder implementieren. Keine HTTP-Header oder Request-Bodies komplett loggen."
+  confidence: high
+
+- id: OWASP-EH-03
+  cwe: CWE-778
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Logging-Mechanismen für sicherheitsrelevante Events
+  scan_query: login|logout|signin|signout|register|createUser|deleteUser|changePassword|resetPassword
+  fix_description: "Strukturiertes Logging für alle sicherheitsrelevanten Events implementieren (Login, Logout, Passwortänderung, Berechtigungsänderung). Log-Level, Timestamp und User-ID erfassen."
+  confidence: medium
+
+- id: OWASP-EH-04
+  cwe: CWE-223
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Fehlende Sicherheits-Logs (Audit Trail)
+  scan_query: audit|auditLog|audit_log|auditTrail|audit_trail|securityLog|security_log|accessLog|access_log
+  fix_description: "Audit-Trail für alle sicherheitskritischen Aktionen implementieren: Wer hat wann was getan? Unveränderliche Logs (append-only) für forensische Analysen."
+  confidence: high
+
+- id: OWASP-EH-05
+  cwe: CWE-755
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Falsche Exception-Behandlung (leere Catch-Blöcke)
+  scan_query: catch.*{}|catch \(.*\) {}|catch \(.*\){\s*}|except.*:\s*pass|except.*:\s*#.*todo|catch.*{\s*//.*}|except.*:\s*\"\"|except.*:\s*None
+  fix_description: "Leere Catch-Blöcke vermeiden. Jede Exception mindestens loggen, auch wenn sie nicht behandelt werden kann. Fail-Safe-Prinzip anwenden."
+  confidence: high
+
+- id: OWASP-EH-06
+  cwe: CWE-391
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unchecked Error Conditions bei kritischen Operationen
+  scan_query: try\s*\{|\.then\(|await.*|\.catch\(|Promise\.all|Promise\.race|Promise\.any|Promise\.allSettled|asyncHandler|wrapAsync|async.*handler
+  fix_description: "Alle kritischen Operationen (Dateizugriff, DB-Operationen, externe API-Aufrufe) mit Error-Handling versehen. Promises immer mit .catch() abschließen."
+  confidence: medium
+
+- id: OWASP-EH-07
+  cwe: CWE-600
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java]
+  title: Uncaught Exception in Web-Handlern (kein Global Error Handler)
+  scan_query: express|koa|fastify|flask|django|spring|gin|fiber|actix|rocket
+  fix_description: "Globalen Error-Handler für die gesamte Anwendung implementieren. Bei Express: app.use((err, req, res, next) => ...). Unbehandelte Exceptions zentral abfangen."
+  confidence: high
+
+- id: OWASP-EH-08
+  cwe: CWE-248
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Uncaught Exception / Unhandled Promise Rejection
+  scan_query: process\.on.*uncaughtException|process\.on.*unhandledRejection|uncaughtException|unhandledRejection|process\.on
+  fix_description: "process.on('unhandledRejection', handler) und process.on('uncaughtException', handler) implementieren. Bei kritischen Fehlern die Anwendung sauber beenden."
+  confidence: medium
+
+- id: OWASP-EH-09
+  cwe: CWE-544
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Missing Standardized Error Handling (uneinheitliche Fehlerbehandlung)
+  scan_query: return.*error|throw.*Error|res\.status.*json|res\.send.*error|return.*{.*error|error.*res\.json|error\.message|error.*response
+  fix_description: "Einheitliches Fehlerformat für API-Responses definieren (z.B. {error: string, code: number}). Standardisierte Error-Klasse mit HTTP-Statuscode und Message."
+  confidence: medium
+
+- id: OWASP-EH-10
+  cwe: CWE-12
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Ausführliche Fehlermeldungen mit internen Details
+  scan_query: throw.*Error|new Error|error\.message|Error\(|err\.message|error.*stringify|JSON\.stringify.*error
+  fix_description: "In Produktion nur generische Fehlermeldungen ausgeben. Interne Details (DB-Name, Server-Pfad, Versionsnummern) in Logs, nicht in Client-Responses."
+  confidence: high
+
+- id: OWASP-EH-11
+  cwe: CWE-117
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Improper Output Neutralization for Logs (Log Injection)
+  scan_query: logger\.info.*\$|log\.info.*\+|print.*\$|console\.log.*req|logger\.info.*req|log\.info.*user|log\.info.*params|log\.info.*body|write.*log.*user|write.*log.*input
+  fix_description: "Benutzereingaben vor dem Logging neutralisieren (CRLF-Injection verhindern). Log-Einträge strukturiert (JSON) statt frei formatiert speichern."
+  confidence: medium
+
+# ============================================================================
+# 7. FILE / DATA SECURITY (FS) — 12 Patterns
+# ============================================================================
+
+- id: OWASP-FS-01
+  cwe: CWE-22
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Path Traversal durch unsichere Dateipfad-Konstruktion
+  scan_query: readFile.*\$|readFileSync.*\$|writeFile.*\$|writeFileSync.*\$|createReadStream.*\$|createWriteStream.*\$|fs\.read.*\+|fs\.write.*\+|open.*\+.*\.\.|readFile.*\.\.|include.*\.\.|readFile.*req|sendFile.*req
+  fix_description: "Benutzereingaben in Dateipfaden strikt validieren. Path-Traversal-Sequenzen (../) entfernen. Nur erlaubte Dateinamen aus einer Whitelist akzeptieren."
+  confidence: high
+
+- id: OWASP-FS-02
+  cwe: CWE-434
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unsicherer File-Upload (keine Type-Prüfung, keine Größenbeschränkung)
+  scan_query: multer\(|formidable|fileUpload|upload\(|\.upload\.single|\.upload\.array|\.fields\(|busboy|multipart|upload.*file|FileUpload|files\.create|file.*upload|file.*buffer
+  fix_description: "File-Uploads validieren: MIME-Type prüfen, Dateigröße begrenzen, Dateiname sanitizen, Dateien außerhalb des Web-Roots speichern. Virenscan für Uploads."
+  confidence: high
+
+- id: OWASP-FS-03
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Exposure von Dateipfaden und internen Verzeichnisstrukturen
+  scan_query: __dirname|__filename|process\.cwd|path\.resolve|realpath|fs\.realpathSync|process\.env\.PWD|os\.tmpdir|path\.join.*__dirname|path\.resolve.*__dirname
+  fix_description: "Interne Dateipfade nicht in Fehlermeldungen oder Logs exponieren. Keine absoluten Pfade in Client-Responses. Path-Informationen auf notwendiges Minimum beschränken."
+  confidence: medium
+
+- id: OWASP-FS-04
+  cwe: CWE-73
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: File Inclusion (Local/Remote) durch benutzerkontrollierte Dateinamen
+  scan_query: include\(.*\$|require\(.*\$|import\(.*\$|include_once.*\$|require_once.*\$|load\(.*parameter|include.*request|file_get_contents.*\$|readfile.*\$|fopen.*\$
+  fix_description: "File Inclusion komplett vermeiden oder über Whitelist steuern. include/require nur mit fest definierten, nicht benutzerkontrollierten Pfaden verwenden."
+  confidence: high
+
+- id: OWASP-FS-05
+  cwe: CWE-23
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Relative Path Traversal in Datei-Zugriffen
+  scan_query: \.\.\/|\.\.\\|\.\.\/.*file|\"\.\.|\'\.\.|`\.\.|\.\.\/.*config|\.\.\/.*\.env(?:)|\.\.\/.*\.git|\.\.\/.*password|\.\.\/.*secret|path\.join.*\.\.
+  fix_description: "Relative Pfadangaben mit '..' neutralisieren. Pfadnormalisierung (path.resolve, path.normalize) nach der Entfernung von '..' durchführen. Nur absolute Pfade aus Whitelist."
+  confidence: high
+
+- id: OWASP-FS-06
+  cwe: CWE-36
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Absolute Path Traversal (Zugriff auf /etc, /var, C:\\Windows)
+  scan_query: readFile.*/etc|readFile.*/var|readFile.*/proc|readFile.*/sys|readFile.*C:|readFile.*/root|readFileSync.*/etc|writeFile.*/etc|writeFile.*/var|sendFile.*/etc
+  fix_description: "Verzeichniseinschränkung (jail/chroot) implementieren. Zugriff nur auf ein dediziertes Upload-Verzeichnis erlauben. Absolute Pfade von Benutzereingaben entfernen."
+  confidence: high
+
+- id: OWASP-FS-07
+  cwe: CWE-611
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: XML External Entity (XXE) Attacke durch unsicheren XML-Parser
+  scan_query: xml2js|fast-xml-parser|xmlParser|parseXML|libxmljs|saxParser|DOMParser.*xml|xml\.parseString|xml2json|libxml|node-xml|elementtree|etree\.fromstring|parseString.*xml
+  fix_description: "XML-Parser mit Deaktivierung von DTD-Entitäten und externen Entitäten konfigurieren. XML-Verarbeitung vermeiden, wenn möglich JSON verwenden."
+  confidence: high
+
+- id: OWASP-FS-08
+  cwe: CWE-502
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unsichere Deserialization von Benutzereingaben
+  scan_query: JSON\.parse|JSONParse|pickle\.loads|pickle\.load|unserialize|cPickle|yaml\.load|Yaml\.load|yml\.load|readObject|ObjectInputStream|ObjectMapper.*enableDefaultTyping|Jackson.*@JsonTypeInfo|eval\(.*JSON|deserialize|unmarshal.*params
+  fix_description: "Keine unsicheren Deserialisierungsbibliotheken (pickle, YAML.load, Java readObject) mit Benutzereingaben verwenden. JSON.parse mit Schema-Validierung ist sicherer."
+  confidence: high
+
+- id: OWASP-FS-09
+  cwe: CWE-552
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Unprotected Downloads (fehlende Zugriffskontrolle für Datei-Downloads)
+  scan_query: res\.download|download\(|res\.attachment|attachment\(|res\.sendFile.*download|Content-Disposition.*attachment|send_file|download_file|file.*download|export.*download
+  fix_description: "Datei-Downloads durch Authentifizierung und Autorisierung schützen. Temporäre, signierte Download-URLs verwenden. Keine direkten Pfade zu Dateien ausliefern."
+  confidence: high
+
+- id: OWASP-FS-10
+  cwe: CWE-346
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java]
+  title: Fehlende CORS-Validierung (zu permissive CORS-Policy)
+  scan_query: Access-Control-Allow-Origin.*\*|Access-Control-Allow-Origin.*null|cors\(\{.*origin.*\*|enableCors\(.*\*|AllowAllOrigins|cors\.AllowAllOrigins|corsOptions.*AllowAll|Access-Control-Allow-Origin.*\"
+  fix_description: "CORS auf spezifische, erlaubte Origins beschränken. Wildcard (*) nur für öffentliche, nicht-sensitive APIs verwenden. Credentials nie mit Wildcard-Origin kombinieren."
+  confidence: high
+
+- id: OWASP-FS-11
+  cwe: CWE-829
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Inclusion von unsicheren externen Resourcen (CDN, Script-Tags)
+  scan_query: 'script.*src.*http:|link.*href.*http:|<script.*src.*http|loadScript|$.getScript|import.*http:|require.*http:|new Script\(|fetch\(.*http:|axios\.get\(.*http:'
+  fix_description: "Externe Resourcen über Subresource Integrity (SRI) absichern. Immer HTTPS verwenden. Content Security Policy (CSP) implementieren, um unerwünschte Script-Quellen zu blockieren."
+  confidence: medium
+
+- id: OWASP-FS-12
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: Sensitive Data Exposure in Client-Side Source Maps
+  scan_query: sourceMappingURL|sourceMap|\.map\"|\.map'|sourceMap.*true|source_map|inlineSourceMap|sourcemaps
+  fix_description: "Source Maps in Produktion nicht ausliefern oder nur für autorisierte Benutzer. Keine sensitiven Daten (API-Keys, interne URLs) in Client-Code belassen."
+  confidence: medium

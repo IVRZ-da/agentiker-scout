@@ -95,9 +95,12 @@ def regex_batch(
         ``{pattern_id: [{file, line, match}, ...]}`` — Patterns ohne Treffer
         stehen mit leerer Liste drin.
 
-    ``status`` (optional, out): ``pattern_id → "timeout"|"missing_path"``.
+    ``status`` (optional, out): ``pattern_id → "timeout"|"missing_path"|
+    "unreadable"|"slow_pattern"|"line_truncated"|"invalid_pattern"``.
     C8: ohne Deadline lief ein backtracking-intensives Muster unbegrenzt, und
     ein Abbruch war von "nichts gefunden" nicht zu unterscheiden.
+    R5-45: ein Muster, das ``re`` nicht kompiliert, wird nie ausgefuehrt —
+    ``invalid_pattern`` trennt das von einem echten Nullbefund.
     """
     results: dict[str, list[dict]] = {}
     usable: list[tuple[dict, re.Pattern]] = []
@@ -113,6 +116,10 @@ def regex_batch(
             # Ein kaputtes Muster darf die anderen nicht mitreissen.
             logger.warning("regex_scan: Pattern %s ungueltig (%s)", pattern_id, exc)
             results.setdefault(pattern_id, [])
+            # R5-45: eine leere Liste ohne Status las sich als "keine Treffer".
+            # Das Muster wurde nie ausgefuehrt — das ist ein Fehler.
+            if status is not None:
+                status[pattern_id] = "invalid_pattern"
             continue
         results.setdefault(pattern_id, [])
         usable.append(({**pattern, "pattern_id": pattern_id}, matcher))

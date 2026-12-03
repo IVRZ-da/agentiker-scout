@@ -9,17 +9,47 @@ Das Plugin ruft NICHT direkt delegate_task auf (nicht im Plugin-Kontext verfügb
 """
 import json
 import logging
+import shlex
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
-def build_fix_prompt(finding: dict, pattern: Optional[dict] = None) -> str:
+def _shell_arg(value: str) -> str:
+    """Ein Argument so quoten, dass die POSIX-Shell es unveraendert uebergibt.
+
+    R5-03: `file` kam aus einem Scan-Treffer und landete ungequotet in einer
+    Zeile, die der Agent ausfuehren sollte — ein Dateiname mit `'` oder `$()`
+    brach daraus aus. Zeilenumbrueche werden entfernt, weil sie das Kommando
+    unabhaengig vom Quoting zerlegen.
+    """
+    return shlex.quote(str(value).replace("\r", " ").replace("\n", " "))
+
+
+def _outside_project(file_path: str, project_root: str) -> bool:
+    """True, wenn `file_path` nicht unterhalb von `project_root` liegt.
+
+    R5-03: Ein Finding mit `file=/etc/passwd` wurde ungeprueft in den Prompt
+    uebernommen. Ohne Projektwurzel wird nicht geprueft (Aufrufer ohne Session).
+    """
+    if not file_path or not project_root:
+        return False
+    try:
+        root = Path(project_root).resolve()
+        target = Path(file_path).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return True
+    return target != root and root not in target.parents
+
+
+def build_fix_prompt(finding: dict, pattern: Optional[dict] = None, project_root: str = "") -> str:
     """Build a delegate_task prompt for auto-fixing a bug finding.
 
     Args:
         finding: Finding dict (title, file, line, severity, evidence, etc.)
         pattern: Optional BugPattern dict (fix_description, scan_type, etc.)
+        project_root: Session-Projekt; wenn gesetzt, muss `file` darunter liegen
 
     Returns:
         A self-contained prompt for delegate_task().
@@ -45,13 +75,22 @@ def build_fix_prompt(finding: dict, pattern: Optional[dict] = None) -> str:
     # Use suggested_fix from finding or fix_description from pattern
     fix_instruction = suggested_fix or fix_description or "Manuell prüfen und fixen"
 
-    # Build language-specific verification
+    # Build language-specific verification — jedes Argument einzeln gequotet.
     if file_path.endswith(".py"):
-        verify_cmd = f"python3 -c \"compile(open('{file_path}').read(), '{file_path}', 'exec')\""
+        code = f"compile(open({file_path}).read(), {file_path}, 'exec')"
+        verify_cmd = f"python3 -c {_shell_arg(code)}"
     elif file_path.endswith((".ts", ".tsx")):
         verify_cmd = "npx tsc --noEmit --pretty 2>&1 | head -20"
     else:
         verify_cmd = "Prüfe die Änderung manuell"
+
+    path_warning = ""
+    if _outside_project(file_path, project_root):
+        path_warning = (
+            "\n### ⚠️ Pfad-Warnung\n"
+            f"`{file_path}` liegt **ausserhalb** des Session-Projekts `{project_root}`.\n"
+            "Nicht bearbeiten — pruefe zuerst, ob das Finding oder die Session falsch ist.\n"
+        )
 
     prompt = f"""## Auto-Fix Task: {title}
 
@@ -73,19 +112,20 @@ def build_fix_prompt(finding: dict, pattern: Optional[dict] = None) -> str:
 - Scan-Typ: {pattern.get('scan_type', 'code_search') if pattern else 'code_search'}
 - Such-Query: {scan_query}
 - Datei-Glob: {scan_file_glob}
-
+{path_warning}
 ### Aufgabe
 1. **Lokalisieren** — Öffne {file_path} und finde die betroffene Stelle um Zeile {line}
 2. **Fix anwenden** — Wende den Fix gemäss der Fix-Anleitung an
-3. **Verifizieren** — Führe aus: {verify_cmd}
+3. **Verifizieren** — Führe genau diesen Befehl aus (ein Kommando, POSIX-Shell):
+   `{verify_cmd}`
 4. **Bericht** — Teile mir mit ob der Fix erfolgreich war oder ob es Probleme gab
 
 ### Wichtige Hinweise
 - Nur die betroffene Datei editieren, keine anderen Dateien verändern
 - Nach dem Fix: Syntax-Prüfung durchführen
 - Bei Unsicherheit: Schritt für Schritt vorgehen
-- **Optional:** Nutze `analysis_review` nach dem Fix um den geänderten Code zu reviewen
-  (analysis_review vergleicht main vs HEAD und zeigt Security/Complexity-Delta)
+- **Optional:** Nutze `analysis(op='review')` nach dem Fix um den geänderten Code zu reviewen
+  (vergleicht main vs HEAD und zeigt Security/Complexity-Delta)
 """
     return prompt
 

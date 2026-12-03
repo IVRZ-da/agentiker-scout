@@ -1,0 +1,562 @@
+{
+  "CWE-12": {
+    "name": "ASP.NET Misconfiguration: Missing Error Handling",
+    "description": "The ASP.NET application is configured to display detailed error messages that may reveal sensitive information about the application to attackers, aiding them in further attacks.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["csharp"]
+  },
+  "CWE-20": {
+    "name": "Improper Input Validation",
+    "description": "The product does not validate or incorrectly validates input that can affect the control flow or data flow of a program. This can lead to injection attacks, buffer overflows, or other security issues.",
+    "detection_methods": ["static", "dynamic", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-22": {
+    "name": "Path Traversal",
+    "description": "The product uses external input to construct a pathname that is intended to identify a file or directory that is located underneath a restricted parent directory, but the product does not properly neutralize special elements such as '..' that can resolve to a location outside of that directory.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-23": {
+    "name": "Relative Path Traversal",
+    "description": "The product uses external input to construct a pathname that should be within a restricted directory, but it does not properly neutralize sequences such as '..' that can resolve to a location outside of that directory.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-36": {
+    "name": "Absolute Path Traversal",
+    "description": "The product uses external input to construct a pathname that should be within a restricted parent directory, but the pathname contains an absolute path that can resolve to a location outside of that directory (e.g., \/etc\/passwd).",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-73": {
+    "name": "External Control of File Name or Path",
+    "description": "The product allows user input to control or influence paths or file names that are used in filesystem operations, potentially allowing the attacker to read, write, or execute unintended files.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-79": {
+    "name": "Cross-site Scripting (XSS)",
+    "description": "The product does not neutralize or incorrectly neutralizes user-controllable input before it is placed in output that is used as a web page that is served to other users. XSS allows attackers to execute scripts in the victim's browser.",
+    "detection_methods": ["static", "dynamic", "manual"],
+    "severity": "critical",
+    "languages": ["javascript", "typescript", "python", "go", "java", "php", "ruby"]
+  },
+  "CWE-89": {
+    "name": "SQL Injection",
+    "description": "The product constructs all or part of an SQL command using externally-influenced input from an upstream component, but it does not neutralize or incorrectly neutralizes special elements that could modify the intended SQL command.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-94": {
+    "name": "Code Injection",
+    "description": "The product constructs all or part of a code segment using externally-influenced input from an upstream component, but it does not neutralize or incorrectly neutralizes special elements that could modify the syntax or behavior of the intended code.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-117": {
+    "name": "Improper Output Neutralization for Logs",
+    "description": "The product does not neutralize or incorrectly neutralizes output that is written to logs, which could allow log injection attacks where an attacker injects forged log entries.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-183": {
+    "name": "Permissive List of Allowed Inputs",
+    "description": "The product uses a list of allowed inputs, but the list contains entries that are too permissive, allowing dangerous or unexpected input to reach the product.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-200": {
+    "name": "Exposure of Sensitive Information to an Unauthorized Actor",
+    "description": "The product exposes sensitive information to an actor that is not explicitly authorized to have access to that information. This can include error messages, stack traces, file paths, or internal configuration details.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-209": {
+    "name": "Information Exposure Through an Error Message",
+    "description": "The product generates an error message that includes sensitive information about its environment, users, or associated data. This typically occurs when stack traces, debug information, or internal state is included in production error responses.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-223": {
+    "name": "Omission of Security-relevant Information",
+    "description": "The product does not record or display information that would be useful for identifying the source or nature of an attack, such as missing audit logs for security-relevant events.",
+    "detection_methods": ["manual", "static"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-248": {
+    "name": "Uncaught Exception",
+    "description": "An exception is thrown from a function, but it is not caught, potentially causing the program to crash or exposing sensitive information.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-258": {
+    "name": "Empty Password in Configuration File",
+    "description": "Using an empty string as a password is insecure and may allow unauthorized access. This often occurs when the application allows blank passwords or uses default empty credentials.",
+    "detection_methods": ["static", "manual"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-261": {
+    "name": "Weak Cryptography for Passwords",
+    "description": "The product uses a cryptographic algorithm that is considered weak for password hashing, such as DES, RC4, or a custom algorithm that does not meet modern security requirements.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-262": {
+    "name": "Not Using a One-Way Hash for Authentication",
+    "description": "The product uses a reversible algorithm (e.g., encryption) to store authentication credentials instead of a one-way hash, making credential disclosure more dangerous.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-269": {
+    "name": "Improper Privilege Management",
+    "description": "The product does not properly assign, modify, track, or check privileges for an actor, creating an unintended sphere of control for that actor.",
+    "detection_methods": ["static", "dynamic", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-276": {
+    "name": "Incorrect Default Permissions",
+    "description": "The product, upon installation or upon being used for the first time, sets permissions for objects in a way that is less restrictive than intended, giving actors more access than they should have.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-284": {
+    "name": "Improper Access Control",
+    "description": "The product does not restrict or incorrectly restricts access to a resource from unauthorized actors. This is a foundational weakness that can manifest in many different ways across different technologies.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-285": {
+    "name": "Improper Authorization",
+    "description": "The product does not properly verify that an actor has the proper permissions to perform an action or access a resource.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-287": {
+    "name": "Improper Authentication",
+    "description": "When a product claims to be using some form of authentication, but fails to correctly implement it, an attacker can bypass authentication and access protected resources.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-307": {
+    "name": "Improper Restriction of Excessive Authentication Attempts",
+    "description": "The product does not implement sufficient measures to prevent multiple failed authentication attempts within a short time frame, making it susceptible to brute force attacks.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-308": {
+    "name": "Use of Single-factor Authentication",
+    "description": "The use of single-factor authentication can lead to unnecessary risk if the factor is compromised. Multi-factor authentication is recommended for sensitive operations.",
+    "detection_methods": ["manual", "static"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-311": {
+    "name": "Missing Encryption of Sensitive Data",
+    "description": "The product does not encrypt sensitive or critical data before storage or transmission, exposing it to potential disclosure by an attacker.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-319": {
+    "name": "Cleartext Transmission of Sensitive Information",
+    "description": "The product transmits sensitive or security-critical data in cleartext over a network that is not protected by encryption, allowing an attacker to intercept the data.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-321": {
+    "name": "Use of Hard-coded Cryptographic Key",
+    "description": "The use of a hard-coded cryptographic key significantly increases the possibility that encrypted data may be recovered. If the key is compromised, all instances of that key are affected.",
+    "detection_methods": ["static"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-325": {
+    "name": "Missing Cryptographic Step",
+    "description": "The product does not implement a required step in a cryptographic algorithm, leading to weakened encryption or authentication.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-326": {
+    "name": "Inadequate Encryption Strength",
+    "description": "The product uses a cryptographic algorithm that provides an insufficient level of security, such as using a key size that is too small to resist brute-force attacks.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-327": {
+    "name": "Use of a Broken or Risky Cryptographic Algorithm",
+    "description": "The product uses a cryptographic algorithm that is no longer considered secure, such as MD5, SHA1, DES, or RC4. These algorithms have proven weaknesses that attackers can exploit.",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-328": {
+    "name": "Use of Weak Hash",
+    "description": "The product uses a hash function that has unfavorable properties, making it potentially easier for an attacker to find collisions or invert the hash.",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-331": {
+    "name": "Insufficient Entropy",
+    "description": "The product uses an algorithm or scheme that produces insufficient entropy, leaving random values predictable and potentially enabling attackers to guess secrets such as session IDs or cryptographic keys.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-338": {
+    "name": "Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)",
+    "description": "The product uses a Pseudo-Random Number Generator (PRNG) that is not cryptographically secure, making it easier for an attacker to predict security-critical values.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-346": {
+    "name": "Origin Validation Error",
+    "description": "The product does not properly verify the origin of a communication or request, which can allow cross-origin attacks such as Cross-Site Request Forgery (CSRF) or CORS-based data theft.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["javascript", "typescript", "python", "go", "java"]
+  },
+  "CWE-350": {
+    "name": "Reliance on Reverse DNS Resolution for a Security-Critical Action",
+    "description": "The product uses reverse DNS resolution to identify the source of a request, but DNS is inherently insecure and can be spoofed, leading to incorrect identification of the requesting party.",
+    "detection_methods": ["manual", "static"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-384": {
+    "name": "Session Fixation",
+    "description": "The product does not generate a new session identifier when a user authenticates, allowing an attacker to fixate the victim's session ID and hijack the session after authentication.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-391": {
+    "name": "Unchecked Error Condition",
+    "description": "The product does not properly check the results of an operation that might produce an error condition, potentially causing the program to enter an unexpected state.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-400": {
+    "name": "Uncontrolled Resource Consumption ('Resource Exhaustion')",
+    "description": "The product does not properly control the allocation and maintenance of a limited resource, enabling an attacker to consume all available resources, causing a denial of service.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-425": {
+    "name": "Direct Request (Forced Browsing)",
+    "description": "The product does not adequately verify whether a request was intentionally provided by the user, allowing an attacker to access resources by directly requesting URLs that should be protected.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-434": {
+    "name": "Unrestricted Upload of File with Dangerous Type",
+    "description": "The product allows the upload of files with dangerous types without sufficient restrictions, which could allow an attacker to upload executable files or scripts.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-502": {
+    "name": "Deserialization of Untrusted Data",
+    "description": "The product deserializes untrusted data without sufficiently verifying that the resulting data will be valid, potentially allowing an attacker to execute arbitrary code or cause other damage.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-521": {
+    "name": "Weak Password Requirements",
+    "description": "The product does not require passwords to meet minimum complexity, length, or character diversity requirements, making them susceptible to brute-force attacks.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-522": {
+    "name": "Insufficiently Protected Credentials",
+    "description": "The product transmits or stores authentication credentials in a way that is insufficiently protected against unauthorized access, such as storing passwords in plaintext.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-525": {
+    "name": "Use of Web Browser Cache Containing Sensitive Information",
+    "description": "The product does not properly prevent sensitive information from being stored in the web browser cache, which could be accessed by an attacker who gains access to the user's browser or system.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-532": {
+    "name": "Information Exposure Through Log Files",
+    "description": "The product writes sensitive information to log files, which can expose it to actors who may have access to the logs but should not have access to the underlying data.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-539": {
+    "name": "Information Exposure Through Persistent Cookies",
+    "description": "Persistent cookies can be used to track users across sessions, potentially exposing sensitive information about the user's browsing habits.",
+    "detection_methods": ["static", "manual"],
+    "severity": "low",
+    "languages": ["all"]
+  },
+  "CWE-544": {
+    "name": "Missing Standardized Error Handling Mechanism",
+    "description": "The product does not use a standardized method for handling errors throughout the application, leading to inconsistent error messages that might reveal information about the internal state.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-552": {
+    "name": "Files or Directories Accessible to External Parties",
+    "description": "The product makes files or directories accessible to unauthorized actors, potentially exposing sensitive information such as configuration files, source code, or credentials.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-600": {
+    "name": "Uncaught Exception in Servlet",
+    "description": "An uncaught exception is thrown in a servlet, which can leave the application in an inconsistent state and potentially expose sensitive information in error responses.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["java"]
+  },
+  "CWE-601": {
+    "name": "URL Redirection to Untrusted Site ('Open Redirect')",
+    "description": "The product accepts user-controlled input that specifies a destination URL and uses that URL within a redirect, allowing an attacker to redirect users to malicious sites.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-611": {
+    "name": "Improper Restriction of XML External Entity Reference",
+    "description": "The product processes XML input without properly restricting XML External Entity (XXE) references, which can lead to disclosure of confidential data, denial of service, or server-side request forgery.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-613": {
+    "name": "Insufficient Session Expiration",
+    "description": "The product does not properly limit the lifetime of sessions, allowing an attacker to reuse old session credentials or hijack an active session long after the user has logged out.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-614": {
+    "name": "Sensitive Cookie in HTTPS Session Without 'Secure' Attribute",
+    "description": "The Secure attribute tells browsers to only send cookies over HTTPS. Without this attribute, cookies containing sensitive information could be sent over an unencrypted HTTP connection.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-620": {
+    "name": "Unverified Password Change",
+    "description": "The product does not require the old password to be provided when changing passwords, or does not properly verify the identity of the user requesting a password change.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-639": {
+    "name": "Authorization Bypass Through User-Controlled Key",
+    "description": "The product uses a user-controlled key or identifier to access a resource that should be protected, allowing an attacker to access resources belonging to other users by modifying the key (Insecure Direct Object Reference - IDOR).",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-640": {
+    "name": "Weak Password Recovery Mechanism for Forgotten Password",
+    "description": "The product contains a password recovery mechanism for forgotten passwords that is weak, making it easy for an attacker to reset another user's password without proper authorization.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-643": {
+    "name": "Improper Neutralization of Data within XPath Expressions ('XPath Injection')",
+    "description": "The product uses external input to dynamically construct an XPath expression, allowing an attacker to modify the expression to access or modify data they should not be able to access.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-732": {
+    "name": "Incorrect Permission Assignment for Critical Resource",
+    "description": "The product specifies permissions for a critical resource in a way that allows that resource to be read or modified by unintended actors, such as setting world-writable permissions on configuration files.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-754": {
+    "name": "Improper Check for Unusual or Exceptional Conditions",
+    "description": "The product does not check or improperly checks for unusual or exceptional conditions that could be triggered by an attacker, potentially leading to unexpected behavior.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-755": {
+    "name": "Improper Handling of Exceptional Conditions",
+    "description": "The product does not properly handle an exceptional condition, which could lead to undefined behavior, crashes, or security vulnerabilities such as information disclosure.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-759": {
+    "name": "Use of a One-Way Hash without a Salt",
+    "description": "The product uses a one-way hash function to protect passwords but does not use a salt value, making it easier for attackers to pre-compute hash values for common passwords (rainbow table attacks).",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-770": {
+    "name": "Allocation of Resources Without Limits or Throttling",
+    "description": "The product allocates resources without enforcing limits or throttling, allowing an attacker to exhaust available resources and cause a denial of service.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-776": {
+    "name": "Improper Restriction of Recursive Entity References in DTDs ('XML Entity Expansion')",
+    "description": "The product processes XML documents that contain recursive entity references in the DTD, which can lead to excessive memory or CPU consumption (XML bomb / Billion Laughs attack).",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-778": {
+    "name": "Insufficient Logging",
+    "description": "The product does not record security-relevant events in sufficient detail to allow for effective detection, investigation, and response to security incidents.",
+    "detection_methods": ["static", "manual"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-780": {
+    "name": "Use of RSA Algorithm without OAEP",
+    "description": "The product uses the RSA algorithm but does not incorporate Optimal Asymmetric Encryption Padding (OAEP), potentially making the encryption weaker against certain attacks.",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-784": {
+    "name": "Reliance on Cookies without Validation and Integrity Checking",
+    "description": "The product uses cookies to store security-critical information without verifying their integrity or authenticity, allowing an attacker to manipulate the cookies and bypass security controls.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-789": {
+    "name": "Memory Allocation with Excessive Size Value",
+    "description": "The product allocates memory based on an uncontrolled or untrusted size value, allowing an attacker to cause the application to allocate excessive memory, leading to denial of service.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-798": {
+    "name": "Use of Hard-coded Credentials",
+    "description": "The product contains hard-coded credentials such as passwords or cryptographic keys, which it uses for its own authentication. These credentials can be extracted from the source code by attackers.",
+    "detection_methods": ["static"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-799": {
+    "name": "Improper Control of Interaction Frequency",
+    "description": "The product does not properly limit the frequency of interactions with a resource, allowing an attacker to perform actions at an unlimited rate such as brute-force attacks.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-829": {
+    "name": "Inclusion of Functionality from Untrusted Control Sphere",
+    "description": "The product includes functionality from a third-party or untrusted source, which could introduce vulnerabilities or malicious code into the application.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-862": {
+    "name": "Missing Authorization",
+    "description": "The product does not perform any authorization check before allowing an actor to access a resource or perform an action, which could lead to unauthorized access.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "critical",
+    "languages": ["all"]
+  },
+  "CWE-863": {
+    "name": "Incorrect Authorization",
+    "description": "The product performs an authorization check but does so incorrectly, allowing unauthorized actors to access resources or perform actions they should not be permitted to.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-916": {
+    "name": "Use of Password Hash With Insufficient Computational Effort",
+    "description": "The product uses a password hashing algorithm that does not require a significant amount of computational effort, making it easier for attackers to perform brute-force attacks against hashed passwords.",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-917": {
+    "name": "Improper Neutralization of Special Elements used in Expression Language Statement ('Expression Language Injection')",
+    "description": "The product uses external input to construct an expression language statement but does not properly neutralize special elements, allowing an attacker to modify the intended behavior.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-922": {
+    "name": "Insecure Storage of Sensitive Information",
+    "description": "The product stores sensitive information without using encryption or access controls that are sufficient to prevent unauthorized access, such as storing JWT tokens in localStorage.",
+    "detection_methods": ["static", "manual"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-1004": {
+    "name": "Sensitive Cookie Without 'HttpOnly' Attribute",
+    "description": "The product uses a cookie to store sensitive information but does not set the HttpOnly attribute, allowing client-side scripts to access the cookie and potentially stealing it via XSS.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-1240": {
+    "name": "Use of a Broken or Risky Cryptographic Primitive",
+    "description": "The product uses a cryptographic primitive that has known security weaknesses or has been deprecated, making it vulnerable to attacks.",
+    "detection_methods": ["static"],
+    "severity": "high",
+    "languages": ["all"]
+  },
+  "CWE-1275": {
+    "name": "Sensitive Cookie with Improper SameSite Attribute",
+    "description": "The product sets a cookie with sensitive data but does not use the SameSite attribute, or uses an inappropriate SameSite value, making the application vulnerable to CSRF attacks.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "medium",
+    "languages": ["all"]
+  },
+  "CWE-1321": {
+    "name": "Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')",
+    "description": "The product does not properly restrict modifications to object prototype attributes, allowing an attacker to add or modify properties of all objects by polluting the prototype chain.",
+    "detection_methods": ["static", "dynamic"],
+    "severity": "high",
+    "languages": ["javascript", "typescript"]
+  }
+}

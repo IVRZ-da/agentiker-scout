@@ -138,6 +138,17 @@ def on_pre_llm_call(**kwargs) -> str | None:
 # post_tool_call
 # ---------------------------------------------------------------------------
 
+# Firecrawl-Tool-Namen kommen in drei Schreibweisen: Legacy-MCP-Praefix
+# (``mcp_firecrawl_*``), Host-Namespace (``mcp__firecrawl__*``) und bar
+# (``firecrawl_*``). R5-07: nur die erste Form wurde gezaehlt, der
+# Fortschritt blieb bei 0 ("0 Firecrawl-Tool-Calls getrackt").
+_FIRECRAWL_PREFIXES = ("mcp_firecrawl_", "mcp__firecrawl__", "firecrawl_")
+
+
+def _is_firecrawl_tool(tool_name: str) -> bool:
+    return any(tool_name.startswith(p) for p in _FIRECRAWL_PREFIXES)
+
+
 def on_post_tool_call(**kwargs) -> None:
     """
     Nach jedem Tool-Call: Trackt Firecrawl-Tools für Research-Fortschritt.
@@ -162,8 +173,8 @@ def on_post_tool_call(**kwargs) -> None:
             _tool_call_tracker["_auto_synth_triggered"] = False
         return
 
-    # Nur Firecrawl-Tools tracken
-    if not tool_name.startswith("mcp_firecrawl_"):
+    # Nur Firecrawl-Tools tracken (alle drei Namensformen, R5-07)
+    if not _is_firecrawl_tool(tool_name):
         return
 
     # Wenn research_started, tracke den Call
@@ -197,6 +208,13 @@ def on_session_end(**kwargs) -> None:
     plan_path = PLANS_DIR / f"{rid}.json"
     if not plan_path.exists():
         return
+    # R5-19: Existiert bereits ein gespeichertes Ergebnis, darf das Session-Ende
+    # es nicht mit einem leeren "partial" ueberschreiben. Der Tracker kann
+    # veraltet sein (z. B. research_save lief in einem anderen Prozess).
+    result_path = RESULTS_DIR / f"{rid}.json"
+    if result_path.exists():
+        reset_tracker(None)
+        return
 
     fc_count = len(_tool_call_tracker["firecrawl_calls"])
     try:
@@ -218,7 +236,6 @@ def on_session_end(**kwargs) -> None:
         "saved_at": datetime.now(timezone.utc).isoformat(),
         "_auto_saved": True,
     }
-    result_path = RESULTS_DIR / f"{rid}.json"
     result_path.write_text(json.dumps(partial, indent=2, ensure_ascii=False))
     if plan_path.exists():
         plan_path.unlink()

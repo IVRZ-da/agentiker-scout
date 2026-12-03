@@ -1,0 +1,201 @@
+# React / React-Hooks Bug-Patterns — Manuell kuratiert
+# Total: 15 Patterns
+# ID-Schema: REACT-{KATEGORIE}-{NR}
+# Kategorien: HU=Hooks, ST=State, EF=Effects, KY=Keys, CT=Context
+# Basis: React 18/19 Best Practices, React Documentation, Common Pitfalls
+
+# ============================================================================
+# 1. HOOKS Patterns (HU) — 5 Patterns
+# ============================================================================
+- id: REACT-HU-01
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages: [typescript, javascript]
+  title: useEffect ohne Dependency-Array (infinite Loop)
+  scan_query: >-
+    useEffect\([\s\S]*?\)[\s\S]*?\{[\s\S]*?set\w+[\s\S]*?\}[\s\S]*?\)
+  fix_description: "Immer vollstaendiges Dependency-Array angeben. Leeres Array [] fuer Mount/Unmount. ESLint react-hooks/exhaustive-deps aktivieren. Fehlende Deps fuehren zu Stale-Closures."
+  confidence: high
+
+- id: REACT-HU-02
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: useCallback in jedem Render (Inline-Funktion ohne Memoization)
+  scan_query: >-
+    useCallback\(\(\s*\)\s*=>|useCallback\(function\s*\(|
+    useCallback\(\(.*\)\s*=>[\s\S]{0,50}?\)
+  fix_description: "useCallback nur bei tatsaechlichem Performance-Problem (teure Child-Komponente mit React.memo). Ansonsten erzeugt useCallback mehr Overhead als Nutzen."
+  confidence: medium
+
+- id: REACT-HU-03
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: useState-Update ohne Prev-State bei abhaengigen Werten
+  scan_query: >-
+    set\w+\(\s*\w+\s*\+\s*1\s*\)|set\w+\(\s*\w+\s*-\s*1\s*\)|
+    set\w+\(\s*\w+\s*\+\s*\w+\s*\)|set\w+\(\s*!\s*\w+\s*\)
+  fix_description: "Bei Werten die vom vorherigen State abhaengen die Callback-Form verwenden: setCount(prev => prev + 1). Race-Conditions bei mehreren setState-Aufrufen vermeiden."
+  confidence: high
+
+- id: REACT-HU-04
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages: [typescript, javascript]
+  title: Re-render-Loop durch setState in useEffect ohne Guard
+  scan_query: >-
+    useEffect\([\s\S]*?set\w+\([\s\S]*?\)[\s\S]*?,[\s\S]*?\]\)|
+    useEffect\([\s\S]*?set\w+\([\s\S]*?state[\s\S]*?,[\s\S]*?\w+\]\)
+  fix_description: "setState in useEffect fuehrt zu Re-render -> erneuter Effect -> Loop. Guard-Bedingung oder useRef als Flag verwenden. State nur aendern wenn sich Wert geaendert hat."
+  confidence: high
+
+- id: REACT-HU-05
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: useMemo fuer einfache Berechnungen (Overkill)
+  scan_query: >-
+    useMemo\(\(\s*\)\s*=>\s*\w+\s*,|useMemo\(\(\s*\)\s*=>\s*\w+\s*\+\s*\w+\s*,|
+    useMemo\(\(\s*\)\s*=>\s*\w+\.map|useMemo\(\(\s*\)\s*=>\s*\w+\.filter
+  fix_description: "useMemo hat Overhead (Speicher, Vergleich). Nur bei teuren Berechnungen (O(n^2)+, grosse Arrays sortieren) oder Referenz-Stabilitaet verwenden. Sonst einfache Variable."
+  confidence: low
+
+# ============================================================================
+# 2. STATE Patterns (ST) — 3 Patterns
+# ============================================================================
+- id: REACT-ST-01
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: State-Update bei unmounteter Komponente
+  scan_query: >-
+    useEffect\([\s\S]*?setTimeout[\s\S]*?set\w+[\s\S]*?\}[\s\S]*?\)
+    |useEffect\([\s\S]*?fetch[\s\S]*?set\w+[\s\S]*?[\s\S]*?\)
+  fix_description: "Cleanup in useEffect zurueckgeben (clearTimeout, AbortController). useRef als mounted-Flag verwenden: if (mountedRef.current) setState(...). Ab React 18 automatisch gecleant."
+  confidence: high
+
+- id: REACT-ST-02
+  cwe: CWE-20
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: Unnoetige State-Duplizierung (Derived State)
+  scan_query: >-
+    const\s*\[\w+,\s*set\w+\]\s*=\s*useState[\s\S]{0,200}\w+\s*\+\s*\w+|
+    const\s*\[\w+,\s*set\w+\]\s*=\s*useState[\s\S]{0,200}\w+\.length|
+    const\s*\[\w+,\s*set\w+\]\s*=\s*useState[\s\S]{0,200}\w+\.filter
+  fix_description: "Werte die sich aus bestehendem State berechnen lassen nicht zusaetzlich in State halten. Berechne sie im Render (useMemo bei teuren Berechnungen)."
+  confidence: medium
+
+- id: REACT-ST-03
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: useState mit Object/Array ohne Immutability
+  scan_query: >-
+    set\w+\(\s*\w+\.push|set\w+\(\s*\w+\.pop|set\w+\(\s*\w+\.splice|
+    set\w+\(\s*\w+\.sort|set\w+\(\s*\.reverse|set\w+\(\s*\w+\[
+  fix_description: "State-Arrays/Objects nie mutieren. Immer neue Referenz: setTodos([...todos, newTodo]), setUser({...user, name: newName}). Array-Methoden ohne Mutation verwenden."
+  confidence: high
+
+# ============================================================================
+# 3. EFFECTS Patterns (EF) — 4 Patterns
+# ============================================================================
+- id: REACT-EF-01
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages: [typescript, javascript]
+  title: Missing cleanup in useEffect fuer Subscriptions/Intervals
+  scan_query: >-
+    useEffect\([\s\S]*?setInterval[\s\S]*?[\s\S]*?\)
+    |useEffect\([\s\S]*?addEventListener[\s\S]*?[\s\S]*?\)
+    |useEffect\([\s\S]*?\.subscribe\([\s\S]*?[\s\S]*?\)
+  fix_description: "Immer return-Cleanup in useEffect: clearInterval(intervalId), removeEventListener(...), subscription.unsubscribe(). Ohne Cleanup: Memory-Leaks und doppelte Listener."
+  confidence: high
+
+- id: REACT-EF-02
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: useEffect mit async-Callback (unerwartetes Verhalten)
+  scan_query: >-
+    useEffect\(async\s*\(\)|useEffect\(\(\s*\)\s*=>\s*\{[\s\S]*?await|
+    useEffect\(\(\s*\)\s*=>\s*\{[\s\S]*?\.then\(
+  fix_description: "useEffect-Callback nicht async machen (gibt Promise zurueck was React nicht erwartet). Stattdessen async-Funktion innerhalb definieren und aufrufen: useEffect(() => { async function fetchData() { ... }; fetchData(); }, [])."
+  confidence: high
+
+- id: REACT-EF-03
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: Missing Error-Handling in useEffect async-Operationen
+  scan_query: >-
+    useEffect\([\s\S]*?fetch[\s\S]*?\.catch|useEffect\([\s\S]*?fetch[\s\S]*?try|
+    useEffect\([\s\S]*?axios[\s\S]*?\.catch|useEffect\([\s\S]*?axios.*try
+  fix_description: "Async-Operationen in useEffect try-catch wrappen. Fehler in State speichern (error-state). Dem Nutzer Feedback geben. Unbehandelte Fehler brechen die Komponente."
+  confidence: high
+
+- id: REACT-EF-04
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: useEffect mit leerem Dependency-Array obwohl externe Variablen verwendet
+  scan_query: >-
+    useEffect\([\s\S]*?\}\s*,\s*\[\s*\]\)|useEffect\([\s\S]*?\],\s*\[\s*\]\)
+  fix_description: "Leeres Dependency-Array [] bedeutet: nur beim Mount ausfuehren. Wenn externe Props/State verwendet werden, diese in Deps angeben. Stale-Closure vermeiden."
+  confidence: medium
+
+# ============================================================================
+# 4. KEYS & EVENT Patterns (KY) — 3 Patterns
+# ============================================================================
+- id: REACT-KY-01
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript, javascript]
+  title: Index als Key in Listen (fuehrt zu Render-Bugs)
+  scan_query: >-
+    \.map\(\(\w+,\s*\w+\)\s*=>\s*<.*key=\{?\w+\}?|\.map\(\(\w+,\s*\w+\)\s*=>.*key=\{i|
+    \.map\(.*key=\{\w+\}\}.*key=\{index|\.map\(.*key=\{\w+\}\}.*key=\{idx
+  fix_description: "Beim key-Attribut in .map() niemals den Index verwenden. Fuehrt zu falschem Re-Rendering und State-Bugs. Eindeutige ID (item.id) als Key verwenden."
+  confidence: high
+
+- id: REACT-KY-02
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: onClick/Event-Handler ohne preventDefault bei Form-Events
+  scan_query: >-
+    onSubmit=\{[\s\S]{0,50}\}|onClick=\{[\s\S]{0,50}\}
+    [\s\S]{0,200}preventDefault|onSubmit.*\{[\s\S]{0,100}\}
+  fix_description: "Form-Submission braucht e.preventDefault() im onSubmit-Handler. Ohne verhindert preventDefault den Browser-Page-Refresh. Gleiches gilt fuer Links."
+  confidence: high
+
+- id: REACT-KY-03
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript, javascript]
+  title: Inline-Funktion als Event-Handler (Re-render bei jedem Render)
+  scan_query: >-
+    onClick=\{\(\s*\)\s*=>|onChange=\{\(\s*\w+\s*\)\s*=>|onSubmit=\{\(\s*\w+\s*\)\s*=>|
+    onClick=\{function\s*\(|onChange=\{function\s*\(
+  fix_description: "Inline-Event-Handler erzeugen jede Render-Instanz eine neue Funktion. Bei grossen Listen: useCallback oder separate Handler-Funktion definieren."
+  confidence: low
+
+# ============================================================================
+# Summary: 15 React Patterns
+# ============================================================================

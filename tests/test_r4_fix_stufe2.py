@@ -52,20 +52,28 @@ def test_drop_broken_module_keeps_healthy_package(clean_modules):
 
 
 def test_load_store_cls_recovers_after_partial_install(clean_modules, tmp_path):
-    """Erst ein kaputtes Paket (ohne store), dann der echte Plugin-Pfad."""
+    """Erst ein kaputtes Paket (ohne store), dann ein vollstaendiges.
+
+    R5-39: der Test hing an /home/jo/.hermes/plugins und schlug in jedem
+    fremden Checkout fehl. Beide Pakete entstehen jetzt in tmp_path.
+    """
     fake = tmp_path / "pkg" / "fts5_memory"
     fake.mkdir(parents=True)
     (fake / "__init__.py").write_text("PLUGIN_VERSION = 'fake'", encoding="utf-8")
+    good = tmp_path / "good" / "fts5_memory"
+    good.mkdir(parents=True)
+    (good / "__init__.py").write_text("PLUGIN_VERSION = 'good'", encoding="utf-8")
+    (good / "store.py").write_text("class Store:\n    pass\n", encoding="utf-8")
     sys.path.insert(0, str(tmp_path / "pkg"))
     try:
         with pytest.raises(ImportError):
             from fts5_memory.store import Store  # noqa: F401
-        sys.path.insert(0, "/home/jo/.hermes/plugins")
+        sys.path.insert(0, str(tmp_path / "good"))
         store_cls = memory._load_store_cls()
         assert store_cls.__name__ == "Store"
         assert "store" in store_cls.__module__
     finally:
-        for entry in (str(tmp_path / "pkg"), "/home/jo/.hermes/plugins"):
+        for entry in (str(tmp_path / "pkg"), str(tmp_path / "good")):
             if entry in sys.path:
                 sys.path.remove(entry)
 

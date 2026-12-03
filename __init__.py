@@ -194,12 +194,27 @@ def _register_hooks(ctx: PluginContext) -> None:
         # R3-25: ohne diesen Check blieb ein toter Store bis zum ersten
         # Schreibversuch unsichtbar — und dort warnt _warn_once genau einmal,
         # danach nie wieder. Beim Laden ist der Ausfall noch zu sehen.
+        # R5-27: memory_available() oeffnet read_only; auf einem frischen Profil
+        # legt erst der Schreibpfad die DB an. Die Warnung feuerte deshalb bei
+        # jedem Prozessstart, obwohl Persistenz funktionierte. Erst warnen, wenn
+        # auch der RW-Open scheitert.
         if memory_mod.backend() != "off" and not memory_mod.memory_available():
-            logger.warning(
-                "Scout-Persistenz inaktiv: fts5-memory nicht erreichbar "
-                "(Backend=%s) — analysis/bughunt/research schreiben nichts ins Memory.",
-                memory_mod.backend(),
-            )
+            probe = None
+            opener = getattr(memory_mod, "_open_store", None)
+            closer = getattr(memory_mod, "_close_store", None)
+            if callable(opener):
+                try:
+                    probe = opener()
+                except Exception:  # noqa: BLE001 — Probe darf den Start nicht kippen
+                    probe = None
+                if probe is not None and callable(closer):
+                    closer(probe)
+            if probe is None:
+                logger.warning(
+                    "Scout-Persistenz inaktiv: fts5-memory nicht erreichbar "
+                    "(Backend=%s) — analysis/bughunt/research schreiben nichts ins Memory.",
+                    memory_mod.backend(),
+                )
     except Exception as e:  # noqa: BLE001 — ein Defekt darf den Rest nicht kippen
         logger.debug("memory hooks nicht registriert: %s", e)
 

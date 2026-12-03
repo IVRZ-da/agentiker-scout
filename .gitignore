@@ -28,14 +28,15 @@ dist/
 build/
 *.egg-info/
 
-# Generated data (sessions, plans, results) — nur die Wurzel,
-# damit bughunt/data und research/data ihre Schemas behalten.
-/data/
+# Generierte Daten (Sessions, Pläne, Ergebnisse) — NICHT die YAML-Bibliothek.
+# data/patterns und data/rules sind Quellcode und gehören ins Repo (R5-01):
+# ohne sie verliert die Framework-Detection 695 von 734 Detektoren.
+/data/sessions/
+/data/plans/
+/data/results/
 
 # Secrets
 **/secrets.*
 **/credentials.*
-/data/sessions/
-/data/patterns/
 
 **/.memory_cache.json

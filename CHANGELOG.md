@@ -1,5 +1,83 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.28] — 2026-12-03
+
+### Runde 6 — 4 P1 und 27 P2 aus dem Runde-5-Report
+
+**R5-01 — die YAML-Bibliothek ist jetzt im Repo.** `data/` stand in
+`.gitignore`; ein frischer Checkout hatte 47 failed + 105 errors und die
+Framework-Detection verlor 695 von 734 Detektoren (still, nur eine Log-Warnung).
+`data/patterns/` und `data/rules/` sind Quellcode, ignoriert werden nur
+`data/sessions|plans|results`. Neu: `tests/test_data_library.py` haelt Dateien
+UND Detektorzahl fest.
+
+**R5-02 — `items` wird wie `enum` gemergt.** `namespaces.py` kopierte `items`
+vom ersten Op; `analysis.security` bewarb dadurch das Enum von `deadcode`
+(`imports/functions/errors/all`), und der einzige wirksame Wert
+(`vulnerabilities`) fehlte. Gemessen: `kinds=['functions']` → 0 Funde bei zwei
+echten Vulnerabilities. Bei Konflikt faellt `items` jetzt weg.
+
+**R5-03 — der Fix-Prompt quotet seine Argumente.** `bughunt_fix.py` setzte
+`finding.file` ungequotet in eine Zeile, die der Agent ausfuehren sollte
+(Apostroph/$() bricht aus, keine Pfadpruefung). Jetzt `shlex.quote`, Zeilenumbrueche
+entfernt, und `build_fix_prompt(..., project_root=session.project)` warnt, wenn
+der Pfad ausserhalb des Projekts liegt.
+
+**R5-04 — Luecken werden gegen die Teilfrage geprueft.** `extract_findings`
+bekam immer `plan.query`, geprueft wurde `sub_query in f.query` — jede
+Recherche endete `partial`. `_search_round` merkt sich jetzt je URL die
+erzeugende Teilfrage, `_gap_messages` vergleicht gegen sie und wird nach
+Runde 2 neu ausgewertet.
+
+**R5-05/07/14/33/35 — die Hooks verstehen alle drei Dispatcher.** `analysis` und
+`research` wurden nicht aufgeloest (kein Tracking, keine Auto-Findings),
+Firecrawl-Zaehler kannten den Host-Namen `mcp__firecrawl__*` nicht, Auto-Findings
+landeten in der Session eines fremden Projekts, `session_context` zaehlte
+geschlossene Findings mit, und jedes Ergebnis mit „error" in den ersten 200
+Zeichen galt als Fehler (jetzt: JSON `status`/`error`).
+
+**R5-06/50/51 — Nutzungsmessung und Memory-Hook.** `op` war in jeder Scout-Zeile
+`null` (der Host sendet `args`, gelesen wurde `arguments`); `on_post_tool_call`
+kennt jetzt auch die Dispatcher-Namen.
+
+**R5-08/09/10/41/44/45/46 — grep_batch.** Teiltreffer bei Timeout wurden
+verworfen (der R4-19-Zweig war unerreichbar), `\s`/`\S` galten faelschlich als
+ERE-only (27 von 67 Patterns liefen einzeln), `\A`/`\Z` fehlten (erfundene
+Treffer), `invalid_glob` setzt jetzt `unfiltered`, `-R` scannt Symlinks, ein
+gescheitertes `grep -F` und ein kaputtes Regex melden einen Status statt
+„keine Treffer".
+
+**R5-13/15/16/17/18/32/36/37/38 — bughunt-Kern.** JSON-Report zaehlt wie
+Markdown nur offene Findings; Nicht-Dicts in `findings` werden beim Laden
+gefiltert; `scan_count` als String wird normalisiert; parallele Scans erzeugen
+keine Dubletten mehr (Pruefung im Merge unter dem Session-Lock); der Cap zaehlt
+neu angelegte statt versuchter Findings; `wont_fix` blockiert keine Re-Funde
+mehr; `stats.top_files` zaehlt offen; `close` und `counts_by_severity` teilen
+sich eine Statusmenge; `findings_truncated` ist bei `auto_add=false` 0.
+
+**R5-19/20/21/22/23/24/25/42/43 — research + shared.** Session-Ende
+ueberschreibt kein gespeichertes Result mehr; die Migration folgt `HERMES_HOME`
+und laesst fremde Alt-Stores unangetastet; `_write_json` schreibt atomar;
+Store-Ausfall beim Session-Ende setzt die Analysis-Session zurueck;
+`metadata=None` stuerzt nicht mehr ab; `research_search` findet laufende Plaene
+ohne Results; Datumsfilter ohne Offset werden als UTC verglichen; 4xx/5xx gelten
+nicht als gelesene Quelle; der CSV-Export quotet.
+
+**R5-11/12/47/48/49 — Dispatcher-Vertrag.** Enum-Werte und unbekannte Parameter
+werden gegen den ZIEL-Op geprueft (vorher: `severity='P9'` → `status: ok`,
+`severty='P0'` hob den Filter still auf); die `op`-Beschreibung verspricht keine
+vollen Namen mehr, die nicht im Enum stehen; abweichende Beschreibungen tragen
+„(Semantik je nach op)"; `legacy_coverage` prueft je Domaene.
+
+**R5-26/28/29/30/39/40/52 — Doku und Testguete.** 54 Beschreibungen nennen die
+Dispatcher-Form statt Legacy-Namen; `skills/SKILL.md` beschreibt den
+gepatchten Report und `evidence` korrekt; der vakuume R4-09-Test laeuft jetzt im
+Frischprozess; zwei Tests haengen nicht mehr an `/home/jo/.hermes/plugins`;
+README erklaert, dass `pip install .` bewusst keinen Code liefert;
+`gen_manifest_capabilities.py` hat argparse (`--help` schreibt nichts mehr).
+
+Suite: 3086 passed, 41 skipped (vorher 2990). Schema-Budget 4.442 von 4.900.
+
 ## [0.6.27] — 2026-12-03
 
 ### Build-Fix — die Deklaration ließ sich nicht installieren (`setuptools.backends`)

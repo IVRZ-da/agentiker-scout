@@ -1,0 +1,262 @@
+# Medusa v2 Bug-Patterns — Manuell kuratiert
+# Total: 20 Patterns
+# ID-Schema: MEDUSA-{KATEGORIE}-{NR}
+# Kategorien: SVC=Service, WKF=Workflow, MOD=Module, ADM=Admin
+# Sprache: ausschließlich TypeScript (Medusa ist ein TS-Framework)
+# Basis: Medusa v2 Best Practices, offizielle Medusa-Dokumentation
+
+# ============================================================================
+# 1. SERVICE Patterns (SVC) — 6 Patterns
+# ============================================================================
+- id: MEDUSA-SVC-01
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [typescript]
+  title: Fehlender @MedusaContext-Parameter in Service-Methoden
+  scan_query: >-
+    class.*extends.*AbstractService|@Service\(\)|@Injectable\(\)
+    .*\{[\s\S]*?async\s+\w+\(.*\)[\s\S]*?\{[\s\S]*?this\.manager_\.
+  fix_description: "In jeder Service-Methode @MedusaContext() context: MedusaContext als 1. oder 2. Parameter deklarieren. Fehlender Context bricht Transaktionsverhalten."
+  confidence: high
+
+- id: MEDUSA-SVC-02
+  cwe: CWE-754
+  category: security
+  severity: critical
+  languages: [typescript]
+  title: Verwendung von this.manager_ statt this.activeManager_ in Transaktionen
+  scan_query: >-
+    this\.manager_\.save|this\.manager_\.insert|this\.manager_\.update|
+    this\.manager_\.delete|this\.manager_\.find|this\.manager_\.findOne
+  fix_description: "In Transaction-Methoden immer this.activeManager_ verwenden. this.manager_ ist der globale Manager und umgeht Transaktionsverhalten. this.activeManager_ wird vom Transaction-Service gesetzt."
+  confidence: high
+
+- id: MEDUSA-SVC-03
+  cwe: CWE-252
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Return-Typ 'any' statt konkretem Entity-Typ in Service
+  scan_query: >-
+    async\s+\w+\(.*\).*:\s*Promise<any>|returns?\s+.*Promise<any>|
+    async\s+\w+\(.*\).*:\s*any|async.*:\s*Promise<any>\s*\{[\s\S]*?this\.manager_
+  fix_description: "Immer konkretes Return-Type (Product, Order, Customer) statt any. Medusa-Entities importieren und als Generics verwenden. Verbessert Type-Safety und IDE-Support."
+  confidence: high
+
+- id: MEDUSA-SVC-04
+  cwe: CWE-252
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Fehlendes await bei Repository-Aufrufen im Service
+  scan_query: >-
+    this\.\w+Repo_\.\w+\(|repository\.\w+\(|this\.\w+Repository_\.\w+\(|
+    manager_\.getRepository|activeManager_\.getRepository|getRepository
+  fix_description: "Alle Repository-Aufrufe mit await versehen: await this.productRepo_.find({...}). Ohne await wird ein Promise statt des Ergebnisses zurückgegeben."
+  confidence: high
+
+- id: MEDUSA-SVC-05
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages: [typescript]
+  title: Service-Methode ohne try-catch für Datenbank-Operationen
+  scan_query: >-
+    this\.manager_\.|this\.activeManager_\.|this\.\w+Repo_\.
+    .*[\s\S]*?^[^t][^r][^y]
+  fix_description: "Service-Methoden, die Datenbank-Operationen ausführen, sollten Fehler behandeln. Medudas TransactionBaseService wirft MedusaError bei Fehlern."
+  confidence: medium
+
+- id: MEDUSA-SVC-06
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [typescript]
+  title: Service-Methode gibt interne Entity-Properties zurück
+  scan_query: >-
+    return\s*\{[\s\S]{0,200}password|return.*{.*password_hash|return.*{.*secret|
+    return.*{.*private_key|return.*{.*api_key|return.*{.*credentials
+  fix_description: "Vor Return sensitive Felder aus Entity löschen oder ein SelectPattern mit excludedFields verwenden. Medusa-DTOs (AdminGetCustomerParams) nutzen."
+  confidence: high
+
+# ============================================================================
+# 2. WORKFLOW Patterns (WKF) — 5 Patterns
+# ============================================================================
+- id: MEDUSA-WKF-01
+  cwe: CWE-754
+  category: security
+  severity: critical
+  languages: [typescript]
+  title: Workflow ohne Compensation-Schritte
+  scan_query: >-
+    createStep\(|new Workflow\(|defineWorkflow\(|createWorkflow\(|
+    .*step\([\s\S]*?\.next\([\s\S]*?[^c][^o][^m][^p]
+  fix_description: "Jeder Schritt, der Zustand ändert (Datenbank-Schreibzugriff, externe API-Calls), benötigt eine compensation: Schritt-Rückgängig-Funktion für Rollback bei Fehlern."
+  confidence: high
+
+- id: MEDUSA-WKF-02
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Parallel-Step ohne Error-Handling
+  scan_query: >-
+    parallelize\(|parallel\(|\.parallel\(|Promise\.all\(|
+    new ParallelStep\(|createParallelStep|allStep
+  fix_description: "Parallel-Schritte mit individuellem Error-Handling pro Sub-Step. Ein fehlschlagender Sub-Step darf andere nicht blockieren. compensation für parallele Sub-Steps definieren."
+  confidence: high
+
+- id: MEDUSA-WKF-03
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Direkter Service-Call statt Workflow (Umgehung der Orchestrierung)
+  scan_query: >-
+    service\.\w+\.\w+\(|this\.\w+Service_\.\w+\(|activeManager_\.\w+|
+    productService\.|orderService\.|cartService\.|customerService\.
+  fix_description: "In Medusa Admin/API-Handlern keine direkten Service-Calls. Immer Workflows definieren und aufrufen (workflow.run()). Workflows garantieren Compensation und Transaktionssicherheit."
+  confidence: high
+
+- id: MEDUSA-WKF-04
+  cwe: CWE-770
+  category: code-quality
+  severity: medium
+  languages: [typescript]
+  title: Workflow ohne Timeout-Begrenzung
+  scan_query: >-
+    defineWorkflow\(|createWorkflow\(|new Workflow\(|
+    .*\.run\(\s*\{\s*\}[\s\S]{0,200}timeout
+  fix_description: "Workflow-run mit Timeout konfigurieren: workflow.run({ timeout: 30000 }). Verhindert, dass hängende Steps den Server blockieren."
+  confidence: medium
+
+- id: MEDUSA-WKF-05
+  cwe: CWE-778
+  category: code-quality
+  severity: medium
+  languages: [typescript]
+  title: Workflow-Fehler ohne Audit-Log
+  scan_query: >-
+    workflow.*catch|\.run\(\)|\.run\(\{[\s\S]*?\}\)[\s\S]*?catch|
+    workflow.*error|workflow.*failed
+  fix_description: "Workflow-Fehler in ein strukturiertes Audit-Log schreiben. Fehler-Context (Workflow-ID, Step, Payload, User, Timestamp) für Debugging und Compliance erfassen."
+  confidence: medium
+
+# ============================================================================
+# 3. MODULE Patterns (MOD) — 5 Patterns
+# ============================================================================
+- id: MEDUSA-MOD-01
+  cwe: CWE-252
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: module.d.ts ohne korrekte Export-Deklarationen
+  scan_query: >-
+    declare module '@medusajs/medusa/dist/api/routes/admin|declare module.*api.*routes.*admin
+    |declare module '@medusajs/medusa/dist/models|\.d\.ts
+  fix_description: "module.d.ts muss alle erweiterten Typen, Interfaces und Module korrekt deklarieren. Fehlende Exports führen zu TS-Fehlern und unsicheren Imports. @types-Module mit declare module '{Pfad}' verwenden."
+  confidence: high
+
+- id: MEDUSA-MOD-02
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Falsches Module-Event-Naming (nicht der Konvention folgend)
+  scan_query: >-
+    eventBusService\.emit\(|eventBus\.emit\(|EventBusService\.emit\(|
+    service\.emit\(|\.emit\(.*[A-Z]|\.emit\(.*\.(created|updated|deleted)
+  fix_description: "Events nach Medusa-Konvention benennen: {Entity}.{Action} (z.B. 'product.created', 'order.updated'). Alle Events in das offizielle Medusa-Event-System integrieren."
+  confidence: high
+
+- id: MEDUSA-MOD-03
+  cwe: CWE-20
+  category: code-quality
+  severity: medium
+  languages: [typescript]
+  title: Subscription ohne Event-Validation
+  scan_query: >-
+    subscribe\(|\.subscribe\(|eventBus.*subscribe|EventBusService.*subscribe|
+    eventBus\.subscribe\(|Subscriber\(\)|@Subscriber
+  fix_description: "Event-Handler sollten das Event-Payload gegen ein Zod/TypeScript-Interface validieren, bevor sie es verarbeiten. Unvalidierte Events können zu Datenbank-Korruption führen."
+  confidence: high
+
+- id: MEDUSA-MOD-04
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [typescript]
+  title: Fehlende Access-Control-Prüfung in Module-Endpoints
+  scan_query: >-
+    @Get\(\)|@Post\(\)|@Put\(\)|@Delete\(\)|@Router\(|@Route\()|
+    Admin.*Route|Store.*Route|Router\s*\{|route\s*\(.*\{|.*router\.get
+  fix_description: "Module-Endpoints in Admin/Store-Router korrekt zuordnen. admin-Router benötigen Authentifizierung. store-Router benötigen Customer-Context. Middleware für Auth einsetzen."
+  confidence: high
+
+- id: MEDUSA-MOD-05
+  cwe: CWE-20
+  category: code-quality
+  severity: medium
+  languages: [typescript]
+  title: Fehlende Validierung von Module-Konfiguration
+  scan_query: >-
+    options:\s*\{|ModuleOptions|moduleOptions|config.*module|
+    loadModule|registerModule|defineModule|.*options\s*:\s*\{[^}]
+  fix_description: "Module-Konfigurationsoptionen mit Zod-Schema validieren. Fehlende Pflichtoptionen (z.B. API-Key, Store-ID) frühzeitig erkennen und Fehler werfen."
+  confidence: medium
+
+# ============================================================================
+# 4. ADMIN Patterns (ADM) — 4 Patterns
+# ============================================================================
+- id: MEDUSA-ADM-01
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Admin Widget ohne korrektes Metadata-Format
+  scan_query: >-
+    Widget|AdminWidget|widget.*:.*\{|export.*widget|defineWidget|
+    widget:[\s\S]*?identifier|widget:[\s\S]*?id|Widget\.tsx|widget\.tsx
+  fix_description: "Admin-Widgets müssen das korrekte Metadata-Interface (AdminWidgetMetadata aus @medusajs/admin-ui) erfüllen. identifier, type, zones und route-Pfade korrekt setzen."
+  confidence: high
+
+- id: MEDUSA-ADM-02
+  cwe: CWE-20
+  category: code-quality
+  severity: high
+  languages: [typescript]
+  title: Admin API-Route ohne Input-Validierung
+  scan_query: >-
+    req\.body\.|req\.params\.|req\.query\.|request\.body|request\.params|
+    request\.query|@Body\(\)|@Param\(\)|@Query\(\)
+  fix_description: "Admin-Route-Handler müssen Eingaben mit Class-Validator/class-transformer validieren. @IsString(), @IsOptional(), @ValidateNested() Decorators nutzen."
+  confidence: high
+
+- id: MEDUSA-ADM-03
+  cwe: CWE-862
+  category: security
+  severity: critical
+  languages: [typescript]
+  title: Fehlender Admin-Auth-Check in Route
+  scan_query: >-
+    admin.*route|Admin.*Router|Admin.*routes|/admin/|adminRoutes|
+    AdminStrategy|adminOnly|admin.*middleware|isAdmin
+  fix_description: "Admin-Routen müssen den Admin-Authentifizierungs-Middleware durchlaufen. Default: alle Admin-Routen sind geschützt. Nie adminOnly-Override ohne Prüfung."
+  confidence: high
+
+- id: MEDUSA-ADM-04
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [typescript]
+  title: Fehlender Export in index.ts (ungenutzte/wiederverwendbare Module)
+  scan_query: >-
+    export\s*default\s*{|export\s*\{[\s\S]*?\}\s*from|index\.ts|index\.tsx|
+    export\s*interface|export\s*type|export\s*enum|export\s*class
+  fix_description: "In Modul-index.ts alle öffentlichen Typen, Interfaces, Services und Workflows exportieren. Fehlende Exports verhindern Wiederverwendung durch andere Module/Plugins."
+  confidence: medium
+
+# ============================================================================
+# Summary: 20 Medusa v2 Patterns
+# ============================================================================

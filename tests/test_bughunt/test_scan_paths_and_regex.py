@@ -127,6 +127,21 @@ class TestRegexScan:
         assert result["BAD"] == []
         assert len(result["GOOD"]) == 1
 
+    def test_kaputtes_muster_meldet_invalid_pattern(self, tmp_path: Path):
+        """R5-45: ein Muster, das ``re`` nicht kompiliert, lief nie.
+
+        Frueher blieb der Status leer und die leere Liste las sich als
+        "keine Treffer" — der Scanergebnis-Leser konnte das nicht trennen.
+        """
+        (tmp_path / "a.py").write_text("eval(x)\n")
+        status: dict[str, str] = {}
+        result = regex_batch(
+            [{"pattern_id": "BAD", "scan_query": "([", "scan_file_glob": "**/*.py"}],
+            str(tmp_path), status=status,
+        )
+        assert result["BAD"] == []
+        assert status.get("BAD") == "invalid_pattern"
+
     def test_binaerdatei_wird_uebersprungen(self, tmp_path: Path):
         (tmp_path / "blob.py").write_bytes(b"\x00\x01eval(x)\x00")
         result = regex_batch([{"pattern_id": "E", "scan_query": r"eval\(", "scan_file_glob": "**/*.py"}], str(tmp_path))

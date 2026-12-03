@@ -145,15 +145,14 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   sind fünf Runden für null Statusänderung — nach dem Fixen EINEN
   `op=triage(status="fixed")` mit allen IDs setzen und danach
   `op=stats` prüfen (`by_status`), statt der Einzelantwort zu glauben.
-- **`op=report`/`op=export`/`op=close` filtern nicht nach Status — auch nicht nach
-  `false_positive`.** Ein gefixtes Finding steht weiter im Report, und eine per
-  `op=triage(status="false_positive")` geschlossene Fixture-Welle zählt in
-  `counts_by_severity` weiter als P0. Nach einer Massen-Triage zeigt der Report also die
-  Zahlen VOR der Triage und ist als Ergebnisdokument unbrauchbar (im Referenzfall: 62
-  geschlossene Treffer, Report meldete weiter „P0: 35"). Der Statusfilter existiert nur
-  bei `op=list`; für den Endstand entweder `op=list(status="open")` auswerten oder die
-  Session-JSON lesen, und das von Hand geschriebene Runden-Dokument als maßgeblich führen
-  (der Export bleibt als Beleg für den Report-Bug liegen).
+- **`op=report`/`op=export`/`op=close` zeigen seit 0.6.26 nur offene Findings.**
+  `counts_by_severity` und die Markdown-Ueberschrift filtern `false_positive`,
+  `fixed`, `verified` und `wont_fix` aus der Zaehlung (`session.findings_count(
+  only_open=True)`); der Report nennt zusaetzlich `closed_count`/„(n
+  abgeschlossen)". Bis 0.6.21 zaehlten geschlossene Findings weiter — wer
+  aeltere Runden-Dokumente liest, sieht dort noch die alten Zahlen. Fuer den
+  Endstand reicht `op=stats` (`by_status`); die Session-JSON nur lesen, wenn du
+  wirklich alle Felder brauchst.
 - **`group_by` kennt vier Werte: `severity`, `category`, `file`, `status`.** Ein
   unbekannter Wert ist ein Fehler (`group_by=… ungueltig`), kein leerer Report —
   vorher endete der Markdown-Report nach der Severity-Uebersicht und lieferte
@@ -269,8 +268,9 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Tool-Ausgabe; die Session-ID steht in der Antwort von `op=start`.
 - **Findings sofort mit `bug_hunt_finding` festhalten** (Severity, `file`,
   `line`, `description` — dort hinein gehoert der echte Code/Befehl; `evidence`
-  gibt es seit 0.6.18 nicht mehr als Parameter, der Handler setzt es auf
-  `description`. Den Fix-Vorschlag setzt `bug_hunt_fix`). Sammeln und am
+  ist seit 0.6.26 ein eigener Parameter und faellt nur ohne Angabe auf
+  `description` zurueck, also den Beleg dort ablegen und die Beschreibung kurz
+  halten. Den Fix-Vorschlag setzt `bug_hunt_fix`). Sammeln und am
   Ende schreiben verliert die Belege bei Kontextkompression. **Schreibvorgaenge
   auf derselben Session serialisieren:** bis 0.6.13 machte jeder Call load →
   mutieren → save auf alles, ohne Locking; zwei parallele `op=finding`/`op=triage`

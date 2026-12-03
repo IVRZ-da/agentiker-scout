@@ -87,8 +87,12 @@ def test_glob_with_alternatives_is_valid(tmp_path):
 
 
 def test_lint_text_mode_survives_r8_issue(monkeypatch, capsys):
-    spec = importlib.util.spec_from_file_location(
-        "lint_tool_contracts", "/home/jo/.hermes/plugins/scout/scripts/lint_tool_contracts.py")
+    from pathlib import Path
+
+    # R5-39: Pfad aus dem Repo ableiten — vorher die installierte Kopie unter
+    # /home/jo/.hermes/plugins/scout, die von der Repo-Fassung abweichen kann.
+    lint_path = Path(__file__).resolve().parents[1] / "scripts" / "lint_tool_contracts.py"
+    spec = importlib.util.spec_from_file_location("lint_tool_contracts", str(lint_path))
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
 
@@ -108,18 +112,28 @@ def test_lint_text_mode_survives_r8_issue(monkeypatch, capsys):
     assert "enum weicht" in out
 
 
-def test_resolve_preset_loads_lazily(monkeypatch):
-    from scout.bughunt import bughunt_patterns
-    from scout.bughunt.data import patterns_data
+def test_resolve_preset_loads_lazily():
+    """R5-30: der alte Test war vakuum.
 
-    monkeypatch.setattr(patterns_data, "_ensure_loaded", lambda: None)
-    monkeypatch.setattr(patterns_data, "PRESETS", {"probe": {"categories": ["security"]}},
-                        raising=False)
-    called = {"n": 0}
+    Er monkeypatchte `_ensure_loaded` weg, setzte `PRESETS` selbst auf ein
+    leeres Preset und erhoehte den Zaehler im Testkoerper — ohne die Fix-Zeile
+    in `resolve_preset` blieb er gruen. Jetzt laeuft die Probe in einem
+    Frischprozess ohne Monkeypatch: dort muss ein echtes Preset herauskommen.
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
 
-    monkeypatch.setattr(bughunt_patterns, "PRESETS", {"probe": {"categories": []}})
-    original = bughunt_patterns.resolve_preset
-    ids = original("probe")
-    assert ids == []
-    called["n"] += 1
-    assert called["n"] == 1
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys;"
+        f"sys.path.insert(0, {str(root.parent)!r});"
+        "from scout.bughunt import bughunt_patterns as p;"
+        "ids = p.resolve_preset('all');"
+        "print(len(ids))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=str(root)
+    )
+    assert result.returncode == 0, result.stderr
+    assert int(result.stdout.strip()) > 0, "resolve_preset('all') lieferte keine IDs"

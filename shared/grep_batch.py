@@ -185,17 +185,38 @@ def _parse_grep_line(line: str) -> dict | None:
     }
 
 
-#: ERE-Konstrukte, die Python-``re`` anders liest (R4-18).
-_ERE_ONLY_MARKERS = ("[[:", "\\d", "\\D", "\\s", "\\S", "\\<", "\\>", "\\p{", "\\P{", "\\z")
+#: ERE-Konstrukte, die Python-``re`` anders liest als ``grep -E`` (R4-18, R5-09/46).
+#: Jeder Marker wurde einzeln gegen GNU grep 3.11 mit einem echten Teststring
+#: geprueft (``printf '%s' "$s" | grep -E "$muster"``) und nur aufgenommen, wenn
+#: sich grep und ``re`` unterscheiden:
+#:
+#:   ``\d`` / ``\D``    grep liest das Literal (``d``/``D``), ``re`` die Zeichenklasse
+#:                      (``\d`` traf "d", aber nicht "3")
+#:   ``\<`` / ``\>``    GNU-Wortgrenzen; ``re`` kennt sie nicht und liest ``\<`` literal
+#:   ``[[:``            POSIX-Klasse; ``re`` liest sie als Literale (``a[[:space:]]b``
+#:                      traf "a b" in grep, nicht in ``re``)
+#:   ``\p{`` / ``\P{``  ``re`` wirft ``bad escape`` — der Literal-Fallback wuerde
+#:                      danach gegen Backslash-Zeichen matchen
+#:   ``\z``             dito (``re`` wirft ``bad escape``); grep liest literales ``z``
+#:   ``\A`` / ``\Z``    grep liest literales ``A``/``Z``, ``re`` Anker — der
+#:                      Nachfilter erfand dort Treffer, die grep nie findet (R5-46)
+#:
+#: Bewusst NICHT enthalten: ``\s``/``\S``. GNU grep 3.11 und ``re`` stimmen
+#: zeilenweise ueberein (``printf 'a b' | grep -E 'a\sb'`` trifft, ``\S`` ebenso);
+#: die Aufnahme liess 27 von 67 Patterns einzeln mit eigenem Timeout laufen (R5-09).
+_ERE_ONLY_MARKERS = ("[[", "\\d", "\\D", "\\<", "\\>", "\\p{", "\\P{", "\\z",
+                     "\\A", "\\Z")
 
 
 def _ere_only(query: str) -> bool:
     """True, wenn das Muster nicht gefahrlos als Python-``re`` nachgefiltert wird.
 
-    ``grep -E`` kennt POSIX-Klassen (``[[:space:]]``) und liest ``\\d``/``\\s``
-    als Literale; ``re`` liest sie als Zeichenklassen. Die Zuordnung im
-    gemeinsamen Chunk-Lauf vergleicht die Zeile mit ``re`` — bei Abweichung
-    entstehen Falschtreffer oder stille Verluste. Solche Muster laufen einzeln.
+    ``grep -E`` kennt POSIX-Klassen (``[[:space:]]``) und liest ``\\d`` als
+    Literal, ``re`` als Zeichenklasse; umgekehrt sind ``\\A``/``\\Z`` in grep
+    Literale und in ``re`` Anker. Die Zuordnung im gemeinsamen Chunk-Lauf
+    vergleicht die Zeile mit ``re`` — bei Abweichung entstehen Falschtreffer
+    oder stille Verluste. Solche Muster laufen einzeln (Belege an
+    ``_ERE_ONLY_MARKERS``).
     """
     return any(marker in query for marker in _ERE_ONLY_MARKERS)
 
@@ -266,6 +287,7 @@ def grep_batch(
     project_root: str,
     timeout: int = DEFAULT_TIMEOUT,
     status: dict[str, str] | None = None,
+    unfiltered: dict[str, bool] | None = None,
 ) -> dict[str, list[dict]]:
     """Fuehrt alle grep-Patterns in moeglichst wenigen Subprozessen aus.
 
@@ -279,11 +301,20 @@ def grep_batch(
         ``{pattern_id: [{file, line, match}, ...]}`` — Patterns ohne Treffer
         fehlen im Ergebnis nicht zwangslaeufig, sie haben dann eine leere Liste.
 
-    ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``
-    und ``"glob_rejected_all:<n>"``. Letzteres ist das Netz gegen stilles
-    Nichts-Finden: grep hat ``n`` Zeilen geliefert, der Glob-Filter hat alle
-    verworfen. Eine leere Liste ist damit eindeutig "nichts gefunden", nicht
-    "durch den Filter gefallen".
+    ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``,
+    ``"unreadable"``, ``"invalid_glob"`` und ``"glob_rejected_all:<n>"``.
+    Letzteres ist das Netz gegen stilles Nichts-Finden: grep hat ``n`` Zeilen
+    geliefert, der Glob-Filter hat alle verworfen. Eine leere Liste ist damit
+    eindeutig "nichts gefunden", nicht "durch den Filter gefallen".
+
+    **Vertrag fuer ``invalid_glob`` (R5-10):** Ist der Glob unbrauchbar (z.B.
+    ``"[a-"``), bleibt der eigene Statuswert ``invalid_glob`` — aber der Lauf
+    geht dann ueber den **ganzen Baum**, die Treffer sind ungefiltert. Damit
+    der Aufrufer das korrekt beschriften kann ("unvollstaendig / Glob
+    ignoriert", nicht "sauber"), setzt ``unfiltered[pattern_id] = True``
+    (optional, out). Ein gesetzter Status allein heisst also nicht zwingend
+    "keine Aussage": bei ``invalid_glob`` + ``unfiltered`` gibt es Treffer,
+    nur ohne Dateifilter.
     """
     results: dict[str, list[dict]] = {}
     usable: list[dict] = []
@@ -299,8 +330,12 @@ def grep_batch(
         if glob and not _glob_is_valid(glob):
             # R4-03: kaputter Glob ist kein "nichts gefunden" — Filter
             # ignorieren, Status melden, Treffer nicht verschlucken.
+            # R5-10: der Filter faellt damit weg — das ist ein Hinweis an den
+            # Aufrufer (Ganzbaum-Scan), kein Freibrief fuer "vollstaendig".
             if status is not None:
                 status[pattern_id] = "invalid_glob"
+            if unfiltered is not None:
+                unfiltered[pattern_id] = True
             pattern = {**pattern, "scan_file_glob": ""}
         if _ere_only(query):
             # R4-18: laeuft einzeln, die Zuordnung braucht kein `re`. Ein
@@ -364,32 +399,51 @@ def grep_batch(
     # C8: Deadline fuer den ganzen Lauf.
     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
 
+    def _assign_single(lines: list[str], pattern: dict, root: str) -> None:
+        """Einzellauf-Zeilen zuordnen — ohne ``re``-Nachfilter (R4-18)."""
+        _assign(lines, [pattern], compiled, results, globs, root,
+                None if single_file else rejected, check_regex=False)
+
     def _run_single(pattern: dict, flags: tuple, root: str) -> None:
         """Ein Pattern allein fahren; die Zeilen gehoeren ihm (R4-18)."""
         query = pattern["scan_query"]
-        cmd = ["grep", "-rnIEH", *flags, *build_exclude_flags(),
+        cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
         lines, reason = _run_grep(cmd, timeout)
         if reason in ("timeout", "error"):
             if status is not None:
                 status[pattern["pattern_id"]] = reason
+            # R5-08: ein Abbruch macht die bereits geschriebenen Zeilen nicht
+            # ungueltig. Sie zu verwerfen hiess, Teiltreffer UND Status zu
+            # verlieren — der Aufrufer sieht dann nur "timeout, 0 Treffer".
+            if lines:
+                _assign_single(lines, pattern, root)
             return
         if lines is None:
             # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
-            fixed = ["grep", "-rnIFH", *flags, *build_exclude_flags(),
+            fixed = ["grep", "-RnIFH", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
             lines, reason = _run_grep(fixed, timeout)
             if reason in ("timeout", "error"):
                 if status is not None:
                     status[pattern["pattern_id"]] = reason
+                if lines:
+                    _assign_single(lines, pattern, root)
                 return
-            lines = lines or []
+            if lines is None:
+                # R5-41: auch grep -F ist gescheitert (rc=2 ohne stdout, z.B.
+                # nur unlesbare Dateien). Frueher fiel das auf ``[]`` zurueck
+                # und sah wie "keine Treffer" aus — jetzt ein Fehlerstatus.
+                logger.debug("grep Einzellauf %s: -F-Fallback gescheitert",
+                             pattern["pattern_id"])
+                if status is not None:
+                    status[pattern["pattern_id"]] = "error"
+                return
         logger.debug("grep Einzellauf %s: %d Zeilen", pattern["pattern_id"], len(lines))
         # Kein re-Nachfilter: grep hat dieses Muster allein ausgewertet, die
         # Zuordnung ist eindeutig. Ein Filter wuerde ERE-Treffer erneut
         # wegwerfen (genau der R4-18-Fehler).
-        _assign(lines, [pattern], compiled, results, globs, root,
-                None if single_file else rejected, check_regex=False)
+        _assign_single(lines, pattern, root)
 
     for pairs, group in by_glob.items():
         # Reihenfolge beim Kommando wieder herstellen.
@@ -400,7 +454,7 @@ def grep_batch(
             # als BRE, wo "(" und "|" literal sind — C009 und Verwandte trafen
             # dadurch nie. Muster, die ERE nicht kompiliert (z.B. "eval("),
             # laufen unten einzeln und notfalls als Fixed-String.
-            cmd = ["grep", "-rnIEH", *flags, *build_exclude_flags()]
+            cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags()]
             for pattern in chunk:
                 cmd.extend(["-e", pattern["scan_query"]])
             # "--" schuetzt vor Pfaden, die wie eine Option beginnen (C15).
@@ -414,6 +468,12 @@ def grep_batch(
                 for pattern in chunk:
                     if status is not None:
                         status[pattern["pattern_id"]] = reason
+                # R5-08: was grep vor dem Abbruch geschrieben hat, ist gueltig.
+                # Ohne diese Zuordnung war der Teiltreffer-Zweig in
+                # bughunt_scanrunner (R4-19) unerreichbar.
+                if lines:
+                    _assign(lines, chunk, compiled, results, globs, glob_root,
+                            None if single_file else rejected)
                 continue
             if lines is None:
                 # Ein Pattern im Chunk ist fuer grep ungueltig: einzeln nachfassen,

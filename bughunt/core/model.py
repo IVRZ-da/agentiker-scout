@@ -57,6 +57,40 @@ def _title_key(title: str) -> str:
     return " ".join(str(title or "").split()).casefold()
 
 
+#: Status, unter denen ein Finding als abgeschlossen gilt (R4-12, R5-32).
+#: Eine Quelle fuer Report, stats, close und die Dublettenpruefung: vorher
+#: fehlte ``wont_fix`` in der Ausnahmeliste von ``add_finding_unique`` — ein
+#: bewusst verworfener Befund wurde beim Re-Scan still verschluckt.
+
+
+def is_same_finding(a: dict, b: dict) -> bool:
+    """Inhaltliche Dublette: gleiche Fundstelle, Pattern und Titel, beide offen.
+
+    Wird von ``add_finding_unique`` und vom Merge unter dem Session-Lock
+    benutzt (R5-17). ``column == 0`` ist Wildcard (Alt-Findings ohne Spalte);
+    abgeschlossene Findings sind Historie und werden nie zusammengefasst.
+    """
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    if not (a.get("file") or a.get("pattern_id")):
+        return False
+    if a.get("status") in CLOSED_FINDING_STATUSES or b.get("status") in CLOSED_FINDING_STATUSES:
+        return False
+    if a.get("file") != b.get("file") or a.get("line") != b.get("line"):
+        return False
+    try:
+        a_col = int(a.get("column", 0) or 0)
+        b_col = int(b.get("column", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if not (a_col == b_col or a_col == 0 or b_col == 0):
+        return False
+    if a.get("pattern_id") != b.get("pattern_id"):
+        return False
+    return _title_key(a.get("title", "")) == _title_key(b.get("title", ""))
+
+
+
 # ======================================================================
 # Datenmodell: Finding
 # ======================================================================
@@ -149,26 +183,15 @@ class BugHuntSession:
 
         ``created=False`` sagt dem Aufrufer, dass nichts gespeichert wurde.
         """
-        key = _title_key(finding.title)
         has_id_fields = bool(finding.file or finding.pattern_id)
+        new_dict = finding.to_dict()
         if has_id_fields:
             for existing in self.findings:
-                existing_col = int(existing.get("column", 0) or 0)
-                new_col = int(finding.column or 0)
-                if (existing.get("file") == finding.file
-                        and existing.get("line") == finding.line
-                        # R4-22: gleiche Zeile, andere Spalte = anderer Fund.
-                        # Spalte 0 heisst "unbekannt" (Alt-Findings aus der Zeit
-                        # vor dem Feld, grep-Treffer ohne Position): sie ist
-                        # Wildcard, sonst legt der erste Re-Scan nach dem
-                        # Upgrade fuer jeden Altbefund ein Duplikat an.
-                        and (existing_col == new_col or existing_col == 0 or new_col == 0)
-                        and existing.get("pattern_id") == finding.pattern_id
-                        and _title_key(existing.get("title", "")) == key
-                        and existing.get("status") not in
-                        ("fixed", "verified", "false_positive")):
+                # R5-32: eine Statusmenge (CLOSED_FINDING_STATUSES) fuer alle
+                # Stellen — vorher fehlte hier ``wont_fix``.
+                if is_same_finding(existing, new_dict):
                     return existing["id"], False
-        d = finding.to_dict()
+        d = new_dict
         # Letzte Sicherung: eine zufaellig doppelte uuid8 darf keinen fremden
         # Eintrag ueberschreiben oder den neuen verschlucken.
         taken = {f.get("id") for f in self.findings}

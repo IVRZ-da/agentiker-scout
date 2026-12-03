@@ -113,11 +113,21 @@ def render_manifest(tools: list[str], hooks: list[str], manifest_version: int = 
 
 
 def main(argv: list[str]) -> int:
+    # R5-52: ohne argparse schrieb `--help` das Manifest. Jetzt sind unbekannte
+    # Argumente ein Fehler (Exit 2) und `--help` zeigt nur die Hilfe.
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Schreibt provides_tools/provides_hooks aus register(ctx) in plugin.yaml."
+    )
+    parser.add_argument("--check", action="store_true", help="nur pruefen (Exit 1 bei Drift)")
+    opts = parser.parse_args(argv)
+
     tools, hooks = collect()
     wanted = render_manifest(tools, hooks)
     current = MANIFEST.read_text(encoding="utf-8")
 
-    if "--check" in argv:
+    if opts.check:
         if current == wanted:
             print(f"OK: Manifest aktuell ({len(tools)} Tools, {len(hooks)} Hooks)")
             return 0

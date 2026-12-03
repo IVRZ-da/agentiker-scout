@@ -418,9 +418,19 @@ def persist_research(store: Any = None) -> bool:
 
 
 def on_post_tool_call(**kwargs: Any) -> None:
-    """Leichtgewichtiges Tracking (unveraendert aus dem Vorgaengermodul)."""
+    """Leichtgewichtiges Tracking: Tool-Name → Domain, nur als Debug-Log.
+
+    R5-50: Der Hook war nur fuer die Legacy-Einzelnamen (``analysis_*`` …)
+    verdrahtet; im Namespace-Modus heissen dieselben Aufrufe ``analysis``,
+    ``bughunt``, ``research`` — der Dispatcher wurde nie erkannt. Die
+    Registrierung in ``__init__.py`` bleibt unangetastet, deshalb hier die
+    minimale Variante: Dispatcher-Namen werden mitgemappt.
+    """
     tool_name = kwargs.get("tool_name", "")
     if not tool_name:
+        return
+    if tool_name in DOMAINS:
+        logger.debug("scout: %s → %s", tool_name, tool_name)
         return
     prefixes = {
         "analysis_": "analysis",
@@ -461,6 +471,10 @@ def on_session_end(**kwargs: Any) -> None:
         return
     store = _open_store()
     if store is None:
+        # R5-22: ohne Reset blieb die Analyse-Session fuer immer ``active``.
+        # Ein Retry gibt es nicht — der Prozess endet hier; der naechste
+        # Session-Start wuerde den alten Turn-Stand erneut schreiben.
+        _reset_analysis_session()
         return  # _open_store hat bereits gewarnt
     # A8: DOMAINS ist die einzige Quelle — die drei Aufrufe standen hier
     # hart kodiert, die Konstante war unbenutzt.

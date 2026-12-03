@@ -156,6 +156,35 @@ def _parse_filters(args: dict) -> tuple:
     return query, limit, filter_tags, filter_status, date_from, date_to
 
 
+def _term_overlap_score(query_terms: list[str], doc_text: str) -> float:
+    """Anzahl der Query-Terme, die im Dokument vorkommen.
+
+    R5-24: BM25 braucht ``avgdl > 0``. Solange noch kein Ergebnis gespeichert
+    ist (frischer Plan, leerer Index), war jeder Score 0 — ein laufender Plan
+    war ueber ``research_search`` dann nicht auffindbar. Term-Overlap ist hier
+    die sinnvolle Ersatzmetrik.
+    """
+    if not query_terms:
+        return 0.0
+    doc_terms = set(_tokenize(doc_text))
+    return float(len(set(query_terms) & doc_terms))
+
+
+def _as_utc(value: str) -> datetime | None:
+    """ISO-Zeitstempel als aware datetime (naive Werte gelten als UTC).
+
+    R5-25: ``saved_at`` ist oft naiv, ``date_from``/``date_to`` kommen mit
+    Offset — der Vergleich warf ``TypeError``, der Filter fiel still aus.
+    """
+    try:
+        dt = datetime.fromisoformat(str(value))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _filter_document(data: dict, filter_tags: list | None,
                      filter_status: str | None,
                      date_from: str | None, date_to: str | None) -> bool:
@@ -169,16 +198,26 @@ def _filter_document(data: dict, filter_tags: list | None,
         if doc_status != filter_status:
             return False
     if date_from or date_to:
+        lower = _as_utc(date_from) if date_from else None
+        upper = _as_utc(date_to) if date_to else None
+        # Ein unlesbarer Filter wird gemeldet und schliesst aus — nicht still
+        # ignoriert (R5-25).
+        if date_from and lower is None:
+            logger.warning("research_search: date_from unlesbar: %r", date_from)
+            return False
+        if date_to and upper is None:
+            logger.warning("research_search: date_to unlesbar: %r", date_to)
+            return False
         saved_at = data.get("saved_at", "")
         if saved_at:
-            try:
-                dt = datetime.fromisoformat(saved_at)
-                if date_from and dt < datetime.fromisoformat(date_from):
+            dt = _as_utc(saved_at)
+            if dt is None:
+                logger.warning("research_search: saved_at unlesbar: %r", saved_at)
+            else:
+                if lower and dt < lower:
                     return False
-                if date_to and dt > datetime.fromisoformat(date_to):
+                if upper and dt > upper:
                     return False
-            except (ValueError, TypeError):
-                pass
     return True
 
 
@@ -213,7 +252,13 @@ def _search_orphan_plans(query: str, N: int, df_map: dict, avgdl: float) -> list
         if not data:
             continue
         p_text = f"{data.get('query', '')} {data.get('summary', '')}"
-        p_score = _bm25_score(query_terms, p_text, N, df_map, avgdl) if query_terms else 0
+        if not query_terms:
+            p_score = 0.0
+        elif N == 0 or avgdl == 0:
+            # Kein gespeichertes Ergebnis → kein BM25-Korpus (R5-24).
+            p_score = _term_overlap_score(query_terms, p_text)
+        else:
+            p_score = _bm25_score(query_terms, p_text, N, df_map, avgdl)
         if not query_terms or p_score >= 0.01:
             results.append({
                 "research_id": rid,

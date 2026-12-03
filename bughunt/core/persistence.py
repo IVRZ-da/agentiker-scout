@@ -16,6 +16,7 @@ from scout.bughunt.core.model import (
     SESSION_TTL_DAYS,
     SESSIONS_DIR,
     BugHuntSession,
+    is_same_finding,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,6 +113,30 @@ def _int_or_zero(value: Any) -> int:
         return 0
 
 
+def _dedupe_incoming(new: list[dict]) -> list[dict]:
+    """Dublettenpruefung fuer zusammengefuehrte Findings (R5-17).
+
+    Der Merge gruppierte nur ueber ``id``. Zwei parallele Scans laden denselben
+    Stand und legen fuer denselben Treffer je ein Finding mit eigener id an —
+    beide ueberlebten den Merge. Hier zaehlt der Inhalt (file, line, column,
+    pattern_id, Titel), und zwar nur unter offenen Eintraegen. Bei Gleichstand
+    gewinnt der zuletzt aktualisierte Stand, damit eine parallele Triage nicht
+    verloren geht.
+    """
+    merged: list[dict] = []
+    for f in new:
+        if not isinstance(f, dict):
+            continue
+        for i, kept in enumerate(merged):
+            if is_same_finding(kept, f):
+                if str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
+                    merged[i] = f
+                break
+        else:
+            merged.append(f)
+    return merged
+
+
 def _merge_findings(disk: Any, new: dict) -> dict:
     """Stand auf Platte und zu speichernden Stand zusammenfuehren.
 
@@ -152,6 +177,11 @@ def _merge_findings(disk: Any, new: dict) -> dict:
         if sig not in seen:
             merged["findings"].append(f)
             seen.add(sig)
+
+    # R5-17: parallele Scans derselben Session erzeugen denselben Treffer mit
+    # verschiedenen ids — der id-Merge liess beide stehen. Unter dem
+    # Session-Lock (save_session haelt ihn) wird die Inhaltsdublette geprueft.
+    merged["findings"] = _dedupe_incoming(merged["findings"])
 
     if "closed" in (disk_dict.get("status"), new.get("status")):
         merged["status"] = "closed"
@@ -198,6 +228,19 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         if not isinstance(data.get("findings", []), list):
             logger.warning("Session %s: findings ist keine Liste", session_id)
             return None
+        # R5-15: Elemente ohne Objektform (None, "x", 42) kamen ungefiltert in
+        # die Session; list/report/stats warfen danach AttributeError. Sie
+        # werden beim Laden verworfen, nie weitergereicht.
+        raw_findings = data.get("findings") or []
+        clean = [f for f in raw_findings if isinstance(f, dict)]
+        if len(clean) != len(raw_findings):
+            logger.warning(
+                "Session %s: %d ungueltige Finding-Eintraege verworfen",
+                session_id, len(raw_findings) - len(clean))
+            data["findings"] = clean
+        # R5-16: scan_count als String machte die Session dauerhaft
+        # unscannbar ("5" + 1 → TypeError). Beim Laden normalisieren.
+        data["scan_count"] = _int_or_zero(data.get("scan_count", 0))
         return BugHuntSession.from_dict(data)
     except (json.JSONDecodeError, KeyError) as e:
         logger.warning("Failed to load session %s: %s", session_id, e)

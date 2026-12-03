@@ -2,6 +2,15 @@
 
 from . import base  # noqa: F401
 
+try:  # R5-16: dieselbe Normalisierung wie beim Laden (Altbestand: "5")
+    from ..core.persistence import _int_or_zero
+except ImportError:  # pragma: no cover — Fallback fuer den importlib-Pfad
+    def _int_or_zero(value):
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+
 #: Status, die verify auf "verified" setzen darf. Triage-Endzustaende
 #: (fixed, false_positive, wont_fix) bleiben unangetastet.
 _VERIFIABLE_STATUSES = frozenset({"open", "triaged", "in_progress", "verified"})
@@ -111,11 +120,19 @@ def _add_auto_findings(session, scan_result: dict, core,
     R4-04: hoechstens ``max_findings`` je Lauf. Ohne Cap legte ein Preset-Lauf
     gegen das eigene Repo 5264 Findings an (Session 3,7 MB, davon 5058 aus
     einem einzigen Pattern).
+
+    R5-18: der Cap zaehlt **neu angelegte** Findings, nicht Kandidaten. Vorher
+    schnitt ``[:max_findings]`` die Kandidatenliste ab, bevor die
+    Dublettenpruefung lief: 500 Alt-Dubletten verdrangten jeden neuen Fund
+    dauerhaft, obwohl in der Session nichts hinzukam.
     """
     added = []
     duplicates = 0
-    candidates = (scan_result.get("auto_findings") or [])[:max_findings]
-    for f_data in candidates:
+    created_count = 0
+    for f_data in (scan_result.get("auto_findings") or []):
+        # R5-18: der Cap zaehlt neu angelegte Findings, nicht Kandidaten.
+        if created_count >= max_findings:
+            break
         f = core.Finding(
             title=f_data["title"],
             severity=f_data["severity"],
@@ -129,8 +146,10 @@ def _add_auto_findings(session, scan_result: dict, core,
             suggested_fix=f_data.get("suggested_fix", ""),
         )
         fid, created = session.add_finding_unique(f)
-        added.append(fid)
-        if not created:
+        added.append(fid)          # Versuche — der Report rechnet Dubletten heraus
+        if created:
+            created_count += 1
+        else:
             duplicates += 1
     if added:
         core.save_session(session)
@@ -140,9 +159,19 @@ def _add_auto_findings(session, scan_result: dict, core,
 def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
                         added_findings: list, scan_result: dict,
                         summary: str, fw_profile: dict | None,
-                        fw_list: list, duplicates: int = 0) -> dict:
+                        fw_list: list, duplicates: int = 0,
+                        auto_add: bool = True) -> dict:
     """Baut das Ergebnis-Dict für den Scan."""
+    # `added_findings` enthaelt Versuche (inkl. Dubletten), s. R4-13.
     created = max(0, len(added_findings) - duplicates)
+    auto_total = _int_or_zero(scan_result.get("auto_count"))
+    if not auto_total:
+        auto_total = len(scan_result.get("auto_findings") or [])
+    # R5-38: bei auto_add_findings=false wurde nichts gespeichert — das ist
+    # kein "abgeschnitten". findings_truncated meldet nur den Cap; wie viele
+    # Treffer bewusst nicht gespeichert wurden, steht in einem eigenen Feld.
+    truncated = max(0, auto_total - len(added_findings)) if auto_add else 0
+    not_stored = 0 if auto_add else auto_total
     result = {
         "session_id": session_id,
         "patterns_requested": pattern_ids,
@@ -154,8 +183,10 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # nicht wie ein neuer Fund aussehen; die Dubletten stehen daneben.
         "auto_findings_count": created,
         "duplicates": duplicates,
-        # R4-04: was der Cap weggelassen hat, wird benannt statt verschwiegen.
-        "findings_truncated": max(0, int(scan_result.get("auto_count", 0)) - len(added_findings)),
+        # R4-04/R5-18/R5-38: was der Cap weggelassen hat, wird benannt statt
+        # verschwiegen — und nur der Cap, nicht "auto_add war aus".
+        "findings_truncated": truncated,
+        "auto_findings_not_stored": not_stored,
         "auto_findings": scan_result["auto_findings"][:20],
         "manual_scan_instructions": scan_result["manual_instructions"],
         # R4-19: Statuskanal durchreichen. `incomplete` ist die Kurzfassung
@@ -166,6 +197,8 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         "instruction": (
             f"Automatische Scans: {created} Findings erfasst"
             + (f" ({duplicates} Dubletten uebersprungen)" if duplicates else "")
+            + (f" ({auto_total} Treffer nicht gespeichert, "
+               f"auto_add_findings=false)" if not auto_add else "")
             + f". Manuelle Scans: {len(scan_result['manual_instructions'])} offen.\n"
             f"Nutze bughunt(op='list', session_id='{session_id}') für Details."
         ),
@@ -234,13 +267,14 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     if auto_add:
         added_findings, duplicates = _add_auto_findings(session, scan_result, core)
 
-    session.scan_count += 1
+    session.scan_count = _int_or_zero(session.scan_count) + 1
     core.save_session(session)
 
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(
         session_id, pattern_ids, resolved, added_findings,
-        scan_result, summary, fw_profile, fw_list, duplicates
+        scan_result, summary, fw_profile, fw_list, duplicates,
+        auto_add=auto_add,
     )
     # R4-13: der Bestand der Session steht getrennt von "in diesem Lauf neu".
     result["auto_findings_in_session"] = len(session.findings)
@@ -367,7 +401,7 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
 
     # Prompt bauen
     fix_mod = base._get_fix_mod()
-    prompt = fix_mod.build_fix_prompt(finding, pattern)
+    prompt = fix_mod.build_fix_prompt(finding, pattern, project_root=session.project)
 
     return base._ok({
         "session_id": session_id,

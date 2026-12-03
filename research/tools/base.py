@@ -6,7 +6,9 @@ Plan-Follow-Integration als lose gekoppelte Module bereit.
 """
 
 import json
+import os
 import typing
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,7 +50,22 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    """JSON atomar schreiben (R5-21).
+
+    ``path.write_text`` truncatet die Zieldatei und schreibt dann. Ein
+    paralleler Leser (search, status, Hooks) sah in diesem Fenster eine leere
+    oder halbe Datei — gemessen 344-mal. Deshalb: erst in eine Tempdatei im
+    selben Verzeichnis schreiben, dann per ``os.replace`` umbenennen; der
+    Leser sieht entweder den alten oder den neuen vollstaendigen Stand.
+    """
+    payload = json.dumps(data, indent=2, ensure_ascii=False)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

@@ -37,11 +37,20 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 #: Verzeichnisname unter ``<hermes-home>/plugin-data/``.
 PLUGIN_SLUG = "agentiker-scout"
 
-#: Alter Wurzelpfad (vor der Profil-Trennung) — nur noch fuer die Migration.
-LEGACY_ROOT = Path.home() / ".hermes" / "data" / "scout"
-
 #: Umgebungsvariable, die das Wurzelverzeichnis fuer Nutzdaten ueberschreibt.
 ENV_DATA_DIR = "SCOUT_DATA_DIR"
+
+
+def legacy_root() -> Path:
+    """Alter Wurzelpfad (vor der Profil-Trennung) — nur noch fuer die Migration.
+
+    R5-20: Der Pfad war hart auf ``~/.hermes/data/scout`` verdrahtet. Mit
+    fremdem ``HERMES_HOME`` migrierte ein Lauf deshalb den Store des
+    *Default*-Profils in das fremde Profil — und loeschte die Quelle
+    (``shutil.move``). Der Legacy-Pfad gehoert immer zu dem Home, in dem wir
+    gerade laufen.
+    """
+    return _hermes_home() / "data" / "scout"
 
 
 def _hermes_home() -> Path:
@@ -63,6 +72,11 @@ def _hermes_home() -> Path:
         return Path(get_hermes_home())
     except Exception:  # noqa: BLE001
         return Path.home() / ".hermes"
+
+
+#: Beim Import aufgeloest (wie DATA_ROOT). Tests, die einen anderen Legacy-Store
+#: simulieren, setzen das Attribut direkt.
+LEGACY_ROOT: Path = legacy_root()
 
 
 def resolve_data_root() -> Path:
@@ -120,6 +134,19 @@ def _all_dirs() -> tuple[Path, ...]:
     )
 
 
+def _legacy_belongs_to_home() -> bool:
+    """Gehoert ``LEGACY_ROOT`` zu dem Hermes-Home, in dem dieser Prozess laeuft?
+
+    R5-20: Nur dann darf migriert werden. Ein Legacy-Pfad aus einem anderen
+    Home (etwa der Default-Store, waehrend ``HERMES_HOME`` auf ein fremdes
+    Profil zeigt) wuerde fremde Daten verschieben und am alten Ort loeschen.
+    """
+    try:
+        return LEGACY_ROOT.resolve().is_relative_to(_hermes_home().resolve())
+    except (OSError, ValueError):  # pragma: no cover - nur bei kaputten Pfaden
+        return False
+
+
 def migrate_legacy_root() -> Path | None:
     """Verschiebt ``~/.hermes/data/scout`` in die neue Wurzel.
 
@@ -146,6 +173,12 @@ def migrate_legacy_root() -> Path | None:
     if os.environ.get(ENV_DATA_DIR, "").strip():
         return None
     if not LEGACY_ROOT.is_dir() or LEGACY_ROOT == DATA_ROOT:
+        return None
+    if not _legacy_belongs_to_home():
+        logger.warning(
+            "scout: Legacy-Store %s liegt ausserhalb von %s — keine Migration",
+            LEGACY_ROOT, _hermes_home(),
+        )
         return None
     if not DATA_ROOT.exists():
         try:
@@ -252,8 +285,10 @@ def reload_paths() -> dict[str, Path]:
     """
     global DATA_ROOT, BUGHUNT_DIR, SESSIONS_DIR, EXPORTS_DIR, PATTERNS_DIR, CUSTOM_PATTERNS_FILE
     global RESEARCH_DIR, PLANS_DIR, RESULTS_DIR, RESEARCH_TRACKER_FILE, ANALYSIS_DIR
+    global LEGACY_ROOT
 
     DATA_ROOT = resolve_data_root()
+    LEGACY_ROOT = legacy_root()
     BUGHUNT_DIR = DATA_ROOT / "bughunt"
     SESSIONS_DIR = BUGHUNT_DIR / "sessions"
     EXPORTS_DIR = BUGHUNT_DIR / "exports"

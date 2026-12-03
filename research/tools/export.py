@@ -2,6 +2,8 @@
 tools/export.py — Export und Analyse: research_export, research_compare, research_synthesize.
 """
 
+import csv
+import io
 import json
 import re
 from collections import Counter
@@ -470,17 +472,24 @@ def research_export_all(args: dict, **kwargs) -> str:
         content = fmt_markdown(content)
 
     else:  # csv
-        csv_lines = ["research_id;query;status;tags;findings_count;sources_count;summary"]
+        # R5-43: Zeilen wurden per f-string gebaut; ein Semikolon, Anfuehrungs-
+        # zeichen oder Zeilenumbruch in query/summary zerlegte den Datensatz.
+        # csv.writer quotet korrekt, delimiter bleibt ';' (deutsche Tabellen).
+        buf = io.StringIO()
+        writer = csv.writer(buf, delimiter=";", lineterminator="\n")
+        writer.writerow(["research_id", "query", "status", "tags",
+                         "findings_count", "sources_count", "summary"])
         for data in full_data:
-            rid = data.get("id", "")
-            query = data.get("query", "")
-            status = data.get("status", "")
-            tags = ";".join(data.get("tags", []))
-            f_count = len(data.get("findings", []))
-            s_count = len(data.get("sources", []))
-            summary = (data.get("summary", "") or "").replace(";", ",")[:200]
-            csv_lines.append(f"{rid};{query};{status};{tags};{f_count};{s_count};{summary}")
-        content = "\n".join(csv_lines)
+            writer.writerow([
+                data.get("id", ""),
+                data.get("query", ""),
+                data.get("status", ""),
+                ";".join(data.get("tags", [])),
+                len(data.get("findings", [])),
+                len(data.get("sources", [])),
+                (data.get("summary", "") or "")[:200],
+            ])
+        content = buf.getvalue()
         content = fmt_code(content, lang="csv", line_numbers=False)
 
     return fmt_ok({

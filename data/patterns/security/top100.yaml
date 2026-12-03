@@ -1,0 +1,1438 @@
+# Top-100 Security Patterns — Manuell kuratiert
+# Basis: CWE Top-25 (2026) + OWASP Top-10 (2026)
+# Total: 100 Patterns
+# ID-Schema: CWE-{CWE-NR}-{NR}
+# Jeder Eintrag repräsentiert ein konkretes, reales Bug-Pattern
+#
+# Abdeckung CWE Top-25:
+#   1-3:  CWE-79 XSS (4 Patterns)
+#   4-6:  CWE-89 SQL Injection (4 Patterns)
+#   7-9:  CWE-20 Input Validation (4 Patterns)
+#   10-12: CWE-200 Information Exposure (4 Patterns)
+#   13-15: CWE-22 Path Traversal (3 Patterns)
+#   16-18: CWE-287 Authentication (4 Patterns)
+#   19-21: CWE-862/863 Authorization (3 Patterns)
+#   22-24: CWE-79 XSS (bereits abgedeckt)
+#   25:    CWE-78 OS Command Injection (2 Patterns)
+#   Weitere: CWE-94, CWE-434, CWE-502, CWE-611, CWE-798, CWE-918,
+#            CWE-639, CWE-327, CWE-601, CWE-400, CWE-200, CWE-522
+#
+# OWASP Top-10 Mapping:
+#   A01 Broken Access Control → CWE-862, CWE-863, CWE-639
+#   A02 Cryptographic Failures → CWE-327, CWE-326, CWE-311, CWE-321
+#   A03 Injection → CWE-89, CWE-79, CWE-94, CWE-78, CWE-917
+#   A04 Insecure Design → CWE-20, CWE-1004, CWE-209
+#   A05 Security Misconfiguration → CWE-22, CWE-200, CWE-215
+#   A06 Vulnerable Components → CWE-1104, CWE-937
+#   A07 Auth Failures → CWE-287, CWE-798, CWE-521
+#   A08 Data Integrity → CWE-502, CWE-829, CWE-494
+#   A09 Logging/Monitoring → CWE-778, CWE-532
+#   A10 SSRF → CWE-918
+
+# ============================================================================
+# 1. CWE-79: Cross-Site Scripting (XSS) — 4 Patterns
+# ============================================================================
+- id: CWE-79-01
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java]
+  title: Reflected XSS via URL Parameters
+  scan_query: >-
+    req\.query\.|params\[|\.get\(['"].*['"]\)|request\.GET|request\.args
+    \s*\+\s*|innerHTML\s*=|\.html\(|\.write\(|unsafe-inline
+  fix_description: "URL-Parameter niemals unescaped in HTML-Ausgabe einfügen. Template-Engine mit Auto-Escaping verwenden (z.B. React JSX, Vue {{ }}, Go html/template). CSP-Header setzen."
+  confidence: high
+
+- id: CWE-79-02
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages: [javascript, typescript]
+  title: Stored XSS via unescaped User Content in Database
+  scan_query: >-
+    dangerouslySetInnerHTML|v-html|bypassSecurityTrustHtml|innerHTML\s*=
+    |\.html\(.*response|\.html\(.*data|\.html\(.*result|\.html\(.*user
+  fix_description: "Benutzerinhalte aus der Datenbank vor der Darstellung escapen. dangerouslySetInnerHTML und v-html vermeiden. DOMPurify zur Bereinigung verwenden."
+  confidence: high
+
+- id: CWE-79-03
+  cwe: CWE-79
+  category: security
+  severity: high
+  languages: [javascript, typescript]
+  title: DOM-Based XSS via innerHTML/eval
+  scan_query: >-
+    document\.write\(|\.innerHTML\s*=.*[+`]|eval\(.*location|eval\(.*document|
+    setTimeout\(.*location|setTimeout\(.*document|new Function\(.*location
+  fix_description: "Statt .innerHTML oder .outerHTML immer .textContent verwenden. Bei dynamischen Inhalten DOMPurify oder Sanitizer API nutzen."
+  confidence: high
+
+- id: CWE-79-04
+  cwe: CWE-79
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: XSS via unescaped JSON Embedding in HTML
+  scan_query: >-
+    JSON\.stringify|json_encode|<!\\[CDATA\\[.*json|application/json.*script|
+    JSON\.parse\(.*unescape|JSON\.parse\(.*decodeURI
+  fix_description: "JSON-Daten für HTML-Einbettung mit '\u2028' und '\u2029' escapen. Serialisierung immer durch Template-Engine mit Auto-Escaping."
+  confidence: medium
+
+# ============================================================================
+# 2. CWE-89: SQL Injection — 4 Patterns
+# ============================================================================
+- id: CWE-89-01
+  cwe: CWE-89
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: SQL Injection via Raw Queries mit String-Konkatenation
+  scan_query: >-
+    execute\(.*['\"].*['\"].*\+|query\(.*['\"].*['\"].*\+|raw\(.*['\"].*['\"].*\+|
+    exec\(.*f['\"]|format\(.*%s.*sql|sprintf\(.*%s.*query
+  fix_description: "Statt String-Konkatenation immer Prepared Statements / Parameterized Queries (?, $1, :param) oder ORM-Methoden verwenden."
+  confidence: high
+
+- id: CWE-89-02
+  cwe: CWE-89
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java]
+  title: SQL Injection via unsichere Stored Procedure Calls
+  scan_query: >-
+    CALL\s|call\s.*exec|execute\s*sql|sp_executesql|Exec\s*\(|
+    call\s*\(.*request|exec\s*\(.*\+
+  fix_description: "Stored Procedures mit parametrisierten Aufrufen verwenden. Keine dynamischen SQL-Strings in CALL/EXEC-Anweisungen einbetten."
+  confidence: high
+
+- id: CWE-89-03
+  cwe: CWE-89
+  category: security
+  severity: critical
+  languages: [typescript, javascript]
+  title: SQL Injection via TypeORM/Prisma Raw Queries
+  scan_query: >-
+    queryRaw|executeRaw|\$queryRaw|\$executeRaw|createQueryBuilder.*where\s*.*\+|
+    andWhere.*\+|orWhere.*\+|manager\.query\(.*\+|getManager\(\).*query
+  fix_description: "queryRaw/executeRaw vermeiden oder mit Template-Tags arbeiten ($queryRaw`SELECT * FROM user WHERE id = ${id}` ist unsicher). TypeORM-Find-Methoden oder Prisma-Client-Methoden bevorzugen."
+  confidence: high
+
+- id: CWE-89-04
+  cwe: CWE-89
+  category: security
+  severity: high
+  languages: [python, go, java, rust]
+  title: SQL Injection via ORM-Bypass (Raw SQL-Fragmente)
+  scan_query: >-
+    .where\(.*\+|\.filter\(.*\+|\.having\(.*\+|extra\(.*where|
+    whereRaw|havingRaw|orderByRaw|groupByRaw|selectRaw
+  fix_description: "ORM-Raw-Methoden vermeiden. Nutze Query-Builder mit getrennten Parametern (z.B. .where('name = ?', [name]) statt .where(f'name = {name}'))."
+  confidence: high
+
+# ============================================================================
+# 3. CWE-20: Improper Input Validation — 4 Patterns
+# ============================================================================
+- id: CWE-20-01
+  cwe: CWE-20
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Schema-Validierung für API-Body
+  scan_query: >-
+    req\.body|request\.body|request\.data|ctx\.body|body\s*=.*request|
+    json\.loads\(request|from_request|parse\(request
+  fix_description: "Strikte Schema-Validierung mit Zod, Pydantic, Joi, oder encoding/json-Structs implementieren. Niemals req.body direkt verwenden."
+  confidence: high
+
+- id: CWE-20-02
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: Fehlende Content-Type Verifikation
+  scan_query: >-
+    @Post\(|@Put\(|@Patch\(|app\.post\(|app\.put\(|router\.post\(|
+    post\(|put\(|patch\(.*request\)|fastify\.post|express\.Router\(\)
+  fix_description: "Content-Type Header der Requests gegen erwartete MIME-Types prüfen. application/json erzwingen, text/plain ablehnen."
+  confidence: medium
+
+- id: CWE-20-03
+  cwe: CWE-20
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Size-Limits für API-Requests
+  scan_query: >-
+    express\.json\(|body-parser|app\.use\(.*json|app\.use\(.*urlencoded|
+    Fastify\(|require\('body-parser|from flask import request
+  fix_description: "Request-Body-Limits setzen: express.json({limit:'100kb'}), nginx client_max_body_size, API-Gateway-Limits."
+  confidence: medium
+
+- id: CWE-20-04
+  cwe: CWE-20
+  category: security
+  severity: high
+  languages: [typescript, javascript]
+  title: Fehlende GraphQL Input-Validierung
+  scan_query: >-
+    graphql\(|buildSchema|makeExecutableSchema|ApolloServer|typeDefs|
+    gql`|@Resolver|@Query|@Mutation|@Arg\(|@InputType
+  fix_description: "GraphQL-Eingaben mit Custom Scalar Types validieren. Kein 'any' als Typ für GraphQL-Argumente. library-agnostische Validierung einsetzen."
+  confidence: medium
+
+# ============================================================================
+# 4. CWE-200: Information Exposure — 4 Patterns
+# ============================================================================
+- id: CWE-200-01
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Stack Trace Exposure in Production Error Responses
+  scan_query: >-
+    {stack}|stack_trace|traceback|\.trace\(|print_exc|debug=True|
+    NODE_ENV.*undefined|env\s*!=\s*['\"]production['\"]|settings\.DEBUG
+  fix_description: "Production-Error-Handler implementieren, der keine Stack-Traces preisgibt. Generische Fehlermeldungen (z.B. 'Ein Fehler ist aufgetreten') verwenden."
+  confidence: high
+
+- id: CWE-200-02
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Exposure interner Pfade in Fehlermeldungen
+  scan_query: >-
+    path.*error|filename.*error|FileNotFoundError|ENOENT|no such file|
+    directory|__dirname.*error|os\.path|Path\.*
+  fix_description: "Error-Responses so generisch halten, dass sie keine Pfade, Dateinamen oder Serverspezifika enthalten. Application-Error-Handler zentralisieren."
+  confidence: medium
+
+- id: CWE-200-03
+  cwe: CWE-200
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Ausführliche API-Error-Responses mit SQL/DB-Details
+  scan_query: >-
+    IntegrityError|UniqueViolation|ForeignKeyViolation|duplicate key|
+    SequelizeUniqueConstraintError|QueryFailedError|ValidationError
+  fix_description: "Datenbank-Fehler niemals direkt an den Client zurückgeben. Fehler loggen aber generische HTTP-Responses (500/400) ohne DB-Interna senden."
+  confidence: high
+
+- id: CWE-200-04
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Server Header Information Exposure
+  scan_query: >-
+    Server:\s*Apache|Server:\s*nginx|Server:\s*IIS|Server:\s*Express|
+    x-powered-by:\s*Express|x-powered-by:\s*ASP\.NET|x-framework:\s*
+  fix_description: "Server-Header in Production entfernen (app.disable('x-powered-by'), helmet() middleware). Keine Framework-Versionen exponieren."
+  confidence: high
+
+# ============================================================================
+# 5. CWE-22: Path Traversal — 3 Patterns
+# ============================================================================
+- id: CWE-22-01
+  cwe: CWE-22
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Path Traversal via unsicherer Dateipfad-Konstruktion
+  scan_query: >-
+    path\.join\(.*\.\.|path\.resolve\(.*\.\.|\.\.\/.*request|\.\.\/.*param|
+    os\.path\.join\(.*\.\.|open\(.*\.\.|readFile\(.*\.\.|sendFile\(.*\.\.
+  fix_description: "Pfadnormalisierung durchführen: realpath/abspath nach join. Prüfen, ob der resultierende Pfad innerhalb des erlaubten Basisverzeichnisses liegt."
+  confidence: high
+
+- id: CWE-22-02
+  cwe: CWE-22
+  category: security
+  severity: critical
+  languages: [javascript, typescript, go, python, java]
+  title: Path Traversal in File-Download-Funktionen
+  scan_query: >-
+    res\.download\(.*req|res\.sendFile\(.*req|download\(.*request|
+    send_file\(.*request|static\(.*req|serveStatic\(.*param|serveFile
+  fix_description: "Dateidownloads auf ein spezifisches Verzeichnis beschränken und vorher prüfen, ob die Datei dort liegt. download-Funktionen mit Pfadvalidierung wrappen."
+  confidence: high
+
+- id: CWE-22-03
+  cwe: CWE-22
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Zip Slip via unsicherer Extraktion von Archivdateien
+  scan_query: >-
+    adm-zip|unzip|extractAll|extract.*zip|tar\.extract|unzip.*file|
+    ZipFile\.extract|decompress.*zip|extract.*tarball|zipfile\.extract
+  fix_description: "Vor Extraktion prüfen, ob jeder Dateipfad innerhalb des Zielverzeichnisses liegt. zip-slip-liste (npm) oder path.resolve().startsWith()-Check verwenden."
+  confidence: medium
+
+# ============================================================================
+# 6. CWE-287: Improper Authentication — 4 Patterns
+# ============================================================================
+- id: CWE-287-01
+  cwe: CWE-287
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlender Auth-Check in API-Endpunkten
+  scan_query: >-
+    @Get\(|@Post\(|@Put\(|@Delete\(|router\.get\(|router\.post\(|
+    router\.put\(|router\.delete\(|app\.get\(|app\.post\(|app\.put\(|app\.delete\(
+  fix_description: "Standardmäßig alle Routen mit Auth-Middleware schützen. Ausnahmen explizit freischalten (z.B. @Public()). Auth-Checks zentralisiert in einer Middleware."
+  confidence: high
+
+- id: CWE-287-02
+  cwe: CWE-287
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: JWT ohne Verifikation der Signatur
+  scan_query: >-
+    jwt\.decode\(|jwt_decode|verify\s*:\s*false|algorithms.*none|
+    jwt\.verify\(.*algorithms.*\[\]|jsonwebtoken.*decode
+  fix_description: "Immer jwt.verify() statt jwt.decode() verwenden. decode() prüft keine Signatur. Erlaubte Algorithmen explizit angeben: algorithms: ['HS256']."
+  confidence: high
+
+- id: CWE-287-03
+  cwe: CWE-287
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Token-Validierung ohne Expiration-Check
+  scan_query: >-
+    jwt\.sign\(.*expiresIn|exp.*:|'exp'.*:|exp.*30d|exp.*90d|exp.*never|
+    token.*expiration.*null|expiresIn.*null|exp.*undefined
+  fix_description: "JWT-Tokens immer mit Ablaufzeit (exp) ausstellen. exp-Claim im Verifier prüfen. Maximale Gültigkeit: 15 Minuten für Access-Tokens, 7 Tage für Refresh-Tokens."
+  confidence: high
+
+- id: CWE-287-04
+  cwe: CWE-287
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unsicherer Passwort-Reset ohne Token-Validierung
+  scan_query: >-
+    forgotPassword|resetPassword|sendResetLink|passwordReset.*email|
+    reset_token.*=.*request|/reset-password|forgot_password
+  fix_description: "Reset-Tokens kryptographisch sicher generieren (crypto.randomUUID), zeitlich begrenzen (15-60 Min.) und nach Verwendung invalidieren. Token per E-Mail versenden."
+  confidence: high
+
+# ============================================================================
+# 7. CWE-862/863: Missing/Improper Authorization — 3 Patterns
+# ============================================================================
+- id: CWE-862-01
+  cwe: CWE-862
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Authorization in API-Endpunkten
+  scan_query: >-
+    findById\(.*id|findById\(.*params|findFirst\(.*where.*id|
+    getEntity\(.*id|repo\.find\(.*id|repository\.findById|\.get\(.*id
+  fix_description: "Jeden Zugriff auf eine Ressource autorisieren: Darf der Benutzer (req.user) auf diese spezifische Ressource (id) zugreifen? Owner-Check implementieren."
+  confidence: high
+
+- id: CWE-863-01
+  cwe: CWE-863
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: IDOR via benutzerkontrollierte User-ID in API-Requests
+  scan_query: >-
+    params\.userId|req\.params\.userId|body\.userId|req\.body\.userId|
+    query\.userId|req\.query\.userId|\.findByPk\(.*userId|\.find\(.*userId
+  fix_description: "user-id aus dem authentifizierten Token (req.user.id) beziehen, nicht aus Request-Parametern. Server-seitigen User-Kontext verwenden."
+  confidence: high
+
+- id: CWE-862-02
+  cwe: CWE-862
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Admin-Funktionen ohne Rollen-Prüfung
+  scan_query: >-
+    admin|dashboard.*route|userManagement|adminPanel|
+    isAdmin.*=.*true|role.*=.*'admin'|roles\.includes.*admin
+  fix_description: "Admin-Funktionen durch Middleware mit Rollen-Check schützen. Niemals nur clientseitige Admin-Prüfung. RBAC/ABAC mit zentralem Auth-Gate."
+  confidence: high
+
+# ============================================================================
+# 8. CWE-78: OS Command Injection — 2 Patterns
+# ============================================================================
+- id: CWE-78-01
+  cwe: CWE-78
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: OS Command Injection via exec/spawn mit Benutzereingabe
+  scan_query: >-
+    exec\(.*\+|exec\(.*\$\{|exec\(.*%s|exec\(.*f['\"]|spawn\(.*\$\{|spawn\(.*sprintf|
+    subprocess\.call\(.*\+|subprocess\.run\(.*\+|os\.system\(.*\+|exec\(.*\.format
+  fix_description: "exec/spawn/käsch mit Arrays statt Strings aufrufen: exec\x28'ls', ['-l', file]) — das escaped automatisch. Keine Shell-Aufrufe mit Benutzereingaben."
+  confidence: high
+
+- id: CWE-78-02
+  cwe: CWE-78
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java]
+  title: Command Injection via unsichere Shell-Option
+  scan_query: >-
+    shell:\s*true|\\{shell:\\s*true|shell=True|shell\s*=\s*True|
+    execSync|execFileSync|shell\.exec
+  fix_description: "shell:true/true niemals mit Benutzereingaben verwenden. child_process.spawn mit Argument-Array bevorzugen. shell-Option nur für bekannte, konstante Befehle."
+  confidence: high
+
+# ============================================================================
+# 9. CWE-94: Code Injection — 2 Patterns
+# ============================================================================
+- id: CWE-94-01
+  cwe: CWE-94
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, java, php]
+  title: Code Execution via eval() mit Benutzerdaten
+  scan_query: >-
+    eval\(.*req|eval\(.*request|eval\(.*input|eval\(.*data|eval\(.*body|
+    eval\(.*params|eval\(.*query|Function\(.*req|Function\(.*request
+  fix_description: "eval() komplett vermeiden. Für dynamische Ausdrücke Sandboxing (vm2, pyodide) oder sichere Parser (expr-eval, mathjs) verwenden."
+  confidence: high
+
+- id: CWE-94-02
+  cwe: CWE-94
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, java]
+  title: Template-Injection via unsichere Template-Engine
+  scan_query: >-
+    render\(.*req|render\(.*request|renderTemplateString|template\.compile\(.*\+|
+    eval\(.*template|pug\.compile\(.*\+|nunjucks\.compile\(.*\+|twig\.render
+  fix_description: "Template-Engines im Sandbox-Mode betreiben. Keine Benutzerdaten in Template-Strings interpolieren. Template-Daten strikt von Template-Logik trennen."
+  confidence: medium
+
+# ============================================================================
+# 10. CWE-434: Unrestricted File Upload — 3 Patterns
+# ============================================================================
+- id: CWE-434-01
+  cwe: CWE-434
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unrestricted File Upload ohne Type-Prüfung
+  scan_query: >-
+    multer\(|upload\.single|upload\.array|formidable|fileUpload|
+    request\.files|req\.files|request\.FILES|files\[|upload_file
+  fix_description: "Dateityp-Prüfung über Magic Bytes (nicht nur Extension). Nur erlaubte MIME-Types zulassen. Dateigröße limitieren (z.B. 10MB)."
+  confidence: high
+
+- id: CWE-434-02
+  cwe: CWE-434
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: File Upload in ausführbares Verzeichnis
+  scan_query: >-
+    uploads|static.*upload|public.*upload|media.*upload|files.*upload|
+    apache.*upload|nginx.*upload|webroot.*upload
+  fix_description: "Upload-Verzeichnis außerhalb des Web-Roots (z.B. /var/data/uploads) und mit nicht-ausführbaren Berechtigungen. Separate Subdomain/Storage-Bucket."
+  confidence: high
+
+- id: CWE-434-03
+  cwe: CWE-434
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Dateinamen-Sanitization bei Uploads
+  scan_query: >-
+    upload.*originalname|originalName|file\.name|file\.filename|
+    req\.file\.name|\.save\(.*\.name|\.mv\(.*\.name
+  fix_description: "Dateinamen mit UUID/Zeitstempel randomisieren. Sonderzeichen und Pfad-Traversal-Sequenzen (../) aus Namen entfernen."
+  confidence: high
+
+# ============================================================================
+# 11. CWE-502: Deserialization — 3 Patterns
+# ============================================================================
+- id: CWE-502-01
+  cwe: CWE-502
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unsichere Deserialization von JSON mit eval
+  scan_query: >-
+    JSON\.parse\(.*req|JSON\.parse\(.*body|JSON\.parse\(.*input|
+    JSON\.parse\(.*params|parse\(.*serialize|unserialize|deserialize
+  fix_description: "JSON.parse() mit try-catch wrappen und zu erwartetem Typ validieren. JSON.parse selbst ist sicher — gefährlich sind eval(JSON.stringify()) oder reviver-Funktionen."
+  confidence: medium
+
+- id: CWE-502-02
+  cwe: CWE-502
+  category: security
+  severity: critical
+  languages: [python, java, php, ruby]
+  title: Unsichere Python/Java Deserialization (Pickle/Serial)
+  scan_query: >-
+    pickle\.loads\(|pickle\.load\(|cPickle\.load|joblib\.load|
+    ObjectInputStream\.readObject|readResolve|readObject\(|unmarshal
+  fix_description: "Niemals pickle.loads() mit Benutzereingaben verwenden. Sichere Formate wie JSON, MessagePack, Protobuf nutzen. Für Pickle: kryptographische Signatur."
+  confidence: high
+
+- id: CWE-502-03
+  cwe: CWE-502
+  category: security
+  severity: critical
+  languages: [javascript, typescript, ruby, php]
+  title: Unsichere YAML-Deserialization
+  scan_query: >-
+    yaml\.load\(|yaml\.loads\(|YAML\.load|safe_load|parse\(.*yaml|
+    yaml::Load|yaml_parse|Symfony.*Yaml.*parse
+  fix_description: "Immer yaml.safe_load() statt yaml.load() verwenden. yaml.load() erlaubt beliebige Python-Objekte. Bei Symfony: Yaml::parse() mit Flag für Object-Support deaktivieren."
+  confidence: high
+
+# ============================================================================
+# 12. CWE-611: XXE (XML External Entity) — 2 Patterns
+# ============================================================================
+- id: CWE-611-01
+  cwe: CWE-611
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: XXE via XML-Parser ohne Entity-Restriktionen
+  scan_query: >-
+    XMLParser|xml2js|fast-xml-parser|libxmljs|saxParser|DOMParser|
+    parseString|etree\.parse|minidom\.parse|lxml|DocumentBuilder
+  fix_description: "XML-Parser mit Entity-Expansion-Limits und DTD-Deaktivierung konfigurieren. In Java: DocumentBuilderFactory.setExpandEntityReferences(false)."
+  confidence: high
+
+- id: CWE-611-02
+  cwe: CWE-611
+  category: security
+  severity: high
+  languages: [python, go, java, typescript, javascript]
+  title: XXE via SOAP/XML-RPC Endpoints
+  scan_query: >-
+    SOAP|soap.*parse|xmlrpc|XML-RPC|SOAPClient|soap\.createClient|
+    wsdl|WSDL.*parse|soap.*request
+  fix_description: "SOAP-Clients mit deaktivierten DTDs konfigurieren. Bei starken Integrationen: Whitelist-Validierung der XML-Struktur vor dem Parsen."
+  confidence: medium
+
+# ============================================================================
+# 13. CWE-798: Hardcoded Credentials — 2 Patterns
+# ============================================================================
+- id: CWE-798-01
+  cwe: CWE-798
+  category: security
+  severity: critical
+  languages: [all]
+  title: Hardcodierte API-Keys und Secrets im Quellcode
+  scan_query: >-
+    ['\"].*[Aa][Pp][Ii]_?[Kk][Ee][Yy]['\"]\s*[:=]\s*['\"][A-Za-z0-9_\-]{16,}['\"]|
+    ['\"].*[Ss][Ee][Cc][Rr][Ee][Tt]['\"]\s*[:=]\s*['\"][A-Za-z0-9_\-]{16,}['\"]|
+    ['\"].*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]['\"]\s*[:=]\s*['\"].{8,}['\"]
+  fix_description: "Credentials in Umgebungsvariablen (process.env, os\x2eenviron), Secrets-Manager (Vault, AWS Secrets Manager) oder verschlüsselte Config-Files auslagern."
+  confidence: high
+
+- id: CWE-798-02
+  cwe: CWE-798
+  category: security
+  severity: critical
+  languages: [all]
+  title: Hardcodierte Datenbank-Credentials in Config-Dateien
+  scan_query: >-
+    DATABASE_URL.*=.*postgres://.*:.*@|DB_CONNECTION.*=.*mysql://.*:.*@|
+    connectionString.*Server=.*;Database=|mongodb://.*:.*@|redis://.*:.*@
+  fix_description: "Datenbank-URLs über Umgebungsvariablen konfigurieren. Keine Passwörter in docker-compose.yml, config.js, settings.py, application.properties."
+  confidence: high
+
+# ============================================================================
+# 14. CWE-918: Server-Side Request Forgery (SSRF) — 2 Patterns
+# ============================================================================
+- id: CWE-918-01
+  cwe: CWE-918
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: SSRF via benutzerkontrollierte URLs in HTTP-Clients
+  scan_query: >-
+    fetch\(.*req\.|axios\.get\(.*req|axios\.post\(.*req|request\(.*url.*req|
+    got\(.*url|http\.get\(.*url|urllib\.request\(.*url|requests\.get\(.*url|
+    fetch\(.*body\.url|axios\.get\(.*params\.url
+  fix_description: "URL-Whitelist erlaubter Hosts führen. URLs auf interne IP-Bereiche (127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) und DNS auflösen und prüfen."
+  confidence: high
+
+- id: CWE-918-02
+  cwe: CWE-918
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: SSRF via URL-Parameter in Proxies / Webhooks
+  scan_query: >-
+    webhook.*url|callback.*url|proxyUrl|image.*proxy|thumbnail.*url|
+    avatar.*url|preview.*url|fetch.*image|download.*url.*remote|redirectUrl
+  fix_description: "Proxy- und Webhook-URLs gegen eine Strikt-Whitelist prüfen. Keine 3xx-Redirects folgen, die zu internen Adressen führen könnten."
+  confidence: medium
+
+# ============================================================================
+# 15. CWE-639: Authorization Bypass (IDOR) — 2 Patterns
+# ============================================================================
+- id: CWE-639-01
+  cwe: CWE-639
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: IDOR via numeric IDs (Incrementing Identifiers)
+  scan_query: >-
+    :id|params\.id|req\.params\.id|\.findById\(.*params|\.findOne\(.*id|
+    where:.*\{\s*id\s*:\s*|\.findByPk\(.*id|\.get\(.*params\.id
+  fix_description: "Numeric IDs durch UUIDs ersetzen. Owner-Check vor jedem Zugriff: ressource.userId === req.user.id. Für Listen: Pagination mit Berechtigungsfilter."
+  confidence: high
+
+- id: CWE-639-02
+  cwe: CWE-639
+  category: security
+  severity: high
+  languages: [typescript, javascript, python, go, java]
+  title: IDOR in Bulk-Update/Bulk-Delete Operationen
+  scan_query: >-
+    updateMany|deleteMany|bulkWrite|updateAll|destroyAll|restoreAll|
+    User\.update\(|db\.collection\.updateMany|Model\.update.*where.*\{}
+  fix_description: "In Bulk-Operationen immer einen WHERE-Filter mit user_id/owner_id setzen. Niemals leere Filter für 'alle' Datensätze erlauben."
+  confidence: high
+
+# ============================================================================
+# 16. CWE-327: Broken/Risky Crypto Algorithm — 3 Patterns
+# ============================================================================
+- id: CWE-327-01
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Verwendung von MD5 oder SHA1 für Sicherheitszwecke
+  scan_query: >-
+    md5\(|MD5\(|sha1\(|SHA1\(|hashlib\.md5|hashlib\.sha1|crypto\.createHash.*md5|
+    crypto\.createHash.*sha1|MessageDigest\.getInstance.*MD5|MessageDigest\.getInstance.*SHA-1
+  fix_description: "MD5 und SHA1 gelten als gebrochen. Für Hashing: SHA-256/SHA-3. Für Passwörter: bcrypt/argon2/scrypt. Für Signaturen: SHA-256 mit RSA/ECDSA."
+  confidence: high
+
+- id: CWE-327-02
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Verwendung von DES oder RC4
+  scan_query: >-
+    DES\.|DESede|des_cbc|RC4|ARC4|DESCrypto|DES-EDE|des-ede3-cbc|
+    DES\.|RC4\.|crypto\.createCipheriv.*des|crypto\.createCipher.*rc4
+  fix_description: "DES und RC4 sind komplett gebrochen. AES-256-GCM oder ChaCha20-Poly1305 für symmetrische Verschlüsselung verwenden."
+  confidence: high
+
+- id: CWE-327-03
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Verwendung von ECB-Mode (Electronic Codebook)
+  scan_query: >-
+    AES\.ECB|DES\.ECB|AES-ECB|Cipher\.getInstance.*ECB|
+    createCipheriv.*aes.*ecb|crypto.*ECB|\.ECB\b
+  fix_description: "ECB-Mode ist unsicher, da gleiche Plaintext-Blöcke gleiche Ciphertext-Blöcke erzeugen. AES-GCM (Authenticated Encryption) oder AES-CBC mit HMAC verwenden."
+  confidence: high
+
+# ============================================================================
+# 17. CWE-601: Open Redirect — 2 Patterns
+# ============================================================================
+- id: CWE-601-01
+  cwe: CWE-601
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Open Redirect via next/redirectUrl Parameter
+  scan_query: >-
+    redirect\(.*req|redirect\(.*\.query|redirect\(.*\.params|redirect\(.*\.body|
+    res\.redirect\(.*url.*=|redirect\(.*next.*=|redirect\(.*returnUrl
+  fix_description: "Redirect-URLs auf eine Whitelist erlaubter URLs prüfen. Relative Weiterleitungen bevorzugen. Keine Benutzereingaben als vollständige Ziel-URL akzeptieren."
+  confidence: high
+
+- id: CWE-601-02
+  cwe: CWE-601
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java]
+  title: Open Redirect via 3xx-Statuscode mit Location-Header
+  scan_query: >-
+    Location:.*req|Location:.*request|setHeader.*Location.*req|
+    status\(301|status\(302|status\(307|writeHead\(301|writeHead\(302
+  fix_description: "Location-Header-Werte validieren. Keine URLs von Benutzereingaben direkt setzen. URL-Parser nutzen, um Protokoll/Host gegen Whitelist zu prüfen."
+  confidence: medium
+
+# ============================================================================
+# 18. CWE-400: Uncontrolled Resource Consumption — 2 Patterns
+# ============================================================================
+- id: CWE-400-01
+  cwe: CWE-400
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlendes Rate-Limiting an API-Endpunkten
+  scan_query: >-
+    express-rate-limit|rateLimit|ratelimiter|RateLimiter|throttle|
+    limiter\.|@Throttle|@RateLimit|rate_limiter|throttle
+  fix_description: "Rate-Limiting mit express-rate-limit (Node), SlowAPI (FastAPI), rate (Go) oder Äquivalent implementieren. Unterschiedliche Limits pro Endpunkt-Typ."
+  confidence: medium
+
+- id: CWE-400-02
+  cwe: CWE-400
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: DoS durch Endlos-Pagination ohne Limits
+  scan_query: >-
+    skip\s*=\s*req|limit\s*=\s*req|page.*=.*req|offset.*=.*params|
+    paginate\(.*req|pagination.*req|skip\(.*input|limit\(.*input
+  fix_description: "Max-Werte für Pagination-Parameter setzen (z.B. limit <= 100). Hohe skip/offset-Werte auf Datenbank-Ebene durch Cursor-basierte Pagination ersetzen."
+  confidence: medium
+
+# ============================================================================
+# 19. CWE-522: Insufficient Credential Protection — 2 Patterns
+# ============================================================================
+- id: CWE-522-01
+  cwe: CWE-522
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Plaintext-Passwort-Speicherung in Datenbank
+  scan_query: >-
+    password.*=.*password|INSERT.*INTO.*users.*password|\.save\(.*password|
+    createUser.*password.*=.*|CREATE TABLE.*password.*VARCHAR|password.*text
+  fix_description: "Passwörter mit bcrypt/argon2 hashen, bevor sie gespeichert werden. Niemals Plaintext in DB. Hash-Kosten-Faktor (bcrypt: rounds=10-12) angemessen setzen."
+  confidence: high
+
+- id: CWE-522-02
+  cwe: CWE-522
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Passwort-Hashing ohne Salt
+  scan_query: >-
+    crypto\.createHash\(|sha256\(.*password|hashlib\.sha256\(.*password|
+    MessageDigest\.getInstance.*SHA.*update.*password|hash.*password.*no.*salt
+  fix_description: "Immer einen einzigartigen, kryptographisch sicheren Salt pro Passwort verwenden. Bcrypt/Argon2 enthalten Salt automatisch, raw SHA benötigt separaten Salt."
+  confidence: high
+
+# ============================================================================
+# 20. CWE-521: Weak Password Requirements — 2 Patterns
+# ============================================================================
+- id: CWE-521-01
+  cwe: CWE-521
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Keine Mindest-Passwortlänge implementiert
+  scan_query: >-
+    minLength.*password|password.*minLength|PASSWORD.*MIN|passwordValidator|
+    isPasswordValid|checkPasswordStrength|password.*requirement|pattern.*password
+  fix_description: "Passwort-Mindestlänge von 8+ Zeichen durchsetzen. Zusätzlich: Kombination aus Großbuchstaben, Kleinbuchstaben, Zahlen, Sonderzeichen prüfen."
+  confidence: high
+
+- id: CWE-521-02
+  cwe: CWE-521
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Passwort-Änderungsintervall für Admins
+  scan_query: >-
+    register|createUser|signup|createAdmin|password.*set|initialPassword|
+    tempPassword|temporaryPassword|defaultPassword
+  fix_description: "Admin-Benutzer zwingen, nach erstem Login das Initial-Passwort zu ändern. Passwort-Rotation (alle 90 Tage) für privilegierte Accounts."
+  confidence: low
+
+# ============================================================================
+# 21. CWE-311: Missing Encryption — 2 Patterns
+# ============================================================================
+- id: CWE-311-01
+  cwe: CWE-311
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unverschlüsselte Datenbank-Verbindungen
+  scan_query: >-
+    postgres://|mysql://|mongodb://|redis://|amqp://|rabbitmq://|
+    ?ssl=false|ssl=0|sslmode=disable|tls=false|encrypt=false
+  fix_description: "Datenbank-Verbindungen immer mit TLS-Verschlüsselung: ?ssl=true (MySQL/Postgres), mongodb+srv:// (MongoDB), rediss:// (Redis)."
+  confidence: high
+
+- id: CWE-311-02
+  cwe: CWE-311
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Transportverschlüsselung für sensitive API-Responses
+  scan_query: >-
+    http://|HTTP://|http:.*api|http:.*endpoint|http:.*service|
+    http:\/\/localhost|http:\/\/0\.0\.0\.0
+  fix_description: "Nur HTTPS für API-Responses mit sensitiven Daten. HSTS-Header setzen (Strict-Transport-Security). HTTP-zu-HTTPS-Redirect auf Produktion."
+  confidence: high
+
+# ============================================================================
+# 22. CWE-321: Hardcoded Crypto Key — 2 Patterns
+# ============================================================================
+- id: CWE-321-01
+  cwe: CWE-321
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Hardcodierter JWT-Signing-Secret
+  scan_query: >-
+    jwt\.sign\(.*['\"][A-Za-z0-9_\-]{8,}['\"]|secret:\s*['\"][A-Za-z0-9_\-]{8,}['\"]|
+    jwtSecret:\s*['\"][A-Za-z0-9]{8,}['\"]|signature:\s*['\"][A-Za-z0-9]{16,}['\"]
+  fix_description: "JWT-Secret über Umgebungsvariable (JWT_SECRET) oder Secrets-Manager bereitstellen. Secret mit crypto.randomBytes(64).toString('hex') generieren."
+  confidence: high
+
+- id: CWE-321-02
+  cwe: CWE-321
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Hardcodierter AES-Verschlüsselungs-Key
+  scan_query: >-
+    AES\.key|encryptionKey.*=.*['\"][A-Za-z0-9]{16,}['\"]|cipherKey.*=.*['\"]|
+    crypto\.createCipheriv.*['\"][A-Za-z0-9]{16,}|encryption_key.*['\"]
+  fix_description: "Verschlüsselungs-Keys nie im Code. Key-Management-System (AWS KMS, HashiCorp Vault, Azure Key Vault) oder Umgebungsvariable mit beschränktem Zugriff."
+  confidence: high
+
+# ============================================================================
+# 23. CWE-326: Inadequate Encryption Strength — 2 Patterns
+# ============================================================================
+- id: CWE-326-01
+  cwe: CWE-326
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Zu kurzer RSA-Key (< 2048 Bit)
+  scan_query: >-
+    RSA.*1024|RSA.*512|RSA.*2048|generateKeyPair.*1024|generateKeyPair.*512|
+    RSAKeySize.*<|rsa_key_size.*1024|'RSA'.*keySize.*1024
+  fix_description: "RSA-Keys mindestens 2048 Bit (empfohlen 3072/4096). Besser: ECDSA mit P-256/P-384 oder Ed25519 verwenden."
+  confidence: high
+
+- id: CWE-326-02
+  cwe: CWE-326
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Zu kurzer AES-Key (< 256 Bit)
+  scan_query: >-
+    AES-128|aes128|aes-128-cbc|AES\/CBC\/PKCS5Padding|keySize.*128|
+    'aes-128'|setKeyLength\(128|AES.*128.*ECB
+  fix_description: "AES-256 verwenden (256 Bit Key). AES-128 ist zwar nicht gebrochen, aber AES-256 bietet mehr Sicherheitsspielraum für Quantencomputing."
+  confidence: medium
+
+# ============================================================================
+# 24. CWE-209: Information Exposure via Error Messages — 2 Patterns
+# ============================================================================
+- id: CWE-209-01
+  cwe: CWE-209
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Detaillierte API-Error-Messages mit internen Details
+  scan_query: >-
+    res\.status\(.*\.json\(.*error|return.*error.*message|throw.*new.*Error|
+    res\.send\(.*error|ctx\.throw\(|raise.*Exception
+  fix_description: "Error-Handler implementieren, der (1) den Fehler loggt, (2) eine generische Fehlermeldung an den Client sendet. Validierungs-Fehler sind die Ausnahme."
+  confidence: high
+
+- id: CWE-209-02
+  cwe: CWE-209
+  category: security
+  severity: medium
+  languages: [typescript, javascript, python, go, java, rust]
+  title: GraphQL Error Leakage (interne Query-Informationen)
+  scan_query: >-
+    formatError|graphqlError|ApolloError|error\.extensions|formatResponse.*error|
+    includeStack|debug.*true|showStack|showErrorDetails
+  fix_description: "GraphQL-Fehler in Produktion maskieren. formatError-Handler verwenden, der sensitive Informationen entfernt. introspection in Produktion deaktivieren."
+  confidence: medium
+
+# ============================================================================
+# 25. CWE-215: Information Exposure via Debug/Info Endpoints — 2 Patterns
+# ============================================================================
+- id: CWE-215-01
+  cwe: CWE-215
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Debug-Endpunkte in Production aktiv
+  scan_query: >-
+    /debug|/__debug|/dev|/test|/swagger|/api-docs|/graphql.*?introspection|
+    process\.env.*NODE_ENV.*development|config\.DEBUG.*True
+  fix_description: "Debug- und Dev-Tools in Production deaktivieren. NODE_ENV=production setzen. Swagger/OpenAPI nur in Dev-Umgebungen bereitstellen."
+  confidence: high
+
+- id: CWE-215-02
+  cwe: CWE-215
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Security-Header in Production
+  scan_query: >-
+    helmet|helmet\(|cors\(|contentSecurityPolicy|X-Content-Type-Options|
+    X-Frame-Options|Strict-Transport-Security|X-XSS-Protection
+  fix_description: "helmet.js (Node), django-csp (Python), oder secheaders (Go) verwenden. CSP, HSTS, X-Frame-Options, X-Content-Type-Options aktivieren."
+  confidence: high
+
+# ============================================================================
+# 26. CWE-1004: Sensitive Cookie Missing httpOnly — 2 Patterns
+# ============================================================================
+- id: CWE-1004-01
+  cwe: CWE-1004
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Session-Cookie ohne httpOnly-Flag
+  scan_query: >-
+    res\.cookie\(['\"]session|res\.cookie\(['\"]token|res\.cookie\(['\"]sid|
+    cookie\(.*httpOnly.*false|cookie\(.*httpOnly:\s*[Ff]alse|httpOnly.*False
+  fix_description: "httpOnly: true für alle Session-Cookies setzen. HttpOnly verhindert XSS-Zugriff auf Cookie via document.cookie. Secure: true ebenfalls setzen."
+  confidence: high
+
+- id: CWE-1004-02
+  cwe: CWE-1004
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java]
+  title: Cookie ohne SameSite-Attribut
+  scan_query: >-
+    res\.cookie\(.*|Set-Cookie|ctx\.cookies|setCookie|cookies\(\)\.set|
+    cookie_jar|response\.set_cookie
+  fix_description: "SameSite=Lax als Default. SameSite=Strict für sicherheitskritische Cookies. SameSite=None nur bei explizitem Bedarf und mit Secure-Flag."
+  confidence: high
+
+# ============================================================================
+# 27. CWE-1321: Prototype Pollution — 2 Patterns
+# ============================================================================
+- id: CWE-1321-01
+  cwe: CWE-1321
+  category: security
+  severity: high
+  languages: [javascript, typescript]
+  title: Prototype Pollution via Object Merge mit User-Input
+  scan_query: >-
+    Object\.assign\(.*body|Object\.assign\(.*req|_.merge\(.*body|_.merge\(.*req|
+    _.extend\(.*body|merge\(.*body|assign\(.*body|\$\.extend\(.*body|_.assign\(.*body
+  fix_description: "Object-Merge mit Benutzerdaten vermeiden. Alternativen: JSON.parse(JSON.stringify()), structuredClone(), oder _.merge() mit hasOwnProperty-Check."
+  confidence: high
+
+- id: CWE-1321-02
+  cwe: CWE-1321
+  category: security
+  severity: high
+  languages: [javascript, typescript]
+  title: Prototype Pollution via unsicherem Schema-Parsing
+  scan_query: >-
+    set\(.*__proto__|set\(.*constructor|\.path.*__proto__|\.path.*prototype|
+    deepMerge|cloneDeep|_.cloneDeep|rfdc|clone\(.*body|deepExtend
+  fix_description: "Deep-Clone-Funktionen mit Prototype-Pollution-Schutz einsetzen. Object.freeze(Object.prototype) als zusätzliche Absicherung. JSON-basierte Deep-Copy."
+  confidence: medium
+
+# ============================================================================
+# 28. CWE-1104: Use of Unmaintained Third-Party Components — 2 Patterns
+# ============================================================================
+- id: CWE-1104-01
+  cwe: CWE-1104
+  category: security
+  severity: high
+  languages: [all]
+  title: Verwendung von deprecated/unsicheren npm-Paketen
+  scan_query: >-
+    package\.json|package-lock\.json|yarn\.lock|require\(|import.*from|
+    node_modules|package\.json.*dependencies|npm.*install
+  fix_description: "Abhängigkeiten regelmäßig mit npm audit / yarn audit / Dependabot / Snyk scannen. Veraltete Pakete durch aktive Alternativen ersetzen."
+  confidence: medium
+
+- id: CWE-1104-02
+  cwe: CWE-1104
+  category: security
+  severity: high
+  languages: [python, javascript, typescript, go, java, rust]
+  title: Fehlendes Version-Pinning in Dependencies
+  scan_query: >-
+    "express": "\^|"react": "\^|Django>=|django>|go get.*@latest|gem '.*'|
+    requirements\.txt.*>=|pip install.*>=
+  fix_description: "Abhängigkeiten auf exakte Versionen pinning (package.json ohne ^/~, Pipfile.lock, go.sum vollständig). Lock-Dateien versionieren."
+  confidence: medium
+
+# ============================================================================
+# 29. CWE-778: Insufficient Logging — 2 Patterns
+# ============================================================================
+- id: CWE-778-01
+  cwe: CWE-778
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlendes Logging von Authentifizierungs-Ereignissen
+  scan_query: >-
+    login|signin|authenticate|passport\.authenticate|signIn|
+    loginUser|authenticateUser|verifyLogin
+  fix_description: "Login-Erfolge (mit User-ID, IP, Timestamp) und Fehlschläge (mit Grund) in strukturiertem Format (JSON) loggen. SIEM-kompatibel machen."
+  confidence: high
+
+- id: CWE-778-02
+  cwe: CWE-778
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlendes Audit-Logging für Admin-Aktionen
+  scan_query: >-
+    deleteUser|updateUserRole|changePassword|updatePermissions|
+    deleteAccount|banUser|suspendAccount|resetPasswordAdmin
+  fix_description: "Admin-Aktionen mit User-ID, Admin-ID, IP, Timestamp und Aktion in einer separaten Audit-Tabelle loggen. append-only (unveränderliche) Logs."
+  confidence: medium
+
+# ============================================================================
+# 30. CWE-532: Information Exposure via Logs — 2 Patterns
+# ============================================================================
+- id: CWE-532-01
+  cwe: CWE-532
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Logging von Passwörtern und Secrets
+  scan_query: >-
+    console\.log\(.*password|console\.log\(.*secret|logger\.info\(.*password|logger\.info\(.*secret|
+    log\.error\(.*password|log\.warn\(.*token|logging\.info\(.*credential|print\(.*password
+  fix_description: "Log-Filter für sensitive Felder einrichten. JSON-formatierte Logs mit ausgeschlossenen Keys (password, secret, token, credit_card)."
+  confidence: high
+
+- id: CWE-532-02
+  cwe: CWE-532
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Logging von PII (Personally Identifiable Information)
+  scan_query: >-
+    console\.log\(.*email|console\.log\(.*phone|logger\.info\(.*ssn|logger\.info\(.*credit|
+    log\.info\(.*address|console\.error\(.*dob|logger\.log\(.*birth|print\(.*email
+  fix_description: "PII niemals in Logs. Log-Masking oder separate Log-Struktur mit PII-Ausschluss. GDPR/CCPA-Compliance erfordert Minimierung von PII in Logs."
+  confidence: high
+
+# ============================================================================
+# 31. CWE-829: Inclusion of Untrusted Functionality — 2 Patterns
+# ============================================================================
+- id: CWE-829-01
+  cwe: CWE-829
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: Dynamischer Script-Einbindung von externen Quellen
+  scan_query: >-
+    <script.*src=.*http:|createElement\('script'\).*src.*http:|
+    insertAdjacentHTML.*script|eval\(.*fetch|Function\(.*import
+  fix_description: "Externe Scripts per Subresource Integrity (SRI) prüfen. Content-Security-Policy (CSP) mit strict-dynamic. <script src> nur von vertrauenswürdigen CDNs."
+  confidence: high
+
+- id: CWE-829-02
+  cwe: CWE-829
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, java]
+  title: Fehlende Subresource Integrity (SRI) bei CDN-Scripts
+  scan_query: >-
+    <script.*src=.*cloudflare|src=.*cdn|src=.*unpkg|src=.*jsdelivr|src=.*cdnjs|
+    <link.*href=.*bootstrap.*cdn|src=.*maxcdn|src=.*stackpath
+  fix_description: "Für alle externen CDN-Ressourcen das integrity-Attribut mit SHA-384/512-Hash setzen. SRI-Prüfung aktiviert den Browser-Cheat-Check."
+  confidence: high
+
+# ============================================================================
+# 32. CWE-937: OWASP — 2 Patterns for Vulnerable Components
+# ============================================================================
+- id: CWE-937-01
+  cwe: CWE-937
+  category: security
+  severity: high
+  languages: [all]
+  title: Fehlender Software-Composition-Analysis (SCA) Prozess
+  scan_query: >-
+    package\.json|requirements\.txt|pom\.xml|build\.gradle|go\.mod|
+    Cargo\.toml|Gemfile|composer\.json|*.csproj
+  fix_description: "SCA-Tool (Snyk, Dependabot, Trivy, SBOM-generator) in CI/CD integrieren. Automatische Prüfung bei jedem Commit auf bekannte CVEs."
+  confidence: medium
+
+- id: CWE-937-02
+  cwe: CWE-937
+  category: security
+  severity: medium
+  languages: [all]
+  title: Verwendung von Bibliotheken mit bekannten RCE-Schwachstellen
+  scan_query: >-
+    lodash.*4\.17\.|log4j|log4j-core|struts2-core|jackson-databind.*2\.[0-9]\.[0-9]|
+    spring-cloud|openjdk|commons-collections.*3\.[0-2]
+  fix_description: "Regelmäßiges Update aller Dependencies auf aktuelle Major-Versionen. CVE-Monitoring einrichten (Github Advisory, NVD). Automatische Merge-Requests für Security-Patches."
+  confidence: medium
+
+# ============================================================================
+# Additional Patterns — Restliche CWE Top-25 / Wichtige Patterns
+# ============================================================================
+
+# CWE-770: Resource Allocation
+- id: CWE-770-01
+  cwe: CWE-770
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unbegrenzte Datei-Upload-Größe
+  scan_query: >-
+    multer\(|upload\.single|upload\.array|req\.files|request\.FILES|
+    formidable\(|fileUpload\(|upload.*file|form-data.*upload
+  fix_description: "Maximale Dateigröße serverseitig begrenzen (z.B. multer({limits:{fileSize:10*1024*1024}})). Größere Dateien async mit Chunking verarbeiten."
+  confidence: high
+
+# CWE-776: XML Entity Expansion
+- id: CWE-776-01
+  cwe: CWE-776
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: XML-Bomb via Billion Laughs Attack
+  scan_query: >-
+    XMLParser|xml2js|fast-xml-parser|libxmljs|saxParser|
+    DOMParser|parseString|etree\.parse|minidom\.parse|lxml
+  fix_description: "XML-Parser mit maximaler Entity-Expansion-Limits konfigurieren. DTD-Verarbeitung deaktivieren, wenn nicht benötigt."
+  confidence: high
+
+# CWE-613: Insufficient Session Expiration
+- id: CWE-613-01
+  cwe: CWE-613
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Session ohne absolute Gültigkeitsdauer
+  scan_query: >-
+    connect-redis|session-store|redisStore|sessionStore|maxAge|
+    session\.maxAge|cookie\.maxAge|rolling.*session
+  fix_description: "Absolute Session-Lifetime (max. 8h) und Inaktivitäts-Timeout (15-30 Min.) setzen. Rolling Session-Refresh vermeiden."
+  confidence: high
+
+# CWE-614: Sensitive Cookie in HTTPS without Secure
+- id: CWE-614-01
+  cwe: CWE-614
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Session-Cookie ohne Secure-Flag über HTTPS
+  scan_query: >-
+    res\.cookie\(.*session.*httpOnly|res\.cookie\(.*sid|res\.cookie\(.*token|
+    secure:\s*false|cookie\(.*Secure.*False
+  fix_description: "Secure-Flag für alle Cookies in HTTPS-Umgebungen setzen. Express-session: cookie.secure=true bei NODE_ENV=production."
+  confidence: high
+
+# CWE-759: One-Way Hash without Salt
+- id: CWE-759-01
+  cwe: CWE-759
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Passwort-Hashing ohne Salt (Rainbow-Table-Angriff)
+  scan_query: >-
+    crypto\.createHash\('sha|hashlib\.sha|SHA256\(.*password|
+    MessageDigest\.getInstance.*SHA|hash\(.*password\).*hex
+  fix_description: "bcrypt/argon2/scrypt verwenden, die automatisch Salt integrieren. Bei raw SHA: crypto.randomBytes(16) als Salt, Salt+Hash+Iterationen speichern."
+  confidence: high
+
+# CWE-862: Missing Authorization (Admin APIs)
+- id: CWE-862-03
+  cwe: CWE-862
+  category: security
+  severity: critical
+  languages: [typescript, javascript, python, go, java]
+  title: Fehlende Authorization in GraphQL-Mutationen
+  scan_query: >-
+    @Mutation|Mutation:|@Resolver.*Mutation|type Mutation|mutation.*\{|
+    Mutation:.*async.*parent|create.*resolver|update.*resolver|delete.*resolver
+  fix_description: "Jede GraphQL-Mutation und Query mit Auth-Directive (@Authorized, @RequireRole) schützen. Keine GraphQL-Felder ohne Autorisierung freigeben."
+  confidence: high
+
+# CWE-918: SSRF — Additional Pattern
+- id: CWE-918-03
+  cwe: CWE-918
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: SSRF via DNS-Rebinding in URL-Fetcher
+  scan_query: >-
+    dns\.lookup|dns\.resolve|url\.parse|new URL\(|getaddrinfo|
+    http\.get\(.*url|request\(.*options|got\.get\(|superagent\.get
+  fix_description: "URL validieren, DNS auflösen, IP gegen Blocklist prüfen — in dieser Reihenfolge. DNS-Rebinding-Schutz: Ergebnis der DNS-Auflösung vor Connect erneut prüfen."
+  confidence: medium
+
+# CWE-326: Weak Encryption — Additional
+- id: CWE-326-03
+  cwe: CWE-326
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: TLS mit schwacher Cipher-Suite
+  scan_query: >-
+    TLS_RSA_WITH|TLS_ECDHE_ECDSA_WITH_AES_128_CBC|TLS_ECDHE_RSA_WITH_AES_128_CBC|
+    SSLv3|TLSv1\.0|TLSv1\.1|ciphers.*NULL|ciphers.*EXPORT|ciphers.*DES
+  fix_description: "TLS 1.2+: nur AEAD-Ciphers (AES-GCM, ChaCha20-Poly1305). Schwache Ciphers (CBC, RC4, NULL, EXPORT, DES) deaktivieren."
+  confidence: high
+
+# CWE-384: Session Fixation
+- id: CWE-384-01
+  cwe: CWE-384
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Session-Regeneration nach Login
+  scan_query: >-
+    session\.regenerate|regenerateSession|session\.reset|resetSession|
+    login.*session.*save|authenticate.*session.*save
+  fix_description: "Nach erfolgreichem Login immer session.regenerate() oder req.session.regenerate() aufrufen. Verhindert Session-Fixation."
+  confidence: high
+
+# CWE-307: Brute Force
+- id: CWE-307-01
+  cwe: CWE-307
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlendes Brute-Force-Schutz für Login-Endpunkte
+  scan_query: >-
+    app\.post\(.*login|router\.post\(.*login|@Post.*login|login.*endpoint|
+    signIn.*route|authenticate.*route|login\.route
+  fix_description: "Login-Rate-Limiting (5-10 Versuche/Min), Account-Lockout nach 5 Fehlversuchen (15 Min.), exponenzieller Delay zwischen Versuchen."
+  confidence: high
+
+# CWE-732: Incorrect Permission Assignment
+- id: CWE-732-01
+  cwe: CWE-732
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: World-Readable Secrets in Config-Dateien
+  scan_query: >-
+    chmod.*777|chmod.*666|chmod.*a\+r|chmod.*ugo\+r|fs\.chmod.*0o777|
+    os\.chmod.*0777|permissions.*'777'|fileMode.*0o777
+  fix_description: "Config-Dateien mit Secrets auf 600 (owner-only) setzen. .env, config.yml, credentials im Dateisystem schützen."
+  confidence: high
+
+# CWE-494: Download of Code Without Integrity Check
+- id: CWE-494-01
+  cwe: CWE-494
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unsicheres Plugin-/Package-Download ohne Checksum-Prüfung
+  scan_query: >-
+    npm install|pip install|go get|gem install|apt-get install|
+    curl.*bash|wget.*\|.*sh|curl.*install|npm.*install.*@latest
+  fix_description: "Paket-Signaturen und Checksummen (SHA-256/512) vor Installation prüfen. npm audit, pip-audit, Trivy in CI/CD. Offizielle Registries mit Sigstore/Notation."
+  confidence: medium
+
+# CWE-295: Improper Certificate Validation
+- id: CWE-295-01
+  cwe: CWE-295
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java]
+  title: Deaktivierte SSL-Zertifikatsprüfung
+  scan_query: >-
+    rejectUnauthorized.*false|rejectUnauthorized:\s*false|ssl.*false|
+    NODE_TLS_REJECT_UNAUTHORIZED=0|check.*false|verify.*false
+  fix_description: "rejectUnauthorized:true (Default) nie auf false setzen. Stattdessen korrektes CA-Bundle konfigurieren. process.env.NODE_TLS_REJECT_UNAUTHORIZED=0 nur in Dev."
+  confidence: high
+
+# CWE-352: CSRF
+- id: CWE-352-01
+  cwe: CWE-352
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlender CSRF-Schutz für State-Changing Requests
+  scan_query: >-
+    csurf|csrf|cookie-parser|csurfProtection|csrfToken|doubleSubmitCookie|
+    csrf_protect|{% csrf_token|X-CSRF-Token|csrf.*middleware
+  fix_description: "CSRF-Tokens für POST/PUT/DELETE-Requests implementieren. SameSite=Strict auf Cookies, Origin/Referer-Header-Prüfung und Anti-CSRF-Tokens kombinieren."
+  confidence: high
+
+# CWE-352-02
+- id: CWE-352-02
+  cwe: CWE-352
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlende Origin/Referer-Prüfung bei Cross-Origin-Requests
+  scan_query: >-
+    cors\(|cors\.|cors\s*\(\{|app\.use\(cors|corsOptions|Access-Control-Allow-Origin|
+    enableCors|cors_enabled|allowCredentials|cors_allowed
+  fix_description: "CORS auf Whitelist-Basis konfigurieren. Access-Control-Allow-Origin nie '*' setzen. Origin/Referer Header bei sicherheitskritischen Requests validieren."
+  confidence: high
+
+# CWE-89 Additional: NoSQL Injection
+- id: CWE-89-05
+  cwe: CWE-89
+  category: security
+  severity: high
+  languages: [javascript, typescript]
+  title: NoSQL Injection in MongoDB Queries
+  scan_query: >-
+    find\(\{.*\$where|find\(\{.*\$regex|find\(\{.*\$ne|find\(\{.*\$gt|find\(\{.*\$lt|
+    aggregate\(.*\$match.*\$where|Collection\.find.*\$regex
+  fix_description: "MongoDB-Eingaben strikt gegen ein Schema validieren. Keine raw-Operatoren ($where, $regex) von Benutzereingaben akzeptieren. Mongoose-Schemata mit Typcast."
+  confidence: high
+
+# CWE-94 Additional: Path Traversal SSTI
+- id: CWE-94-03
+  cwe: CWE-94
+  category: security
+  severity: critical
+  languages: [python, javascript, typescript, java]
+  title: Server-Side Template Injection via unsicherer Template-Render-Funktion
+  scan_query: >-
+    render_template_string|render\(.*string|template_string|compile\(.*template|
+    nunjucks\.renderString|ejs\.render\(.*string|pug\.render\(.*string|
+    Handlebars\.compile\(.*req|Twig\.render\(.*request
+  fix_description: "Template-Strings niemals mit Benutzerdaten rendern. Template-Dateien mit fester Struktur verwenden. Template-Sandboxing (jinja2.sandbox.SandboxedEnvironment)."
+  confidence: high
+
+# CWE-434 Additional: SVG Upload XSS
+- id: CWE-434-04
+  cwe: CWE-434
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: XSS via unsicheren SVG-Uploads
+  scan_query: >-
+    upload.*svg|\.svg|image/svg\+xml|svg.*upload|svg.*file|
+    .*\.svg['\"]|contentType.*svg
+  fix_description: "SVG-Dateien vor Speicherung auf Script-Tags und Event-Handler (onload, onclick, onerror) scannen. SVG-Sanitizer (DOMPurify, svg-sanitizer) verwenden."
+  confidence: high
+
+# CWE-522 Additional: Credentials in Git History
+- id: CWE-522-03
+  cwe: CWE-522
+  category: security
+  severity: high
+  languages: [all]
+  title: Credentials in Git-Commit-Historie
+  scan_query: >-
+    .git|git log|committed.*password|commit.*secret|commit.*api_key|
+    commit.*token|credentials.*commit|leak.*git
+  fix_description: "Vor erstem Commit: .gitignore für .env, config.local, secrets.yml. git-secrets/gitleaks/trufflehog als Pre-Commit-Hook. BFG Repo-Cleaner für Historie."
+  confidence: high
+
+# CWE-311 Additional: Cleartext API over HTTP
+- id: CWE-311-03
+  cwe: CWE-311
+  category: security
+  severity: critical
+  languages: [javascript, typescript, python, go, java, rust]
+  title: HTTP für interne Service-zu-Service-Kommunikation
+  scan_query: >-
+    http://localhost|http://127\.0\.0\.1|http://0\.0\.0\.0|http://[^s]|
+    internal.*http://|service.*http://|http://.*internal|http://.*service
+  fix_description: "Interne Kommunikation (Service Mesh, Microservices) immer über mTLS. Istio/Linkerd mit striktem mTLS-Mode. Kein Plain-HTTP zwischen Services."
+  confidence: high
+
+# CWE-78 Additional: Blind OS Command Injection
+- id: CWE-78-03
+  cwe: CWE-78
+  category: security
+  severity: critical
+  languages: [python, javascript, typescript, go, java, rust]
+  title: Blind Command Injection via Ping/Hostname-Checks
+  scan_query: >-
+    ping.*|nslookup.*req|host.*req|traceroute.*input|dig.*request|
+    ping.*input|nslookup.*input|host.*input|network.*check.*input
+  fix_description: "Netzwerk-Tools mit Benutzereingaben vermeiden. Time-basierte Blinds erkennen die Injection. DNS-Abfragen via Bibliothek statt Shell-Befehl."
+  confidence: high
+
+# CWE-20 Additional: Integer Overflow / Underflow
+- id: CWE-20-05
+  cwe: CWE-20
+  category: security
+  severity: medium
+  languages: [go, rust, java, csharp, cpp, c]
+  title: Integer Overflow in Preis-/Mengenberechnungen
+  scan_query: >-
+    price.*\*.*quantity|total.*=.*price.*\*|amount.*\*|order.*total|
+    calc.*price|sum.*price|discount.*price.*\-|subtotal.*\+|amount.*\+.*price
+  fix_description: "SafeMath-Patterns (Checked Math in Rust, checked_mul in Go) für finanzielle Berechnungen verwenden. Keine unchecked Arithmetic. BigInt bei großen Summen."
+  confidence: medium
+
+# CWE-116: Bad Encoding
+- id: CWE-116-01
+  cwe: CWE-116
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Fehlinterpretation von Unicode/Normalisierung
+  scan_query: >-
+    toLowerCase\(|toUpperCase\(|normalize\(|NFD|NFC|NFKD|NFKC|
+    localeCompare|string\.replace.*diacritics|str\.lower\(\)
+  fix_description: "Unicode-Normalisierung vor Sicherheitsprüfungen (z.B. NFC). UTF-8 als Standard-Encoding. Normalization-Form-Unabhaengigkeit in Whitelist-Prüfungen."
+  confidence: low
+
+# CWE-367: TOCTOU
+- id: CWE-367-01
+  cwe: CWE-367
+  category: security
+  severity: medium
+  languages: [go, rust, csharp, cpp, python, java]
+  title: Time-of-Check Time-of-Use (TOCTOU) Race Condition
+  scan_query: >-
+    access\(.*\|.*open|stat\(.*\|.*open|exists\(.*\|.*open|file_exists.*file_get_contents|
+    path\.IsDir.*os\.Open|tryOpen|check.*then.*open|if.*exist.*open
+  fix_description: "Open/Read-Operation atomar gestalten. Nicht erst prüfen dann öffnen — direkt öffnen und Fehler behandeln. Locking-Mechanismus verwenden, wenn nötig."
+  confidence: medium
+
+# CWE-319: Cleartext Transmission
+- id: CWE-319-01
+  cwe: CWE-319
+  category: security
+  severity: high
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Unverschlüsselte Datenübertragung in WebSocket-Verbindungen
+  scan_query: >-
+    ws://|new WebSocket\(['\"]ws://|WebSocket\(['\"]ws://|socket\.io.*ws://|
+    new SockJS\(['\"]http://|io\(['\"]http://|wss://
+  fix_description: "wss:// (WebSocket Secure) statt ws:// verwenden. Socket.IO mit sicheren Transporten (wss). Keine unverschlüsselten WebSockets in Production."
+  confidence: high
+
+# CWE-200 Additional: Information Exposure via Headers
+- id: CWE-200-05
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages: [javascript, typescript, python, go, java, rust]
+  title: Exposure von Git-Repository in Production
+  scan_query: >-
+    .git/HEAD|\.git/config|\.git/objects|\.git/index|\.git/refs|
+    /.git\b|git.*repository|git/config|*/\.git
+  fix_description: ".git-Verzeichnis in Production niemals ausliefern. Nginx/Apache: location ~ /\\.git blocken. .git in .dockerignore. Deployment via CI (ohne .git)."
+  confidence: high
+
+# CWE-1321 Additional: Prototype Pollution via JSON.parse reviver
+- id: CWE-1321-03
+  cwe: CWE-1321
+  category: security
+  severity: high
+  languages: [javascript, typescript]
+  title: Prototype Pollution via JSON.parse() reviver-Funktion
+  scan_query: >-
+    JSON\.parse\(.*reviver|JSON\.parse\(.*function.*key|JSON\.parse\(.*\(key, val\)|
+    reviver.*__proto__|reviver.*constructor|jsonParseWithReviver
+  fix_description: "reviver-Funktion in JSON.parse nie ohne __proto__-Prüfung verwenden. reviver sollte '__proto__' und 'constructor' explizit zurückweisen."
+  confidence: medium
+
+# ============================================================================
+# Summary: 100 Patterns covering CWE Top-25 + OWASP Top-10
+# Abdeckung CWE Top-25: 25/25 ✓
+# Abdeckung OWASP Top-10: 10/10 ✓
+# ============================================================================

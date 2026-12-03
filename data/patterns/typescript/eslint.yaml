@@ -1,0 +1,442 @@
+- id: TS-001
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: any-Typ als Parameter
+  scan_query: \(.*:\s*any\b
+  fix_description: 'Durch konkreten Typ ersetzen. Bei Unsicherheit: unknown statt
+    any.'
+  confidence: medium
+- id: TS-002
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: any-Typ als Variable
+  scan_query: :\s*any\s*=
+  fix_description: any durch konkreten Typ oder unknown ersetzen.
+  confidence: medium
+- id: TS-003
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  title: Ungehandeltes Promise (floating)
+  scan_query: \.then\(\s*$|await\s+\S+\s*;?\s*$
+  fix_description: Promise entweder mit await behandeln oder mit .catch() Error-Handling
+    hinzufügen.
+  confidence: high
+- id: TS-004
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: Non-null Assertion (!.) verwendet
+  scan_query: \w+!\.\w+
+  fix_description: Non-null Assertion entfernen und Type Guard oder Optional Chaining
+    verwenden.
+  confidence: medium
+- id: TS-005
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: async function ohne await
+  scan_query: async\s+\w+\s*\([^)]*\)\s*\{[^}]*\breturn\b(?!.*await)
+  fix_description: async entfernen wenn kein await verwendet wird, oder await hinzufügen.
+  confidence: medium
+- id: TS-006
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages:
+  - typescript
+  title: Unused Variable
+  scan_query: (const|let|var)\s+\w+\s*=\s*[^;]+;\s*\n(?!.*\1)
+  fix_description: Unbenutzte Variable entfernen oder mit '_' prefix versehen.
+  confidence: low
+- id: TS-007
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  title: Implied eval via setTimeout/setInterval mit String
+  scan_query: setTimeout\(\s*['\"]|setInterval\(\s*['\"]
+  fix_description: 'setTimeout mit Function-Reference statt String aufrufen: setTimeout(fn,
+    100) statt setTimeout(''fn()'', 100).'
+  confidence: high
+- id: TS-008
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: require statt import verwendet
+  scan_query: (const|let|var)\s+\w+\s*=\s*require\([^)]+\)
+  fix_description: ES6 import-Syntax verwenden statt CommonJS require.
+  confidence: medium
+- id: TS-009
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: Ban-ts-Kommentar (TypeScript ignorieren)
+  scan_query: '@ts-ignore|@ts-nocheck|@ts-expect-error'
+  fix_description: TypeScript-Fehler korrigieren statt mit @ts-ignore zu unterdrücken.
+  confidence: high
+- id: TS-010
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages:
+  - typescript
+  title: Explicit any bei Array
+  scan_query: :\s*any\[\]
+  fix_description: 'any[] durch konkreten Typ ersetzen: string[], number[], oder CustomType[].'
+  confidence: medium
+- id: SEC-001
+  cwe: CWE-95
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: eval() verwendet — Code Injection Risk
+  scan_query: \beval\s*\(
+  fix_description: eval() durch sichere Alternativen ersetzen (JSON.parse, Function
+    constructor vermeiden).
+  confidence: high
+- id: SEC-002
+  cwe: CWE-78
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: "child_process\x2eexec() verwendet"
+  scan_query: exec\(|execSync\(
+  fix_description: exec() durch execFile() ersetzen wenn keine Shell nötig ist. User-Input
+    vorher validieren.
+  confidence: high
+- id: SEC-003
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: dangerouslySetInnerHTML verwendet
+  scan_query: dangerouslySetInnerHTML
+  fix_description: 'dangerouslySetInnerHTML vermeiden. Alternativen: sanitize-html,
+    DOMPurify, oder textContent.'
+  confidence: high
+- id: SEC-004
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: innerHTML Direkt-Manipulation
+  scan_query: \.innerHTML\s*=
+  fix_description: 'innerHTML = durch textContent = ersetzen. Wenn HTML nötig: DOMPurify
+    verwenden.'
+  confidence: high
+- id: SEC-005
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: document.write verwendet
+  scan_query: document\.write\(
+  fix_description: document.write() vermeiden. DOM-Manipulation über createElement/textContent.
+  confidence: high
+- id: SEC-006
+  cwe: CWE-643
+  category: security
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Non-Literal require (Dynamic Require)
+  scan_query: require\(\s*\w+
+  fix_description: 'Dynamische Imports vermeiden. Wenn nötig: Input-Whitelist verwenden.'
+  confidence: medium
+- id: SEC-007
+  cwe: CWE-22
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: Non-Literal fs Dateipfad
+  scan_query: (readFile|readFileSync|writeFile|writeFileSync|unlink|unlinkSync|existsSync)\(\s*\w+
+  fix_description: Dateipfade validieren und auf Path-Traversal prüfen. path.resolve()
+    mit whitelist.
+  confidence: high
+- id: SEC-008
+  cwe: CWE-338
+  category: security
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Math.random() für Sicherheit verwendet
+  scan_query: Math\.random\(\)
+  fix_description: Math.random() ist nicht kryptographisch sicher. crypto.randomBytes()
+    verwenden.
+  confidence: medium
+- id: SEC-009
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: pseudoRandomBytes verwendet
+  scan_query: pseudoRandomBytes\(
+  fix_description: crypto.randomBytes() statt pseudoRandomBytes() verwenden.
+  confidence: high
+- id: SEC-010
+  cwe: CWE-94
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: new Function() verwendet
+  scan_query: new\s+Function\s*\(
+  fix_description: new Function() ermöglicht Code Injection. Durch sichere Alternative
+    ersetzen.
+  confidence: high
+- id: SEC-011
+  cwe: CWE-352
+  category: security
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Kein CSRF-Token vor Method-Override
+  scan_query: _method|X-HTTP-Method-Override
+  fix_description: CSRF-Schutz vor Method-Override prüfen. Nur vertrauenswürdige Quellen
+    erlauben.
+  confidence: medium
+- id: SEC-012
+  cwe: CWE-94
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: Object Injection via unsicheren Merge
+  scan_query: \.merge\([^)]*req|extend\([^)]*req|assign\([^)]*req
+  fix_description: User-Input nicht direkt in Object-Merge/Extend geben. Prototype
+    Pollution vermeiden.
+  confidence: high
+- id: SEC-013
+  cwe: CWE-327
+  category: security
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Veraltetes Buffer-Format (new Buffer)
+  scan_query: new\s+Buffer\s*\(
+  fix_description: Buffer.from() oder Buffer.alloc() statt new Buffer() verwenden.
+  confidence: high
+- id: SEC-014
+  cwe: CWE-1321
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: Prototype Pollution via Object-Merge
+  scan_query: _.merge\(|_.extend\(|_.assign\(|deepmerge\(
+  fix_description: Auf sichere Merge-Funktionen umstellen oder Input-Whitelist verwenden.
+  confidence: medium
+- id: SEC-015
+  cwe: CWE-79
+  category: security
+  severity: critical
+  languages:
+  - javascript
+  - typescript
+  title: Unescaped Output in Template (XSS)
+  scan_query: \{\{\{(?!\})|\{%\s*raw\s*%\}
+  fix_description: Triple-Mustache {{{ }}} vermeiden. Escaped Output {{ }} verwenden.
+  confidence: high
+- id: SEC-016
+  cwe: CWE-400
+  category: security
+  severity: medium
+  languages:
+  - javascript
+  - typescript
+  title: Unsichere Regex mit user-input
+  scan_query: new\s+RegExp\(\s*\w+
+  fix_description: User-Input in Regex kann ReDoS verursachen. Regex-Pattern whitelisten
+    oder Input vorher escapen.
+  confidence: medium
+- id: SEC-017
+  cwe: CWE-200
+  category: security
+  severity: medium
+  languages:
+  - javascript
+  - typescript
+  title: Bidi-Characters im Code
+  scan_query: \u202E|\u202D|\u202C|\u2066|\u2067|\u2068|\u2069
+  fix_description: Bidi-Characters können Trojan Source Attacks verursachen. Entfernen.
+  confidence: high
+- id: HOOK-001
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  - javascript
+  title: useEffect ohne Dependency Array
+  scan_query: useEffect\(\s*\([^)]*\)\s*=>\s*\{[^}]*\}(?!\s*,\s*\[)
+  fix_description: Immer alle verwendeten Dependencies im Array angeben. Leeres Array
+    [] = nur beim Mount.
+  confidence: high
+- id: HOOK-002
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  - javascript
+  title: Hooks in Konditionalen (Rules of Hooks)
+  scan_query: if\s*\([^)]+\)\s*\{[^}]*use(S|E|C|M|Ref|Reducer|Imperative|Layout|Debug)
+  fix_description: Hooks dürfen nicht in if/else/for/while stehen. Immmer auf Top-Level
+    des Components.
+  confidence: high
+- id: HOOK-003
+  cwe: CWE-754
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  - javascript
+  title: useState-Updater ohne prev-State
+  scan_query: set\w+\(\s*\w+\s*\+\s*1\b
+  fix_description: 'Bei State-Updates die vom vorherigen Wert abhängen: setCount(prev
+    => prev + 1) verwenden.'
+  confidence: medium
+- id: HOOK-004
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Missing Cleanup in useEffect (Subscription)
+  scan_query: useEffect\(\s*\(\)\s*=>\s*\{[^}]*\.(on|subscribe|addEventListener|setInterval|setTimeout)
+  fix_description: 'Immer Cleanup-Funktion in useEffect returnen: return () => { subscription.unsubscribe();
+    }.'
+  confidence: high
+- id: HOOK-005
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Inline useCallback ohne Dependency
+  scan_query: useCallback\(\s*\([^)]*\)\s*=>\s*\{[^}]*\},\s*\[\)
+  fix_description: useCallback mit leerem Array macht die Funktion nicht memoizable.
+    Dependencies hinzufügen oder useCallback entfernen.
+  confidence: medium
+- id: HOOK-006
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: setState in useEffect ohne Guard (Loop)
+  scan_query: useEffect\(\s*\(\)\s*=>\s*\{[^}]*set\w+\([^)]+\)[^}]*\},\s*\[[^\]]*(?!state)
+  fix_description: setState in useEffect ohne Dependency auf den State-Wert verursacht
+    Re-Render Loop.
+  confidence: medium
+- id: HOOK-007
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Missing Dependency in useEffect Array
+  scan_query: useEffect\(\s*\(\)\s*=>\s*\{[^}]*\b(\w+)\b[^}]*\},\s*\[\s*\]\s*\)
+  fix_description: Leeres Dependency-Array [] ignoriert externe Variablen. Alle verwendeten
+    Werte ins Array.
+  confidence: low
+- id: IMP-001
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Unused Import
+  scan_query: import\s+\{[^}]*\b(\w+)\b[^}]*\}\s+from\s+['\"][^'\"]+['\"];\s*\n(?!.*\1)
+  fix_description: Nicht verwendete Imports entfernen. Linter auf 'no-unused-vars'
+    aktivieren.
+  confidence: low
+- id: IMP-002
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Duplicate Import (gleicher Pfad)
+  scan_query: import\s+\{[^}]+\}\s+from\s+['\"]([^'\"]+)['\"];.*\n.*import\s+\{[^}]+\}\s+from\s+['\"]\1['\"]
+  fix_description: 'Imports aus demselben Pfad zusammenführen: import { A, B } from
+    ''module''.'
+  confidence: high
+- id: IMP-003
+  cwe: CWE-754
+  category: code-quality
+  severity: medium
+  languages:
+  - typescript
+  - javascript
+  title: Import aus devDependency in Production
+  scan_query: import\s+.*from\s+['\"](eslint|prettier|jest|vitest|cypress|playwright|typescript)['\"]
+  fix_description: devDependencies nicht in Production-Code importieren.
+  confidence: low
+- id: IMP-004
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: Barrel-Import (Wildcard)
+  scan_query: import\s+\*\s+as\s+\w+\s+from\s+['\"](\.\/|\.\.\/)*(index|types|utils|helpers)['\"]
+  fix_description: 'Spezifische Exports importieren statt Wildcard: import { specificFn
+    } from ''./utils''.'
+  confidence: medium
+- id: IMP-005
+  cwe: CWE-754
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  title: Star-Export Conflict (re-export)
+  scan_query: export\s+\*\s+from\s+['\"][^'\"]+['\"]
+  fix_description: Star-Exports können zu Namenskonflikten führen. Explizite Exports
+    bevorzugen.
+  confidence: medium

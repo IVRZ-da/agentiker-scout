@@ -1,11 +1,15 @@
 [run]
-source = /home/jo/.hermes/plugins/scout
+# Relativer Pfad: das Gate laeuft im Repo UND im installierten Verzeichnis.
+# Vorher stand hier /home/jo/.hermes/plugins/scout — im dev-Repo gemessen ist
+# die ausgefuehrte Datei eine andere als die Quelle, die Coverage fiel auf 0 %
+# und der Pre-Commit blockierte jeden Code-Commit (R5-Nachtrag, gleiche Klasse
+# wie R5-39: absoluter Pfad ausserhalb des Repos).
+source = .
 relative_files = True
 omit = tests/*, scripts/*, .hermes/*
 
 [paths]
 source =
-    /home/jo/.hermes/plugins/scout
     .
 
 [report]

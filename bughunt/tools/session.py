@@ -163,14 +163,21 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
     # B7: Close friert nichts ein — die Schema-Zusage wurde korrigiert (s.
     # tool_schemas.json). Die Antwort nennt jetzt wenigstens, was offen bleibt;
     # vorher schwieg sie und der Agent hielt die Session fuer abgeschlossen.
+    # R5-37: closed_findings und counts_by_severity muessen dieselbe
+    # Statusmenge benutzen. Vorher zaehlte close nur open/triaged/in_progress
+    # als offen, der Report dagegen alles ausserhalb von
+    # CLOSED_FINDING_STATUSES — ein nicht-kanonischer Status galt so je nach
+    # Feld als offen oder geschlossen.
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
     open_ids = [f.get("id") for f in session.findings
-                if f.get("status") in ("open", "triaged", "in_progress")]
+                if f.get("status") not in CLOSED_FINDING_STATUSES]
+    closed_count = len(session.findings) - len(open_ids)
     payload = {
         "session_id": session_id, "status": "closed",
         "total_findings": len(session.findings),
         # R4-12: nur offene zaehlen; die geschlossenen stehen daneben.
         "counts_by_severity": session.findings_count(only_open=True),
-        "closed_findings": len(session.findings) - len(open_ids),
+        "closed_findings": closed_count,
         "persisted": persisted,
         "instruction": (
             "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt')."
@@ -265,12 +272,20 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
     groups: dict[str, list] = {}
     for f in session.findings:
         groups.setdefault(str(f.get(group_by) or "unknown"), []).append(f.get("id"))
+    # R5-13: Markdown nutzte findings_count(only_open=True), der JSON-Zweig
+    # (Default!) zaehlte alle — derselbe Report nannte zwei Zahlen. Jetzt gilt
+    # in beiden Zweigen derselbe Filter; die Gesamtzahlen stehen getrennt.
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+    open_total = sum(1 for f in session.findings
+                     if f.get("status") not in CLOSED_FINDING_STATUSES)
     return base._ok({
         "session_id": session_id, "project": session.project,
         "scope": session.scope, "status": session.status,
         "started_at": session.started_at, "closed_at": session.closed_at,
         "summary": session.summary, "total_findings": len(session.findings),
-        "counts_by_severity": session.findings_count(),
+        "open_findings": open_total,
+        "closed_findings": len(session.findings) - open_total,
+        "counts_by_severity": session.findings_count(only_open=True),
         "findings": session.findings, "format": "json",
         "group_by": group_by,
         "groups": groups,
@@ -342,12 +357,15 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
     by_category = {}
     by_status = {}
     file_counts = {}
+    # R5-36: top_files zaehlte vorher auch geschlossene Findings, waehrend
+    # by_severity/by_category nur offene sahen. Ein gefixter Befund darf die
+    # Dateiliste nicht weiter dominieren.
     for f in findings:
         by_status[f.get("status", "open")] = by_status.get(f.get("status", "open"), 0) + 1
-        fp = f.get("file", "unknown")
-        file_counts[fp] = file_counts.get(fp, 0) + 1
     for f in open_findings:
         by_category[f.get("category", "other")] = by_category.get(f.get("category", "other"), 0) + 1
+        fp = f.get("file", "unknown")
+        file_counts[fp] = file_counts.get(fp, 0) + 1
     top_files = sorted(file_counts.items(), key=lambda x: -x[1])[:10]
 
     result: dict = {

@@ -164,17 +164,53 @@ def _search_round(
     queries: list[str],
     per_query_limit: int,
     outcome: Outcome,
+    attribution: dict[str, list[str]] | None = None,
 ) -> list[SearchHit]:
-    """Sucht alle Teilfragen und sammelt eindeutige Treffer."""
+    """Sucht alle Teilfragen und sammelt eindeutige Treffer.
+
+    R5-04: ``attribution`` merkt sich je URL, welche Teilfrage sie gefunden hat.
+    Ohne diese Zuordnung konnte spaeter nicht entschieden werden, welche
+    Teilfrage als abgedeckt gilt — jedes Finding trug nur die Hauptfrage.
+    """
     hits: list[SearchHit] = []
     seen: set[str] = set()
     for query in queries:
         for hit in fetcher.search(query, limit=per_query_limit):
+            if attribution is not None:
+                bucket = attribution.setdefault(hit.url, [])
+                if query not in bucket:
+                    bucket.append(query)
             if hit.url in seen:
                 continue
             seen.add(hit.url)
             hits.append(hit)
     return hits
+
+
+def _gap_messages(plan: "ResearchPlan", findings: list[Finding]) -> list[str]:
+    """Teilfragen ohne Fundstelle — gegen die Query der Fundstelle verglichen.
+
+    R5-04: Vorher stand hier ``sub_query in f.query``, waehrend ``f.query``
+    immer ``plan.query`` war. Jede Teilfrage galt damit als Luecke, jede
+    Recherche endete ``partial`` und die zweite Runde jagte Phantomluecken.
+    """
+    covered = [
+        str(getattr(finding, "query", "") or "").strip().lower()
+        for finding in findings
+    ]
+    covered = [query for query in covered if query]
+    gaps: list[str] = []
+    for sub_query in plan.sub_queries:
+        key = sub_query.strip().lower()
+        if not key:
+            continue
+        # Nur Gleichheit oder "Teilfrage steckt in der Fundstellen-Query".
+        # NICHT umgekehrt: die Hauptfrage ist Substring fast jeder Teilfrage —
+        # `query in key` haette jede Luecke als gedeckt ausgegeben.
+        if any(key == query or key in query for query in covered):
+            continue
+        gaps.append(f"keine Fundstelle fuer Teilfrage: {sub_query}")
+    return gaps
 
 
 def _read_pages(fetcher: Fetcher, hits: list[SearchHit], outcome: Outcome) -> list[Page]:
@@ -216,7 +252,10 @@ def run_research(
     plan = plan or build_plan(query, depth=depth, max_sources=max_sources)
     outcome = Outcome(query=plan.query, plan=plan)
 
-    hits = _search_round(fetcher, plan.sub_queries, plan.per_query_limit, outcome)
+    attribution: dict[str, list[str]] = {}
+    hits = _search_round(
+        fetcher, plan.sub_queries, plan.per_query_limit, outcome, attribution
+    )
     if not hits:
         outcome.error = "keine Suchtreffer (Firecrawl nicht erreichbar oder leere Suche)"
         outcome.gaps = list(plan.sub_queries)
@@ -224,7 +263,9 @@ def run_research(
 
     pages = _read_pages(fetcher, hits[: max_sources * 2], outcome)
     for page in pages:
-        _merge_findings(outcome.findings, extract_findings(page, plan.query))
+        # R5-04: jede Fundstelle traegt die Teilfrage, ueber die sie gefunden wurde.
+        for sub_query in attribution.get(page.url) or [plan.query]:
+            _merge_findings(outcome.findings, extract_findings(page, sub_query))
 
     outcome.sources = [
         {"url": page.url, "title": page.title, "relevance": 0.5}
@@ -233,9 +274,7 @@ def run_research(
 
     # Teilfragen ohne Fundstelle sind eine Luecke
     covered = {s["url"] for s in outcome.sources}
-    for sub_query in plan.sub_queries:
-        if not any(sub_query.lower() in f.query.lower() for f in outcome.findings):
-            outcome.gaps.append(f"keine Fundstelle fuer Teilfrage: {sub_query}")
+    outcome.gaps = _gap_messages(plan, outcome.findings)
 
     outcome.rounds_run = 1
 
@@ -243,15 +282,21 @@ def run_research(
     if plan.rounds > 1 and outcome.gaps:
         gap_queries = [g.split(": ", 1)[-1] for g in outcome.gaps if ": " in g][:3]
         if gap_queries:
-            extra_hits = _search_round(fetcher, gap_queries, plan.per_query_limit, outcome)
+            extra_hits = _search_round(
+                fetcher, gap_queries, plan.per_query_limit, outcome, attribution
+            )
             extra_hits = [h for h in extra_hits if h.url not in covered]
             extra_pages = _read_pages(fetcher, extra_hits[: max_sources], outcome)
             for page in extra_pages:
-                _merge_findings(outcome.findings, extract_findings(page, plan.query))
+                for sub_query in attribution.get(page.url) or [plan.query]:
+                    _merge_findings(outcome.findings, extract_findings(page, sub_query))
                 outcome.sources.append(
                     {"url": page.url, "title": page.title, "relevance": 0.5}
                 )
             outcome.rounds_run = 2
+            # R5-04: nach der zweiten Runde neu bewerten — sonst bleiben
+            # Laengen stehen, die Runde 2 gerade geschlossen hat.
+            outcome.gaps = _gap_messages(plan, outcome.findings)
 
     if not outcome.findings:
         outcome.error = "Seiten gelesen, aber keine relevante Fundstelle extrahiert"

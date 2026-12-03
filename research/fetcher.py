@@ -52,7 +52,13 @@ class Page:
 
     @property
     def ok(self) -> bool:
-        return bool(self.content) and not self.error
+        """True nur bei Inhalt, ohne Fehler und mit Erfolgsstatus.
+
+        R5-42: 4xx/5xx galten als gelesene Quelle, weil der Status hier
+        ungeprueft blieb — eine Fehlerseite (404-Text) wanderte als Beleg in
+        die Recherche.
+        """
+        return bool(self.content) and not self.error and self.status < 400
 
     def as_dict(self) -> dict:
         return {"url": self.url, "title": self.title, "status": self.status,
@@ -129,12 +135,24 @@ class Fetcher:
         if not isinstance(body, dict):
             return Page(url=url, error="unerwartete Antwort")
 
-        return Page(
+        # R5-23: Firecrawl liefert ``metadata`` je nach Ziel als Objekt, null
+        # oder String. ``body.get("metadata", {}).get(...)`` warf dann
+        # AttributeError — der Aufrufer meldete "keine Fundstelle", obwohl die
+        # Seite geladen war. Immer ``or {}`` und nur dict weiterbenutzen.
+        meta = body.get("metadata")
+        if not isinstance(meta, dict):
+            meta = {}
+        status = int(meta.get("statusCode") or 200)
+        page = Page(
             url=url,
-            title=(body.get("metadata") or {}).get("title", "")[:200],
+            title=str(meta.get("title") or "")[:200],
             content=(body.get("markdown") or "")[:20000],
-            status=int(body.get("metadata", {}).get("statusCode") or 200),
+            status=status,
         )
+        if status >= 400:
+            # R5-42: Fehlerseiten sind keine Quelle.
+            page.error = f"HTTP {status}"
+        return page
 
     # -- intern -----------------------------------------------------------
 

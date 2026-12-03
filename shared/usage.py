@@ -34,13 +34,20 @@ def log_path() -> Path:
 
 
 def is_scout_tool(name: str) -> bool:
-    """True für die drei Dispatcher und ihre 42 Legacy-Einzelnamen."""
+    """True für die drei Dispatcher und ihre 50 Legacy-Einzelnamen."""
     return name in _DOMAINS or name.startswith(_LEGACY_PREFIXES)
 
 
 def _op_of(kwargs: dict[str, Any]) -> str | None:
-    """``op`` aus den Tool-Argumenten, egal ob dict oder JSON-String."""
-    args: Any = kwargs.get("arguments") or kwargs.get("tool_args") or {}
+    """``op`` aus den Tool-Argumenten, egal ob dict oder JSON-String.
+
+    R5-06: Der Host uebergibt die Tool-Argumente als ``args``; die früheren
+    Schlüssel ``arguments``/``tool_args`` kannte er nicht. Jede Messzeile hatte
+    deshalb ``op: null``. ``args`` wird zuerst gelesen, die alten Namen bleiben
+    als Fallback für Fremd-Aufrufer.
+    """
+    args: Any = (kwargs.get("args") or kwargs.get("arguments")
+                 or kwargs.get("tool_args") or {})
     if isinstance(args, str):
         try:
             args = json.loads(args)

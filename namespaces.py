@@ -122,6 +122,14 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
     # bewarb so ["plans","all"], waehrend `op=update` nur patch/delete/tag/...
     # kennt — der einzige angebotene Wert war der einzige, der scheitert.
     enum_sets: dict[str, list[frozenset[str]]] = {}
+    # R5-02: `items` wurde vom ersten Op kopiert. `analysis.kinds` bewarb dadurch
+    # das Enum von `deadcode` ([imports, functions, errors, all]) fuer `security`,
+    # dessen einziger wirksamer Wert `vulnerabilities` darin nicht vorkam — jeder
+    # schema-konforme Aufruf lieferte still 0 Funde.
+    items_sets: dict[str, list[str]] = {}
+    # R5-48: bei abweichenden Beschreibungen blieb die Semantik des ersten Ops
+    # stehen (`status` bewarb den Filter, `triage` meint den neuen Status).
+    desc_sets: dict[str, list[str]] = {}
     for tool in tools:
         params = (tool.schema or {}).get("parameters") or {}
         for name, spec in (params.get("properties") or {}).items():
@@ -143,6 +151,12 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
             enum_values = spec.get("enum")
             enum_sets.setdefault(name, []).append(
                 frozenset(str(v) for v in enum_values) if enum_values else frozenset())
+            items_spec = spec.get("items")
+            if items_spec:
+                items_sets.setdefault(name, []).append(json.dumps(items_spec, sort_keys=True))
+            prop_desc = _first_sentence(spec.get("description", ""), _PROP_DESC_LIMIT)
+            if prop_desc:
+                desc_sets.setdefault(name, []).append(prop_desc)
             if name not in props:
                 desc = _first_sentence(spec.get("description", ""), _PROP_DESC_LIMIT)
                 props[name] = {k: v for k, v in spec.items() if k in ("type", "items", "enum")}
@@ -164,6 +178,17 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
         else:
             props[name]["type"] = next(iter(merged))
 
+    for name, variants in items_sets.items():
+        if len(set(variants)) > 1:
+            # R5-02: unterschiedliche items — lieber nichts bewerben als das
+            # Enum eines fremden Ops.
+            props[name].pop("items", None)
+            props[name]["description"] = (
+                props[name].get("description", "") + " (Werte je nach op)"
+            ).strip()
+        else:
+            props[name]["items"] = json.loads(variants[0])
+
     for name, sets in enum_sets.items():
         nonempty = {s for s in sets if s}
         # R4-05: Konflikt nur, wenn Ops UNTERSCHIEDLICHE Enums bewerben. Deklariert
@@ -177,6 +202,17 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
             ).strip()
         elif nonempty:
             props[name]["enum"] = sorted(next(iter(nonempty)))
+
+    # R5-48: abweichende Bedeutung bei gleichem Namen sichtbar machen — auch
+    # ohne Enum-Konflikt. `status` heisst bei `list` Filter, bei `triage` Zielwert.
+    for name, variants in desc_sets.items():
+        if len(set(variants)) < 2:
+            continue
+        desc = props[name].get("description", "")
+        if "(Werte je nach op)" in desc or "(Semantik je nach op)" in desc:
+            continue
+        props[name]["description"] = (desc + " (Semantik je nach op)").strip()
+
     return {"type": "object", "properties": props}
 
 
@@ -196,7 +232,7 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
         "op": {
             "type": "string",
             "enum": sorted(by_short),
-            "description": "Operation (Kurzname). Alternativ der volle Tool-Name.",
+            "description": "Operation (Kurzname, siehe Enum).",
         },
         **parameters["properties"],
     }
@@ -222,15 +258,8 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
                 f"Unbekannter op {op!r} fuer {domain}. Verfuegbar: {', '.join(sorted(by_short))}",
                 domain,
             )
-        try:
-            fn = resolve(tool)
-        except Exception as exc:  # Lookup-Fehler darf den Dispatcher nicht kippen
-            return _error(
-                f"Handler-Lookup fuer {tool.name} fehlgeschlagen: {type(exc).__name__}: {exc}",
-                domain,
-            )
-        if fn is None:
-            return _error(f"Handler fuer {tool.name} nicht gefunden", domain)
+        # R5-11/12: Argumente zuerst pruefen, dann den Handler suchen — sonst
+        # verdeckt ein fehlender Handler den Vertragsfehler.
 
         # kwargs-Aufruf: die Parameter gehoeren in das args-dict, weil jeder
         # Handler sie dort liest (``args.get("limit")``). Nur Keys uebernehmen,
@@ -278,12 +307,61 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
                 domain,
             )
 
+        # R5-12: fremde Schluessel wurden still durchgereicht — ein Tippfehler
+        # (`severty='P0'`) hob den Filter unbemerkt auf. Geprueft wird gegen die
+        # Props des ZIEL-Ops, nicht gegen den gemergten Satz.
+        unknown = [key for key in args if key not in props]
+        if unknown:
+            return _error(
+                f"{_local_short(tool.name, domain)}: Unbekannte Parameter: "
+                f"{', '.join(sorted(unknown))}. Erlaubt: "
+                f"{', '.join(sorted(props)) or '(keine)'}",
+                domain,
+            )
+
+        # R5-11: Enum-Werte wurden nie geprueft — `severity='P9'` ergab
+        # status=ok mit leerer Liste. Ein Schema-Validator haette das abgefangen.
+        value_errors = []
+        for key, value in args.items():
+            spec = props.get(key) or {}
+            allowed_values = spec.get("enum")
+            if allowed_values:
+                values = value if isinstance(value, list) else [value]
+                bad = [v for v in values if v not in allowed_values]
+                if bad:
+                    value_errors.append(
+                        f"{key}: {', '.join(repr(v) for v in bad)} nicht erlaubt "
+                        f"(erlaubt: {', '.join(str(v) for v in allowed_values)})"
+                    )
+            items_enum = (spec.get("items") or {}).get("enum")
+            if items_enum and isinstance(value, list):
+                bad = [v for v in value if v not in items_enum]
+                if bad:
+                    value_errors.append(
+                        f"{key}: {', '.join(repr(v) for v in bad)} nicht erlaubt "
+                        f"(erlaubt: {', '.join(str(v) for v in items_enum)})"
+                    )
+        if value_errors:
+            return _error(
+                f"{_local_short(tool.name, domain)}: Wertfehler: {'; '.join(value_errors)}",
+                domain,
+            )
+
         missing = [p for p in required if p not in args]
         if missing:
             return _error(
                 f"{_local_short(tool.name, domain)}: Pflichtparameter fehlt: {', '.join(missing)}",
                 domain,
             )
+        try:
+            fn = resolve(tool)
+        except Exception as exc:  # Lookup-Fehler darf den Dispatcher nicht kippen
+            return _error(
+                f"Handler-Lookup fuer {tool.name} fehlgeschlagen: {type(exc).__name__}: {exc}",
+                domain,
+            )
+        if fn is None:
+            return _error(f"Handler fuer {tool.name} nicht gefunden", domain)
         try:
             return fn(args, **kwargs)
         except Exception as exc:  # ein kaputter Op darf den Dispatcher nicht kippen
@@ -325,13 +403,22 @@ def register_namespaces(ctx, catalog: dict[str, list[Any]], resolve: Callable[[A
 
 
 def legacy_coverage(catalog: dict[str, list[Any]], specs: list[dict[str, Any]]) -> list[str]:
-    """Ops im Katalog, die kein Dispatcher anbietet (muss leer sein)."""
-    offered = set()
+    """Ops im Katalog, die der Dispatcher IHRER Domaene nicht anbietet (muss leer sein).
+
+    R5-49: Vorher wurden die Enums aller Domaenen vereinigt. Ein fehlender
+    `report`-Op fiel damit nicht auf, sobald eine andere Domaene ebenfalls
+    `report` anbot — die Pruefung war blind und hatte keinen Aufrufer mehr.
+    """
+    offered: dict[str, set[str]] = {}
     for spec in specs:
-        offered.update(spec["schema"]["parameters"]["properties"]["op"]["enum"])
-    return [
-        short_name(tool.name)
-        for tools in catalog.values()
-        for tool in tools
-        if short_name(tool.name) not in offered
-    ]
+        domain = str(spec.get("name", ""))
+        options = ((spec.get("schema") or {}).get("parameters") or {}).get("properties") or {}
+        offered[domain] = set((options.get("op") or {}).get("enum") or [])
+    missing: list[str] = []
+    for domain, tools in catalog.items():
+        names = offered.get(domain)
+        for tool in tools:
+            short = _local_short(tool.name, domain)
+            if names is None or short not in names:
+                missing.append(short)
+    return missing

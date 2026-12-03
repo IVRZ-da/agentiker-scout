@@ -1,0 +1,993 @@
+# Semgrep Rules — auto-converted by convert_semgrep_rules.py
+# Total: 85 rules
+
+- id: semgrep-moment-deprecated
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - typescript
+  - javascript
+  title: Moment is a legacy project in maintenance mode. Consider using libraries
+    that are actively supported, e.g. `dayjs`.
+  scan_query: import 'moment'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-useless-ternary
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - typescript
+  - javascript
+  title: It looks like no matter how $CONDITION is evaluated, this expression returns
+    $ANS. This is probably a copy-paste error.
+  scan_query: '$CONDITION ? $ANS : $ANS'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-define-styled-components-on-module-level
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: By declaring a styled component inside the render method of a react component,
+    you are dynamically creating a new component on every render. This means that
+    React will have to discard and re-calculate
+  scan_query: styled.$EL`...`; |styled($EL)`...`;
+  fix_description: ''
+  confidence: medium
+- id: semgrep-react-find-dom
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: findDOMNode is an escape hatch used to access the underlying DOM node. In
+    most cases, use of this escape hatch is discouraged because it pierces the component
+    abstraction.
+  scan_query: findDOMNode(...) |$DOM.findDOMNode(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-react-legacy-component
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - typescript
+  - javascript
+  title: Legacy component lifecycle was detected - $METHOD.
+  scan_query: $METHOD(...) { ... }
+  fix_description: ''
+  confidence: medium
+- id: semgrep-react-props-spreading
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - typescript
+  - javascript
+  title: It's best practice to explicitly pass props to an HTML component rather than
+    use the spread operator. The spread operator risks passing invalid HTML props
+    to an HTML element, which can cause console w
+  scan_query: <$X {...$PROPS} />
+  fix_description: ''
+  confidence: medium
+- id: semgrep-assigned-undefined
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: '`undefined` is not a reserved keyword in Javascript, so this is "valid"
+    Javascript but highly confusing and likely to result in bugs.'
+  scan_query: undefined = $X;|var undefined = $X;|let undefined = $X;|const undefined
+    = $X;
+  fix_description: ''
+  confidence: medium
+- id: semgrep-lazy-load-module
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Lazy loading can complicate code bundling if care is not taken, also `require`s
+    are run synchronously by Node.js. If they are called from within a function, it
+    may block other requests from being hand
+  scan_query: require(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-javascript-alert
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: found alert() call; should this be in production code?
+  scan_query: alert()|alert($X)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-javascript-debugger
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: found debugger call; should this be in production code?
+  scan_query: debugger;
+  fix_description: ''
+  confidence: medium
+- id: semgrep-javascript-confirm
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: found confirm() call; should this be in production code?
+  scan_query: confirm(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-javascript-prompt
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: found prompt() call; should this be in production code?
+  scan_query: prompt()|prompt($X)|prompt($X, $Y)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-zlib-async-loop
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: Creating and using a large number of zlib objects simultaneously can cause
+    significant memory fragmentation. It is strongly recommended that the results
+    of compression operations be cached or made syn
+  scan_query: zlib.$METHOD(...);
+  fix_description: ''
+  confidence: medium
+- id: semgrep-missing-template-string-indicator
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - javascript
+  - typescript
+  title: This looks like a JavaScript template string. Are you missing a '$' in front
+    of '{...}'?
+  scan_query: $STR
+  fix_description: ''
+  confidence: medium
+- id: semgrep-no-replaceall
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - javascript
+  - typescript
+  title: The string method replaceAll is not supported in all versions of javascript,
+    and is not supported by older browser versions. Consider using replace() with
+    a regex as the first argument instead like my
+  scan_query: $STRING.replaceAll("...",$NEW)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-useless-assignment
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - javascript
+  - typescript
+  title: '`$X` is assigned twice; the first assignment is useless'
+  scan_query: $X = $Y; $X = $Z;
+  fix_description: ''
+  confidence: medium
+- id: semgrep-eqeq-is-bad
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - javascript
+  - typescript
+  title: Detected a useless comparison operation `$X == $X` or `$X != $X`. This operation
+    is always true. If testing for floating point NaN, use `math.isnan`, or `cmath.isnan`
+    if the number is complex.
+  scan_query: $X == $X|$X != $X
+  fix_description: ''
+  confidence: medium
+- id: semgrep-calling-set-state-on-current-state
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - javascript
+  title: Calling setState on the current state is always a no-op. Did you mean to
+    change the state like $Y(!$X) instead?
+  scan_query: $Y($X);
+  fix_description: ''
+  confidence: medium
+- id: semgrep-channel-guarded-with-mutex
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: Detected a channel guarded with a mutex. Channels already have an internal
+    mutex, so this is unnecessary. Remove the mutex. See https://hackmongo.com/page/golang-antipatterns/#guarded-channel
+    for more
+  scan_query: $MUX.Lock() $VALUE <- $CHANNEL $MUX.Unlock() |$MUX.Lock() $VALUE = <-
+    $CHANNEL $MUX.Unlock()
+  fix_description: ''
+  confidence: medium
+- id: semgrep-hidden-goroutine
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: Detected a hidden goroutine. Function invocations are expected to synchronous,
+    and this function will execute asynchronously because all it does is call a goroutine.
+    Instead, remove the internal gorou
+  scan_query: func $FUNC(...) { go func() { ... }(...) }
+  fix_description: ''
+  confidence: medium
+- id: semgrep-exported-loop-pointer
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: '`$VALUE` is a loop pointer that may be exported from the loop. This pointer
+    is shared between loop iterations, so the exported reference will always point
+    to the last loop value, which is likely unint'
+  scan_query: for _, $VALUE := range $SOURCE { <... &($VALUE) ...> } |for _, $VALUE
+    := range $SOURCE { <... func() { <... &$VALUE ...> } ...> } |for _, $VALUE :=
+    range $SOURCE { <... $ANYTHING(..., <... &$VALUE ...>, ...) ...> }
+  fix_description: ''
+  confidence: medium
+- id: semgrep-integer-overflow-int16
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: Detected conversion of the result of a strconv.Atoi command to an int16.
+    This could lead to an integer overflow, which could possibly result in unexpected
+    behavior and even privilege escalation. Inste
+  scan_query: $F, $ERR := strconv.Atoi($NUM) ... int16($F)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-integer-overflow-int32
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: Detected conversion of the result of a strconv.Atoi command to an int32.
+    This could lead to an integer overflow, which could possibly result in unexpected
+    behavior and even privilege escalation. Inste
+  scan_query: $F, $ERR := strconv.Atoi($NUM) ... int32($F)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-incorrect-default-permission
+  cwe: CWE-276
+  category: code-quality
+  severity: high
+  languages:
+  - go
+  title: Detected file permissions that are set to more than `0600` (user/owner can
+    read and write). Setting file permissions to higher than `0600` is most likely
+    unnecessary and violates the principle of leas
+  scan_query: os.Chmod($NAME, $PERM)|os.Mkdir($NAME, $PERM)|os.OpenFile($NAME, $FLAG,
+    $PERM)|os.MkdirAll($NAME, $PERM)|ioutil.WriteFile($NAME, $DATA, $PERM)
+  fix_description: '0600'
+  confidence: medium
+- id: semgrep-eqeq-is-bad-120
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - go
+  title: Detected useless comparison operation `$X == $X` or `$X != $X`. This will
+    always return 'True' or 'False' and therefore is not necessary. Instead, remove
+    this comparison operation or use another compa
+  scan_query: $X == $X|$X != $X
+  fix_description: ''
+  confidence: medium
+- id: semgrep-hardcoded-eq-true-or-false
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - go
+  title: Detected useless if statement. 'if (True)' and 'if (False)' always result
+    in the same behavior, and therefore is not necessary in the code. Remove the 'if
+    (False)' expression completely or just the 'i
+  scan_query: if (true) { ... }|if (false) { ... }
+  fix_description: ''
+  confidence: medium
+- id: semgrep-attr-mutable-initializer
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: 'Unsafe usage of mutable initializer with attr.s decorator. Multiple instances
+    of this class will re-use the same data structure, which is likely not the desired
+    behavior. Consider instead: replace ass'
+  scan_query: $M = {...} |$M = [...]|$M = list(...)|$M = set(...)|$M = dict(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-click-secho
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Use `click.secho($X)` instead. It combines click.echo() and click.style().
+  scan_query: click.echo(click.style($X, ...))
+  fix_description: ''
+  confidence: medium
+- id: semgrep-check-is-none-explicitly
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: This expression will always return False because 0 is a false-y value. So
+    if $X is 0, then the first part of this expression will return False but if it
+    is not, the second part will return False. Perh
+  scan_query: $X and $X == 0|$X.get($FIELD) and $X[$FIELD] == 0
+  fix_description: ($X != None) and $X == 0
+  confidence: medium
+- id: semgrep-socket-shutdown-close
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Socket is not closed if shutdown fails. When socket.shutdown fails on an
+    OSError, socket.close is not called and the code fails to clean up the socket
+    and allow garbage collection to release the memor
+  scan_query: $SOCK.shutdown(socket.$A) $SOCK.close()
+  fix_description: ''
+  confidence: medium
+- id: semgrep-suppressed-exception-handling-finally-break
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Having a `break`, `continue`, or `return` in a `finally` block will cause
+    strange behaviors, like exceptions not being caught.
+  scan_query: 'try: ... except $EXCEPTION: ... finally: ... break |try: ... except
+    $EXCEPTION: ... finally: ... continue |try: ... except $EXCEPTION: ... finally:
+    ... return ... |try: ... return ... finally: ... return ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-json-response
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Use JsonResponse instead
+  scan_query: $Y = json.dumps(...) ... django.http.HttpResponse($Y, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-django-environ
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: You are using environment variables inside django app. Use `django-environ`
+    as it a better alternative for deployment.
+  scan_query: import django ... import os ... $FOO = $M.environ[...] |import os ...
+    import django ... $FOO = $M.environ[...]
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-onetoonefield
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Use 'django.db.models.OneToOneField' instead of 'ForeignKey' with unique=True.
+    'OneToOneField' is used to create one-to-one relationships.
+  scan_query: $F = django.db.models.ForeignKey(..., unique=True, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-django-db-model-save-super
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Detected a django model `$MODEL` is not calling super().save() inside of
+    the save method.
+  scan_query: 'def save(self, ...): ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-nontext-field-must-set-null-true
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: null=True should be set if blank=True is set on non-text fields.
+  scan_query: $F = $X(..., blank=True, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-no-null-string-field
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: 'Avoid using null on string-based fields such as CharField and TextField.
+    If a string-based field has null=True, that means it has two possible values for
+    "no data": NULL, and the empty string. In most'
+  scan_query: $F = django.db.models.CharField(..., null=True, ...)|$F = django.db.models.TextField(...,
+    null=True, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-string-field-must-set-null-true
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: If a text field declares unique=True and blank=True, null=True must also
+    be set to avoid unique constraint violations when saving multiple objects with
+    blank values.
+  scan_query: $F = django.db.models.CharField(..., unique=True, blank=True, ...)|$F
+    = django.db.models.TextField(..., unique=True, blank=True, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-decimalfield-for-money
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Found a FloatField used for variable $F. Use DecimalField for currency fields
+    to avoid float-rounding errors.
+  scan_query: $F = django.db.models.FloatField(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-flask-class-method-get-side-effects
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Flask class method GET with side effects
+  scan_query: 'def get(self,...): ... $METHOD(...) |def get(self,...): ... $VAR =
+    $METHOD(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-jsonify
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: flask.jsonify() is a Flask helper method which handles the correct  settings
+    for returning JSON from Flask routes
+  scan_query: $JSONDUMPS
+  fix_description: flask.jsonify($...VAR)
+  confidence: medium
+- id: semgrep-avoid-accessing-request-in-wrong-handler
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Accessing request object inside a route handle for HTTP GET command will
+    throw due to missing request body.
+  scan_query: $Y = flask.request.json |$Y = flask.request.form |$Y = flask.request.data
+  fix_description: ''
+  confidence: medium
+- id: semgrep-flask-duplicate-handler-name
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Looks like `$R` is a flask function handler that registered to two different
+    routes. This will cause a runtime error
+  scan_query: '@app.route("...", ...) def $R(...): ... ... @app.route("...", ...)
+    def $R(...): ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-hardcoded-tmp-path
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Detected hardcoded temp directory. Consider using 'tempfile.TemporaryFile'
+    instead.
+  scan_query: open("=~/^\/tmp.*/", ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-logging-error-without-handling
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Errors should only be logged when handled. The code logs the error and propogates
+    the exception, consider reducing the level to warning or info.
+  scan_query: logger.$FUNC(...) ... raise |logger.$FUNC(...) ... raise $EX |logger.$FUNC(...)
+    ... raise $EX from $EX2
+  fix_description: ''
+  confidence: medium
+- id: semgrep-manual-defaultdict-dict-create
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: manually creating a defaultdict - use collections.defaultdict(dict)
+  scan_query: '$DICT = {} ... for $KEY, $VALUE in $OTHERDICT.items(): ... if $KEY
+    not in $DICT: ... $DICT[$KEY] = {} ... $DICT[$KEY].update(...) |$DICT = {} ...
+    for $KEY, $VALUE in $OTHERDICT.items(): ... $DICT.setdefault($KEY, {}).update(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-manual-defaultdict-set-create
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: manually creating a defaultdict - use collections.defaultdict(set)
+  scan_query: '$DICT = {} ... for $KEY, $VALUE in $OTHERDICT.items(): ... if $KEY
+    not in $DICT: ... $DICT[$KEY] = set() ... $DICT[$KEY].add(...) |$DICT = {} ...
+    for $KEY, $VALUE in $OTHERDICT.items(): ... $DICT.setdefault($KEY, set()).add(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-manual-defaultdict-list-create
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: manually creating a defaultdict - use collections.defaultdict(list)
+  scan_query: '$DICT = {} ... for $KEY, $VALUE in $OTHERDICT.items(): ... if $KEY
+    not in $DICT: ... $DICT[$KEY] = [] ... $DICT[$KEY].append(...) |$DICT = {} ...
+    for $KEY, $VALUE in $OTHERDICT.items(): ... $DICT.setdefault($KEY, []).append(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-manual-counter-create
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: manually creating a counter - use collections.Counter
+  scan_query: '$DICT = {} ... for $KEY, $VALUE in $OTHERDICT.items(): ... if $KEY
+    not in $DICT: ... $DICT[$KEY] = 0 ... $DICT[$KEY] += 1'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-missing-hash-with-eq
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Class `$A` has defined `__eq__` which means it should also have defined `__hash__`;
+  scan_query: 'class A(...): ... def __eq__(self, $O): ... ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-open-never-closed
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: file object opened without corresponding close
+  scan_query: $F = open(...)|$F = io.open(...)|$F = tarfile.open(...)|$F = ZipFile.open(...)|$F
+    = tempfile.TemporaryFile(...)|$F = tempfile.NamedTemporaryFile(...)|$F = tempfile.SpooledTemporaryFile(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-pass-body-fn
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: '`pass` is the body of function $X. Consider removing this or raise NotImplementedError()
+    if this is a TODO'
+  scan_query: 'def $X(...): pass'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-pass-body-range
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: '`pass` is the body of for $X in $Y. Consider removing this or raise NotImplementedError()
+    if this is a TODO'
+  scan_query: 'for $X in $Y: pass'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-python-debugger-found
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Importing the python debugger; did you mean to leave this in?
+  scan_query: import pdb|pdb.set_trace()
+  fix_description: ''
+  confidence: medium
+- id: semgrep-arbitrary-sleep
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: time.sleep() call; did you mean to leave this in?
+  scan_query: 'time.sleep($X: int) |time.sleep($X: float)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-unspecified-open-encoding
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Missing 'encoding' parameter. 'open()' uses device locale encodings by default,
+    corrupting files with special characters. Specify the encoding to ensure cross-platform
+    support when opening files in te
+  scan_query: open($FILE)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-baseclass-attribute-override
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Class $C inherits from both `$A` and `$B` which both have a method named
+    `$F`; one of these methods will be overwritten.
+  scan_query: 'class $C(..., $A, ..., $B, ...): ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-cannot-cache-generators
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Generators can only be consumed once, so in most cases, caching them will
+    cause an error when the already-consumed generator is retrieved from cache.
+  scan_query: functools.lru_cache(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-default-mutable-dict
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: 'Function $F mutates default dict $D. Python only instantiates default function
+    arguments once and shares the instance across the function calls. If the default
+    function argument is mutated, that will '
+  scan_query: $D[...] = ... |$D.update(...) |$D.setdefault(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-default-mutable-list
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: 'Function $F mutates default list $D. Python only instantiates default function
+    arguments once and shares the instance across the function calls. If the default
+    function argument is mutated, that will '
+  scan_query: $D.append(...) |$D.extend(...) |$D.insert(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-identical-is-comparison
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Found identical comparison using is. Ensure this is what you intended.
+  scan_query: $S is $S
+  fix_description: ''
+  confidence: medium
+- id: semgrep-string-is-comparison
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Found string comparison using 'is' operator. The 'is' operator is for reference
+    equality, not value equality, and therefore should not be used to compare strings.
+    For more information, see https://git
+  scan_query: $S is "..."|"..." is $S
+  fix_description: ''
+  confidence: medium
+- id: semgrep-is-not-is-not
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: In Python 'X is not ...' is different from 'X is (not ...)'. In the latter
+    the 'not' converts the '...' directly to boolean.
+  scan_query: $S is (not ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-string-concat-in-list
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Detected strings that are implicitly concatenated inside a list. Python will
+    implicitly concatenate strings when not explicitly delimited. Was this supposed
+    to be individual elements of the list?
+  scan_query: '"..." "..."'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-uncaught-executor-exceptions
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: 'Values returned by thread pool map must be read in order to raise exceptions.
+    Consider using `for _ in $EXECUTOR.map(...): pass`.'
+  scan_query: $EXECUTOR.map(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-dict-del-while-iterate
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: 'It appears that `$DICT[$KEY]` is a dict with items being deleted while in
+    a for loop. This is usually a bad idea and will likely lead to a RuntimeError:
+    dictionary changed size during iteration'
+  scan_query: 'for $KEY, $VALUE in $DICT.items(): ... del $DICT[$KEY] |for $KEY in
+    $DICT.keys(): ... del $DICT[$KEY]'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-raise-not-base-exception
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: In Python3, a runtime `TypeError` will be thrown if you attempt to raise
+    an object or class which does not inherit from `BaseException`
+  scan_query: 'raise "..."|$X: BaseException raise $X(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-sys-exit
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Detected use of `exit`. Use `sys.exit` over the python shell `exit` built-in.
+    `exit` is a helper for the interactive shell and may not be available on all Python
+    implementations.
+  scan_query: exit($X)
+  fix_description: sys.exit($X)
+  confidence: medium
+- id: semgrep-file-object-redefined-before-close
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Detected a file object that is redefined and never closed. This could leak
+    file descriptors and unnecessarily consume system resources.
+  scan_query: $F = open($X, ...) ... $F = open($Y, ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-list-modify-while-iterate
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: It appears that `$LIST` is a list that is being modified while in a for loop.
+    This will likely cause a runtime error or an infinite loop.
+  scan_query: 'for $ELEMENT in $LIST: ... $LIST.pop(...) |for $ELEMENT in $LIST: ...
+    $LIST.push(...) |for $ELEMENT in $LIST: ... $LIST.append(...) |for $ELEMENT in
+    $LIST: ... $LIST.extend(...) |for $ELEMENT in $LIST: ... $LIST.remove(...)'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-pdb-remove
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: pdb is an interactive debugging tool and you may have forgotten to remove
+    it before committing your code
+  scan_query: pdb.$X(...)|pdb.Pdb.$X(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-pytest-assert-match-after-path-patch
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: snapshot.assert_match makes use of pathlib to create files. Patching $METHOD
+    may result in unexpected snapshot behavior
+  scan_query: snapshot.assert_match(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-yield-in-init
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: '`yield` should never appear inside a class __init__ function. This will
+    cause a runtime error.'
+  scan_query: yield ...|yield
+  fix_description: ''
+  confidence: medium
+- id: semgrep-sync-sleep-in-async-code
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Synchronous time.sleep in async code will block the event loop and not allow
+    other tasks to execute. Use asyncio.sleep() instead.
+  scan_query: time.sleep(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-tempfile-insecure
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: 'Use tempfile.NamedTemporaryFile instead. From the official Python documentation:
+    THIS FUNCTION IS UNSAFE AND SHOULD NOT BE USED. The file name may refer to a file
+    that did not exist at some point, but'
+  scan_query: tempfile.mktemp(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-test-is-missing-assert
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Comparison without assertion. The result of this comparison is not used.
+    Perhaps this expression is missing an `assert` keyword.
+  scan_query: $A == $B
+  fix_description: ''
+  confidence: medium
+- id: semgrep-unchecked-subprocess-call
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: This is not checking the return value of this subprocess call; if it fails
+    no exception will be raised. Consider subprocess.check_call() instead
+  scan_query: subprocess.$CALL(...)
+  fix_description: check_call
+  confidence: medium
+- id: semgrep-no-strings-as-booleans
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: Using strings as booleans in Python has unexpected results. `"one" and "two"`
+    will return "two". `"one" or "two"` will return "one". In Python, strings are
+    truthy, and strings with a non-zero length e
+  scan_query: 'if <... "..." and ... ...>: ... |if <... "..." or ... ...>: ...'
+  fix_description: ''
+  confidence: medium
+- id: semgrep-useless-eqeq
+  cwe: CWE-000
+  category: code-quality
+  severity: medium
+  languages:
+  - python
+  title: 'This expression is always True: `$X == $X` or `$X != $X`. If testing for
+    floating point NaN, use `math.isnan($X)`, or `cmath.isnan($X)` if the number is
+    complex.'
+  scan_query: $X == $X|$X != $X
+  fix_description: ''
+  confidence: medium
+- id: semgrep-writing-to-file-in-read-mode
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: The file object '$FD' was opened in read mode, but is being written to. This
+    will cause a runtime error.
+  scan_query: $FD.write(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-use-raise-for-status
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: There's an HTTP request made with requests, but the raise_for_status() utility
+    method isn't used. This can result in request errors going unnoticed and your
+    code behaving in unexpected ways, such as i
+  scan_query: requests.request(...)|requests.get(...)|requests.post(...)|requests.put(...)|requests.delete(...)|requests.head(...)|requests.patch(...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-python-requests-best-practice-use-request-json-sho
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: The requests library has a convenient shortcut for sending JSON requests,
+    which lets you stop worrying about serializing the body yourself. To use it, replace
+    `body=json.dumps(...)` with `json=...`.
+  scan_query: requests.$METHOD(..., body=json.dumps($BODY), ...)
+  fix_description: ''
+  confidence: medium
+- id: semgrep-python-requests-best-practice-use-response-json-sh
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: The requests library has a convenient shortcut for reading JSON responses,
+    which lets you stop worrying about deserializing the response yourself.
+  scan_query: json.loads($RESP.text)
+  fix_description: $RESP.json()
+  confidence: medium
+- id: semgrep-bad-operator-in-filter
+  cwe: CWE-000
+  category: code-quality
+  severity: high
+  languages:
+  - python
+  title: Only comparison operators should be used inside SQLAlchemy filter expressions.
+    Use `==` instead of `is`, `!=` instead of `is not`, `sqlalchemy.and_` instead
+    of `and`, `sqlalchemy.or_` instead of `or`,
+  scan_query: not $A|$A is $B|$A is not $B|$A and $B|$A or $B|$A in $B|$A not in $B
+  fix_description: ''
+  confidence: medium
+- id: semgrep-delete-where-no-execute
+  cwe: CWE-000
+  category: code-quality
+  severity: critical
+  languages:
+  - python
+  title: .delete().where(...) results in a no-op in SQLAlchemy unless the command
+    is executed, use .filter(...).delete() instead.
+  scan_query: $X.delete().where(...)
+  fix_description: ''
+  confidence: medium

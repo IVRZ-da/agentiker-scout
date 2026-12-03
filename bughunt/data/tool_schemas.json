@@ -5,7 +5,7 @@
     "handler_name": "bug_hunt_start",
     "schema": {
       "name": "bug_hunt_start",
-      "description": "Open a bug-hunt session for a project before you record anything. Creates a session record and returns session_id, scope and the finding count (0 at start); the session_id is required by every other bug-hunt tool. Use this first when the user asks to hunt bugs or run a security pass. Next: bug_hunt_scan for patterns, or bug_hunt_finding by hand.",
+      "description": "Open a bug-hunt session for a project before you record anything. Creates a session record and returns session_id, scope and the finding count (0 at start); the session_id is required by every other bug-hunt tool. Use this first when the user asks to hunt bugs or run a security pass. Next: bughunt(op='scan') for patterns, or bughunt(op='finding') by hand.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -44,7 +44,7 @@
     "handler_name": "bug_hunt_finding",
     "schema": {
       "name": "bug_hunt_finding",
-      "description": "Record one bug finding inside an existing session. Returns the new finding_id plus the session's updated finding count. Use it for each concrete defect you found by reading code; for pattern-based bulk scans use bug_hunt_scan instead, which creates findings automatically. Next: bug_hunt_triage or bug_hunt_report.",
+      "description": "Record one bug finding inside an existing session. Returns the new finding_id plus the session's updated finding count. Use it for each concrete defect you found by reading code; for pattern-based bulk scans use bughunt(op='scan') instead, which creates findings automatically. Next: bughunt(op='triage') or bughunt(op='report').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -115,7 +115,7 @@
     "handler_name": "bug_hunt_list",
     "schema": {
       "name": "bug_hunt_list",
-      "description": "List findings of a session, optionally filtered by severity, status, category or file. Returns matching findings (id, title, severity, status, file, line) plus a count. Use it to review what is recorded before adding duplicates, or to pick finding_ids for triage. Next: bug_hunt_triage or bug_hunt_report.",
+      "description": "List findings of a session, optionally filtered by severity, status, category or file. Returns matching findings (id, title, severity, status, file, line) plus a count. Use it to review what is recorded before adding duplicates, or to pick finding_ids for triage. Next: bughunt(op='triage') or bughunt(op='report').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -177,7 +177,7 @@
     "handler_name": "bug_hunt_close",
     "schema": {
       "name": "bug_hunt_close",
-      "description": "Close a bug-hunt session with a summary and persist the final state (status, summary, counts) to the fts5 memory. Closing does NOT lock the session: further findings/triage are still accepted. The answer reports persisted and warns about findings that are still open. Next: bug_hunt_report for the deliverable.",
+      "description": "Close a bug-hunt session with a summary and persist the final state (status, summary, counts) to the fts5 memory. Closing does NOT lock the session: further findings/triage are still accepted. The answer reports persisted and warns about findings that are still open. Next: bughunt(op='report') for the deliverable.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -202,7 +202,7 @@
     "handler_name": "bug_hunt_scan",
     "schema": {
       "name": "bug_hunt_scan",
-      "description": "Run the automated pattern scan against a project and create findings from matches. Returns patterns executed, matches found and findings created, per pattern. Use it after bug_hunt_start to cover the known-risk catalogue in one call instead of reading every file. Next: bug_hunt_list to inspect hits, bug_hunt_triage to sort signal from noise.",
+      "description": "Run the automated pattern scan against a project and create findings from matches. Returns patterns executed, matches found and findings created, per pattern. Use it after bughunt(op='start') to cover the known-risk catalogue in one call instead of reading every file. Next: bughunt(op='list') to inspect hits, bughunt(op='triage') to sort signal from noise.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -260,7 +260,7 @@
     "handler_name": "bug_hunt_triage",
     "schema": {
       "name": "bug_hunt_triage",
-      "description": "Classify findings: set a workflow status (triaged, false_positive, fixed, ...) and optionally re-rate severity. Returns the changed findings and the session's new status distribution. Use it to remove false positives before reporting, which is what makes a report trustworthy. Next: bug_hunt_report.",
+      "description": "Classify findings: set a workflow status (triaged, false_positive, fixed, ...) and optionally re-rate severity. Returns the changed findings and the session's new status distribution. Use it to remove false positives before reporting, which is what makes a report trustworthy. Next: bughunt(op='report').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -317,7 +317,7 @@
     "handler_name": "bug_hunt_verify",
     "schema": {
       "name": "bug_hunt_verify",
-      "description": "Mark findings as verified after you reproduced or confirmed them. Only open/triaged/in_progress findings change; fixed, false_positive and wont_fix stay untouched (verify_applied=false). Returns verified_findings, remaining_open and settled_findings (verified + remaining + settled = total). Next: bug_hunt_close.",
+      "description": "Mark findings as verified after you reproduced or confirmed them. Only open/triaged/in_progress findings change; fixed, false_positive and wont_fix stay untouched (verify_applied=false). Returns verified_findings, remaining_open and settled_findings (verified + remaining + settled = total). Next: bughunt(op='close').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -343,7 +343,7 @@
     "handler_name": "bug_hunt_fix",
     "schema": {
       "name": "bug_hunt_fix",
-      "description": "Build a fix prompt for one finding (and optionally persist a manual instruction as suggested_fix). The workflow status is NOT changed — nothing is fixed yet. Returns fix_prompt, finding_status and suggested_fix_saved. After the fix is applied, set the status with bug_hunt_triage(status='fixed'). Next: delegate the prompt, then bug_hunt_triage.",
+      "description": "Build a fix prompt for one finding (and optionally persist a manual instruction as suggested_fix). The workflow status is NOT changed — nothing is fixed yet. Returns fix_prompt, finding_status and suggested_fix_saved. After the fix is applied, set the status with bughunt(op='triage', status='fixed'). Next: delegate the prompt, then bughunt(op='triage').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -373,7 +373,7 @@
     "handler_name": "bug_hunt_report",
     "schema": {
       "name": "bug_hunt_report",
-      "description": "Render the session report as markdown or JSON, optionally grouped by severity, category or file. Returns the formatted report plus counts per severity. Use it as the deliverable when the user asks for a summary of the hunt. Next: bug_hunt_export to write it to a file.",
+      "description": "Render the session report as markdown or JSON, optionally grouped by severity, category or file. Returns the formatted report plus counts per severity. Use it as the deliverable when the user asks for a summary of the hunt. Next: bughunt(op='export') to write it to a file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -423,7 +423,7 @@
     "handler_name": "bug_hunt_export",
     "schema": {
       "name": "bug_hunt_export",
-      "description": "Export a session report to a file on disk. Returns the absolute path, byte size and format of the written file. Use it when the report must survive the session or be handed to someone else. Next: research_save if the content belongs in the research archive.",
+      "description": "Export a session report to a file on disk. Returns the absolute path, byte size and format of the written file. Use it when the report must survive the session or be handed to someone else. Next: research(op='save') if the content belongs in the research archive.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -457,7 +457,7 @@
     "handler_name": "bug_hunt_history",
     "schema": {
       "name": "bug_hunt_history",
-      "description": "List past bug-hunt sessions with project, date, status and finding counts. Returns sessions newest first, optionally filtered by project or session. Use it to find an earlier hunt worth continuing, or to compare a codebase's defect count over time. Next: bug_hunt_list with a session_id from the result.",
+      "description": "List past bug-hunt sessions with project, date, status and finding counts. Returns sessions newest first, optionally filtered by project or session. Use it to find an earlier hunt worth continuing, or to compare a codebase's defect count over time. Next: bughunt(op='list') with a session_id from the result.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -501,7 +501,7 @@
     "handler_name": "bug_hunt_pattern",
     "schema": {
       "name": "bug_hunt_pattern",
-      "description": "Read or manage the pattern catalogue: list patterns, show one in detail, list categories, or save a new custom pattern from a confirmed finding. Returns patterns (id, name, category, severity, scan_type) or the saved pattern. Use it to see what the scanner checks, and to promote a manual bug into an automatic check. Next: bug_hunt_scan.",
+      "description": "Read or manage the pattern catalogue: list patterns, show one in detail, list categories, or save a new custom pattern from a confirmed finding. Returns patterns (id, name, category, severity, scan_type) or the saved pattern. Use it to see what the scanner checks, and to promote a manual bug into an automatic check. Next: bughunt(op='scan').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -609,7 +609,7 @@
     "handler_name": "bug_hunt_stats",
     "schema": {
       "name": "bug_hunt_stats",
-      "description": "Summarise a session: findings by severity, by status, by category and the top affected files. Returns the aggregate counts and the highest-risk files. Use it for a quick health read before writing the report, or to decide where to look next. Next: bug_hunt_report.",
+      "description": "Summarise a session: findings by severity, by status, by category and the top affected files. Returns the aggregate counts and the highest-risk files. Use it for a quick health read before writing the report, or to decide where to look next. Next: bughunt(op='report').",
       "parameters": {
         "type": "object",
         "properties": {
