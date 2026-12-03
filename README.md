@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2996%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3010%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.23
+**Version:** 0.6.24
 
-**Tests:** 2996 tests
+**Tests:** 3010 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.24] — 2026-12-03
+
+### Trefferzuordnung respektiert ERE (R4-18, R3-18)
+
+`grep_batch` liess grep matchen und pruefte jede gelieferte Zeile danach noch
+einmal mit `re.compile(scan_query)` gegen den Zeileninhalt. `grep -E` und
+Python-`re` sind nicht dieselbe Sprache — die Abweichung wirkte in **beide**
+Richtungen:
+
+```
+datei 'total = 3'   Patterns {X_digit: \d, Y_eq: =}
+  X_digit: 1 Treffer  — grep -E '\d' findet dort nichts (rc=1)   ERFUNDEN
+datei 'a b'         Pattern 'a[[:space:]]b'
+  0 Treffer, status={} — grep -E findet die Zeile               VERSCHLUCKT
+```
+
+Muster mit ERE-Konstrukten, die `re` anders liest (`[[:`, `\d`, `\D`, `\s`,
+`\S`, `\<`, `\>`, `\p{`, `\P{`, `\z`), laufen jetzt in einem eigenen
+grep-Aufruf. Dort ist die Zuordnung eindeutig, und der `re`-Nachfilter faellt
+weg (`_assign(..., check_regex=False)`). Alle anderen Patterns bleiben im
+
 ## [0.6.23] — 2026-12-03
 
 ### Persistenz haelt Prozess und Profil (R4-23, R4-24)
@@ -192,27 +213,6 @@ Treffer nur `file` und `line`. Der Dedupe-Schluessel in `add_finding_unique`
 schliesst ueber `file+line+pattern_id+Titel` — zwei Treffer desselben Musters
 auf einer Zeile (`assert a; assert b`) kollabierten zu einem Finding. Die
 Fundstelle traegt jetzt eine `column` (1-basiert), die vom Scan-Runner ueber
-
-## [0.6.21] — 2026-12-02
-
-### Persistenz fällt im Gateway nicht mehr aus (R3-25)
-
-Der Hermes-Plugin-Loader importiert Plugins über eigene Specs und legt den
-Plugin-Ordner nicht in `sys.path`. `_open_store` importierte
-`fts5_memory.store.Store` direkt — im laufenden Gateway scheiterte das mit
-`ModuleNotFoundError`, `_warn_once` loggte genau einmal, danach war der
-Ausfall unsichtbar: analysis/bughunt/research schrieben nichts mehr ins
-Memory, während `backend()` weiter „fts5" meldete. Belegt im Gateway-Log:
-
-```
-WARNING scout.memory: fts5_memory nicht importierbar: No module named 'fts5_memory'
-WARNING scout.memory: kein fts5-Store verfuegbar — Persistenz faellt aus
-```
-
-`_load_store_cls` versucht den Direktimport und wiederholt ihn notfalls mit
-`HERMES_HOME/plugins` bzw. `~/.hermes/plugins` als Suchpfad. `_register_hooks`
-prüft beim Laden einmal `memory_available()` und warnt, wenn die Persistenz
-nicht nutzbar ist — statt bis zum ersten Schreibversuch zu schweigen.
 
 <!-- END README_AUTO -->
 

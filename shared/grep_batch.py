@@ -164,6 +164,21 @@ def _parse_grep_line(line: str) -> dict | None:
     }
 
 
+#: ERE-Konstrukte, die Python-``re`` anders liest (R4-18).
+_ERE_ONLY_MARKERS = ("[[:", "\\d", "\\D", "\\s", "\\S", "\\<", "\\>", "\\p{", "\\P{", "\\z")
+
+
+def _ere_only(query: str) -> bool:
+    """True, wenn das Muster nicht gefahrlos als Python-``re`` nachgefiltert wird.
+
+    ``grep -E`` kennt POSIX-Klassen (``[[:space:]]``) und liest ``\\d``/``\\s``
+    als Literale; ``re`` liest sie als Zeichenklassen. Die Zuordnung im
+    gemeinsamen Chunk-Lauf vergleicht die Zeile mit ``re`` — bei Abweichung
+    entstehen Falschtreffer oder stille Verluste. Solche Muster laufen einzeln.
+    """
+    return any(marker in query for marker in _ERE_ONLY_MARKERS)
+
+
 def _chunks(patterns: list[dict], limit: int = MAX_PATTERN_CHARS) -> list[list[dict]]:
     """Teilt Patterns so auf, dass die Alternation handhabbar bleibt."""
     groups: list[list[dict]] = []
@@ -251,7 +266,7 @@ def grep_batch(
     """
     results: dict[str, list[dict]] = {}
     usable: list[dict] = []
-    compiled: dict[str, re.Pattern] = {}
+    compiled: dict[str, re.Pattern | None] = {}
     rejected: dict[str, int] = {}
 
     for pattern in patterns:
@@ -259,15 +274,20 @@ def grep_batch(
         query = pattern.get("scan_query") or ""
         if not pattern_id or not query:
             continue
-        try:
-            compiled[pattern_id] = re.compile(query)
-        except re.error as exc:
-            # Patterns sind grep-Regexe (BRE/ERE), nicht Python-Regexe: "eval(" ist
-            # dort gueltig, hier nicht. Statt das Pattern zu verlieren, ordnen wir
-            # Treffer ueber den Literal-Text zu.
-            logger.debug("Pattern %s: kein Python-Regex (%s) — Literal-Fallback",
-                         pattern_id, exc)
-            compiled[pattern_id] = re.compile(re.escape(query))
+        if _ere_only(query):
+            # R4-18: laeuft einzeln, die Zuordnung braucht kein `re`. Ein
+            # re.compile("[[:space:]]") wuerde nur eine FutureWarning loggen.
+            compiled[pattern_id] = None
+        else:
+            try:
+                compiled[pattern_id] = re.compile(query)
+            except re.error as exc:
+                # Patterns sind grep-Regexe (BRE/ERE), nicht Python-Regexe: "eval(" ist
+                # dort gueltig, hier nicht. Statt das Pattern zu verlieren, ordnen wir
+                # Treffer ueber den Literal-Text zu.
+                logger.debug("Pattern %s: kein Python-Regex (%s) — Literal-Fallback",
+                             pattern_id, exc)
+                compiled[pattern_id] = re.compile(re.escape(query))
         results.setdefault(pattern_id, [])
         usable.append({**pattern, "pattern_id": pattern_id})
 
@@ -294,16 +314,54 @@ def grep_batch(
                 status[pattern["pattern_id"]] = "unreadable"
         return results
 
+    # R4-18: ERE und Python-`re` sind nicht dieselbe Sprache. Muster mit
+    # ERE-Konstrukten, die `re` anders liest, duerfen nicht in einen gemeinsamen
+    # Chunk: die Zuordnung ueber `re` erfindet dort Treffer (`\d` gegen "3")
+    # oder verschluckt sie (`[[:space:]]`). Sie laufen einzeln, dort steht die
+    # Zuordnung fest, ohne Nachfilter.
+    chunkable = [p for p in usable if not _ere_only(p["scan_query"])]
+    singles = [p for p in usable if _ere_only(p["scan_query"])]
+
     # Gruppen: gleiche --include-Flags teilen sich einen grep-Lauf
     by_glob: dict[tuple[str, ...], list[dict]] = {}
     globs = {p["pattern_id"]: (p.get("scan_file_glob") or "") for p in usable}
-    for pattern in usable:
+    for pattern in chunkable:
         flags = build_include_flags(pattern.get("scan_file_glob", ""))
         # C12: kanonisch = Paare (Option, Wert) sortiert. `tuple(flags)` war es
         # nicht: "*.{ts,tsx}" und "*.{tsx,ts}" ergaben zwei Laeufe ueber denselben
         # Baum, und `sorted(flags)` zerlegte die Paare (Option/Wert).
         pairs = tuple(sorted(zip(flags[::2], flags[1::2]))) if flags else ()
         by_glob.setdefault(pairs, []).append(pattern)
+
+    # C8: Deadline fuer den ganzen Lauf.
+    glob_root = os.path.dirname(project_root) or "." if single_file else project_root
+
+    def _run_single(pattern: dict, flags: tuple, root: str) -> None:
+        """Ein Pattern allein fahren; die Zeilen gehoeren ihm (R4-18)."""
+        query = pattern["scan_query"]
+        cmd = ["grep", "-rnIEH", *flags, *build_exclude_flags(),
+               "-e", query, "--", project_root]
+        lines, reason = _run_grep(cmd, timeout)
+        if reason in ("timeout", "error"):
+            if status is not None:
+                status[pattern["pattern_id"]] = reason
+            return
+        if lines is None:
+            # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
+            fixed = ["grep", "-rnIFH", *flags, *build_exclude_flags(),
+                     "-e", query, "--", project_root]
+            lines, reason = _run_grep(fixed, timeout)
+            if reason in ("timeout", "error"):
+                if status is not None:
+                    status[pattern["pattern_id"]] = reason
+                return
+            lines = lines or []
+        logger.debug("grep Einzellauf %s: %d Zeilen", pattern["pattern_id"], len(lines))
+        # Kein re-Nachfilter: grep hat dieses Muster allein ausgewertet, die
+        # Zuordnung ist eindeutig. Ein Filter wuerde ERE-Treffer erneut
+        # wegwerfen (genau der R4-18-Fehler).
+        _assign(lines, [pattern], compiled, results, globs, root,
+                None if single_file else rejected, check_regex=False)
 
     for pairs, group in by_glob.items():
         # Reihenfolge beim Kommando wieder herstellen.
@@ -333,34 +391,16 @@ def grep_batch(
                 # Ein Pattern im Chunk ist fuer grep ungueltig: einzeln nachfassen,
                 # damit die uebrigen nicht leer ausgehen.
                 for pattern in chunk:
-                    query = pattern["scan_query"]
-                    single = ["grep", "-rnIEH", *flags, *build_exclude_flags(),
-                              "-e", query, project_root]
-                    single_lines, single_reason = _run_grep(single, timeout)
-                    if single_reason in ("timeout", "error"):
-                        if status is not None:
-                            status[pattern["pattern_id"]] = single_reason
-                        continue
-                    if single_lines is None:
-                        # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
-                        fixed = ["grep", "-rnIFH", *flags, *build_exclude_flags(),
-                                 "-e", query, "--", project_root]
-                        fixed_lines, fixed_reason = _run_grep(fixed, timeout)
-                        if fixed_reason in ("timeout", "error"):
-                            if status is not None:
-                                status[pattern["pattern_id"]] = fixed_reason
-                            continue
-                        single_lines = fixed_lines or []
-                    logger.debug("grep Einzellauf %s: %d Zeilen",
-                                 pattern["pattern_id"], len(single_lines))
-                    glob_root = os.path.dirname(project_root) or "." if single_file else project_root
-                    _assign(single_lines, [pattern], compiled, results, globs, glob_root,
-                            None if single_file else rejected)
+                    _run_single(pattern, flags, glob_root)
                 continue
 
-            glob_root = os.path.dirname(project_root) or "." if single_file else project_root
             _assign(lines, chunk, compiled, results, globs, glob_root,
                     None if single_file else rejected)
+
+    # R4-18: die ERE-Sonderfaelle, jeweils allein.
+    for pattern in singles:
+        flags = tuple(build_include_flags(pattern.get("scan_file_glob", "")))
+        _run_single(pattern, flags, glob_root)
 
     # Netz (0.6.20): grep hat Zeilen geliefert, der Glob-Filter hat alle
     # verworfen. Das ist kein "nichts gefunden", sondern ein Verdacht.
@@ -375,17 +415,22 @@ def grep_batch(
 def _assign(
     lines: list[str],
     chunk: list[dict],
-    compiled: dict[str, re.Pattern],
+    compiled: dict[str, re.Pattern | None],
     results: dict[str, list[dict]],
     globs: dict[str, str] | None = None,
     project_root: str = "",
     rejected: dict[str, int] | None = None,
+    check_regex: bool = True,
 ) -> None:
     """Ordnet grep-Ausgabezeilen den Patterns zu, die darauf passen.
 
     Geprueft wird nur der **Inhalt** der Zeile, nicht der Dateiname: ein
     Pattern, das zufaellig im Pfad steht, erzeugte sonst Falschtreffer.
     Zusaetzlich muss der Pfad zum ``scan_file_glob`` passen (Verzeichnisanteil).
+
+    ``check_regex=False`` fuer Einzellaeufe: dort hat grep genau dieses Muster
+    ausgewertet, die Zuordnung steht fest. Der Python-``re``-Vergleich wuerde
+    ERE-Treffer erneut wegwerfen (R4-18).
     """
     globs = globs or {}
     for line in lines:
@@ -395,10 +440,10 @@ def _assign(
         raw = parsed.get("_raw", parsed["match"])
         for pattern in chunk:
             pid = pattern["pattern_id"]
-            matcher = compiled[pid]
+            matcher = compiled.get(pid)
             # Gegen den vollen, ungestrippten Zeileninhalt matchen: Treffer
             # hinter Spalte 300 und Whitespace-Anker bleiben so erhalten.
-            if not matcher.search(raw):
+            if check_regex and (matcher is None or not matcher.search(raw)):
                 continue
             if not _glob_match(parsed["file"], project_root, globs.get(pid, "")):
                 # Bei einem Einzeldatei-Ziel ist der relpath nur der Basisname:

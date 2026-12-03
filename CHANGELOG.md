@@ -1,5 +1,34 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.24] — 2026-12-03
+
+### Trefferzuordnung respektiert ERE (R4-18, R3-18)
+
+`grep_batch` liess grep matchen und pruefte jede gelieferte Zeile danach noch
+einmal mit `re.compile(scan_query)` gegen den Zeileninhalt. `grep -E` und
+Python-`re` sind nicht dieselbe Sprache — die Abweichung wirkte in **beide**
+Richtungen:
+
+```
+datei 'total = 3'   Patterns {X_digit: \d, Y_eq: =}
+  X_digit: 1 Treffer  — grep -E '\d' findet dort nichts (rc=1)   ERFUNDEN
+datei 'a b'         Pattern 'a[[:space:]]b'
+  0 Treffer, status={} — grep -E findet die Zeile               VERSCHLUCKT
+```
+
+Muster mit ERE-Konstrukten, die `re` anders liest (`[[:`, `\d`, `\D`, `\s`,
+`\S`, `\<`, `\>`, `\p{`, `\P{`, `\z`), laufen jetzt in einem eigenen
+grep-Aufruf. Dort ist die Zuordnung eindeutig, und der `re`-Nachfilter faellt
+weg (`_assign(..., check_regex=False)`). Alle anderen Patterns bleiben im
+gemeinsamen Chunk — die Zahl der grep-Prozesse aendert sich fuer die
+Built-in-Bibliothek nicht (0 von 67 Patterns nutzen die Sonderfaelle).
+
+Nebenbei: der Einzellauf im Syntaxfehler-Zweig hat jetzt ebenfalls `--` vor dem
+Pfad (R3-18) und teilt sich mit den ERE-Faellen eine Implementierung
+(`_run_single`).
+
+Tests: 2969 passed, 41 skipped (+14 in `tests/test_r4_fix_stufe3.py`).
+
 ## [0.6.23] — 2026-12-03
 
 ### Persistenz haelt Prozess und Profil (R4-23, R4-24)
