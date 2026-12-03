@@ -145,9 +145,15 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   sind fünf Runden für null Statusänderung — nach dem Fixen EINEN
   `op=triage(status="fixed")` mit allen IDs setzen und danach
   `op=stats` prüfen (`by_status`), statt der Einzelantwort zu glauben.
-- **`op=report`/`op=export` filtern nicht nach Status.** Ein gefixtes Finding
-  steht weiter im Report. Nach dem Fix einen Nachtrag in die exportierte Datei
-  setzen, sonst liest sich der Report wie "alles offen".
+- **`op=report`/`op=export`/`op=close` filtern nicht nach Status — auch nicht nach
+  `false_positive`.** Ein gefixtes Finding steht weiter im Report, und eine per
+  `op=triage(status="false_positive")` geschlossene Fixture-Welle zählt in
+  `counts_by_severity` weiter als P0. Nach einer Massen-Triage zeigt der Report also die
+  Zahlen VOR der Triage und ist als Ergebnisdokument unbrauchbar (im Referenzfall: 62
+  geschlossene Treffer, Report meldete weiter „P0: 35"). Der Statusfilter existiert nur
+  bei `op=list`; für den Endstand entweder `op=list(status="open")` auswerten oder die
+  Session-JSON lesen, und das von Hand geschriebene Runden-Dokument als maßgeblich führen
+  (der Export bleibt als Beleg für den Report-Bug liegen).
 - **`group_by` kennt vier Werte: `severity`, `category`, `file`, `status`.** Ein
   unbekannter Wert ist ein Fehler (`group_by=… ungueltig`), kein leerer Report —
   vorher endete der Markdown-Report nach der Severity-Uebersicht und lieferte
@@ -179,10 +185,19 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Pattern + Titel, normalisiert). Ein identischer Titel an derselben Stelle
   speichert nichts und antwortet `created: false, duplicate: true` — Titel pro
   Befund unterscheidbar formulieren, sonst fehlt der zweite still.
-- **`op` gehört in JEDEN Dispatcher-Call, auch beim Bündeln.** Wer fünf `op=finding`-Calls in
-  einem Turn absetzt, lässt `op` leicht in allen fünf weg und bekommt fünfmal
-  `Pflichtparameter 'op' fehlt` — eine verschwendete Runde samt Loop-Warnung. `op` steht
-  nicht im gemeinsamen Schema, sondern je Call.
+- **`op` gehört in JEDEN Dispatcher-Call — und `op=triage`/`op=finding` sind NICHT bündelbar.**
+  Zwei Fehlklassen aus einer Runde: (a) `op` steht nicht im gemeinsamen Schema, sondern je
+  Call — wer es in fünf Calls weglaesst, bekommt fünfmal `Pflichtparameter 'op' fehlt`.
+  (b) `tool_call` nimmt für **lokale** Plugins-Tools genau EINEN Eintrag; ein Array mit 18
+  Calls wird komplett abgelehnt (`tool_call takes exactly one entry for local tools`), nur
+  `connectors__`-Namen dürfen gebündelt werden. Massen-Erfassung also als viele einzelne
+  `tool_call`-Invokationen im selben Turn (parallel möglich), nicht als ein Array.
+  (c) `op=finding` verlangt `title` pro Call — fehlt es, kommt `Pflichtparameter fehlt:
+  title`, das Finding wird nicht angelegt und `total_findings` bleibt stehen. Nach jeder
+  Erfassungswelle `total_findings` gegen die erwartete Zahl prüfen, sonst fehlt ein Befund
+  still.
+  Auch `category` ist Pflicht-Denkarbeit: `data-integrity` gibt es nicht, der Handler
+  antwortet mit der erlaubten Liste — Logik-/Datenverlust-Befunde laufen als `code-quality`.
 - **Vor dem Scan die Sprach-Deckung des Katalogs prüfen, statt die Trefferzahl zu lesen.**
   Der Katalog ist TypeScript/Node-lastig: `scan_file_glob` ist bei den meisten Patterns
   `**/*.ts`, die Suchfragen lauten `execSync`, `res.redirect`, `execFile`. Gegen ein
@@ -370,6 +385,23 @@ Runde Regressionen der Fixes der Runde davor.
   die Dateien und der Nachfilter warf sie weg — gemeldet wurde "keine Treffer".
   Bei gespeicherten Patterns deshalb `**/` nur noch setzen, wenn es wirklich
   gemeint ist; die Engine braucht es nicht mehr.
+- **Zwei Filter hintereinander sind eine Fehlerquelle, keine Absicherung.** Vorfilter
+  (`grep --include`, matcht den Basisnamen) und Nachfilter (`_glob_match`, matcht den
+  relativen Pfad) liefen mit verschiedener Semantik: der Vorfilter lieferte rekursiv,
+  der Nachfilter akzeptierte nur die oberste Ebene und verwarf den Rest nach dem Lauf —
+  gemeldet wurde „keine Treffer", obwohl grep die Dateien gelesen hatte. Bei jeder
+  Filterkette pruefen, ob der Vorfilter eine **Obermenge** der akzeptierten Menge
+  liefert (dieselben Muster, derselbe Baum), und die Semantik an EINER Stelle
+  definieren. Eine Sondernormalisierung an einer Aufrufstelle (hier `*.py` → `**/*.py`
+  im Legacy-Runner) ist das Symptom dafuer, dass zwei Stellen dieselbe Regel pflegen.
+- **Ein Netz gegen stille Nullbefunde braucht die Gegenseite als Beweis.**
+  `glob_rejected_all:<n>` ist belegbar, weil `--include` zeigt, was grep geliefert hat
+  (n Zeilen da, 0 akzeptiert = Verdacht). In der Regex-Engine gibt es diesen Vorfilter
+  nicht: dort zaehlt „keine Datei passt" nur Dateien, und ein monolinguales Repo meldete
+  12 Dauerwarnungen (java/cpp/ruby), die der Runner als „KEINE Aussage moeglich" ausgab.
+  Ein Status, der bei einem normalen Lauf feuert, entwertet den Warnkanal — lieber kein
+  Netz als ein dauerhaftes. Dasselbe gilt fuer das Durchreichen: ein Duennblech-Wrapper,
+  der sein `status`-Dict nicht weiterreicht, macht das Netz im Legacy-Pfad unsichtbar.
 - **Eine Pattern-Bibliothek, zwei Engines.** `grep` sieht eine Zeile, `regex`
   den ganzen Text. Ein Muster wie `except:` + `pass` in der Folgezeile kann
   strukturell nie per grep treffen — es gehoert auf `scan_type: regex` mit
@@ -394,7 +426,9 @@ Runde Regressionen der Fixes der Runde davor.
   Messwerten (0 gegen 2 Treffer auf demselben Baum) und der Liste aller
   betroffenen Pattern-IDs.
 - **Ablauf-Vorlage fuer einen Hunt auf das eigene Plugin:**
-  [references/bughunt-runde1-report.md](references/bughunt-runde1-report.md) —
+  [references/bughunt-runde1-report.md](references/bughunt-runde1-report.md), die dritte
+  Runde als aktuellste Form mit Befundtabelle, Fix-Reihenfolge und Verwurf-Liste in
+  [references/bughunt-runde3-report.md](references/bughunt-runde3-report.md) —
   Uebersicht, P1-Tabelle mit Messwerten, Fix-Wellen, Artefakt-Index. Die
   Beleg-Dateien derselben Runde (`bughunt-runde1-diff|scan|proben|repro.md`,
   `runde1-a|b|c-*.md`) zeigen die Trennung von Diff, Scan, Live-Proben und drei
@@ -679,6 +713,16 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   Persistenz monatelang still abgeschaltet (Host-Tools sind in der lokalen Registry
   nicht zu finden). Faellt Import oder Oeffnen aus, `_warn_once` auf warning und die
   Persistenz entfaellt — nicht wieder auf debug, sonst ist der Ausfall unsichtbar.
+  **Ein toter Backend ist trotzdem diagnostizierbar, aber nur über zwei Stellen:** die
+  `op=close`-Antwort (`persisted: false`, „Memory-Write fehlgeschlagen") und das
+  Gateway-Log (`journalctl --user -u hermes-gateway | grep scout.memory`) — die
+  `_warn_once`-Zeile steht dort genau EINMAL, danach ist der Ausfall stumm. `memory_available()`
+  in einem Fremdprozess beweist nichts für den Gateway: dort laufen ein anderer Interpreter
+  und ein anderer `sys.path` (`readlink /proc/<pid>/exe`). Ein im Loader `enabled`
+  gemeldetes Plugin heißt nicht, dass sein Verzeichnis importierbar ist — die Gegenprobe ist
+  `import fts5_memory` mit dem Gateway-eigenen Python. Vor jeder Bewertung „Persistenz
+  schreibt nichts" also erst `persisted` aus dem Close und die Logzeile lesen, dann die
+  Importierbarkeit im richtigen Interpreter prüfen.
 - **API:** `Store(db_path=None, read_only=False)`; `add(content, source, origin,
   scope, skill)` ist idempotent per Inhalts-Hash und liefert `None` bei Duplikat;
   `search(query, limit, scope, skill)`; `close()`. DB: `~/.hermes/fts5_memory/memory.db`.
