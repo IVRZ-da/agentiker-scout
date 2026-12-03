@@ -57,6 +57,11 @@ killt search/status/stats nicht mehr. `code-quality` steht wieder im
 deadcode-Enum (code_duplicates erreichbar), `frameworks` im pattern_discover-Schema,
 research-Fehler tragen zusaetzlich `error`.
 
+**R7-18 — bewusst keine Code-Aenderung.** Das `op`-Enum bietet Kurznamen, und die
+Beschreibung sagt das auch („Operation (Kurzname, siehe Enum)."). Der Handler
+akzeptiert weiterhin volle Legacy-Namen fuer direkte Aufrufer; ein Test haelt Enum
+und Beschreibung deckungsgleich, damit die Zusage nicht wieder auseinanderlaeuft.
+
 Suite: 3170 passed, 41 skipped (vorher 3086). Schema-Budget 1.733 von 4.900 eager.
 
 ## [0.6.28] — 2026-12-03
