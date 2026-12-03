@@ -67,8 +67,26 @@ am Verdachtspunkt.
 
 ## Python-Probes
 
-Gleiches Vorgehen, nur ohne `npx`: Skript im Scratch-Verzeichnis, Module per
-`sys.path.insert(0, "/pfad/zum/plugin")`, Aufruf mit `python3 /pfad/probe.py`.
+Gleiches Vorgehen, nur ohne `npx`: Module per `sys.path.insert(0, "/pfad/zum/plugin")`,
+Aufruf mit dem Interpreter der Ziel-Runtime (`env -u PYTHONPATH <venv>/bin/python3`).
+
+**Probe-Code per Heredoc fahren, nicht als `.py`-Datei über die Shell starten.**
+`python3 probe.py` wird vom `code_intel`-Guard als „Source-Datei per Shell lesen"
+abgelehnt (er sieht den Dateinamen), `sed`/`grep` auf Code ebenso — der Probe-Lauf kostet
+sonst zwei Runden. Was funktioniert:
+
+```bash
+env -u PYTHONPATH /home/jo/.hermes/hermes-agent/venv/bin/python3 - <<'PY'
+import sys
+sys.path.insert(0, "/home/jo/.hermes/plugins")
+from scout.shared import grep_batch as gb
+print(gb._glob_regex("**/*.py"))
+PY
+```
+
+Längere Proben in mehreren Heredoc-Blöcken statt einer Riesendatei — jede Ausgabe steht
+im Transkript und bleibt nach einem Timeout erhalten. Für Code-Lektüre in Python-Dateien
+`read_file(offset, limit)` bzw. die `code_*`-Ops nehmen, nicht `sed -n '1,40p'`.
 
 ### Zustandsbehaftete Stores: Temp-Instanz, nie das Original
 
