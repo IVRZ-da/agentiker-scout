@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2979%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2982%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.20
+**Version:** 0.6.21
 
-**Tests:** 2979 tests
+**Tests:** 2982 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.21] — 2026-12-02
+
+### Persistenz fällt im Gateway nicht mehr aus (R3-25)
+
+Der Hermes-Plugin-Loader importiert Plugins über eigene Specs und legt den
+Plugin-Ordner nicht in `sys.path`. `_open_store` importierte
+`fts5_memory.store.Store` direkt — im laufenden Gateway scheiterte das mit
+`ModuleNotFoundError`, `_warn_once` loggte genau einmal, danach war der
+Ausfall unsichtbar: analysis/bughunt/research schrieben nichts mehr ins
+Memory, während `backend()` weiter „fts5" meldete. Belegt im Gateway-Log:
+
+```
+WARNING scout.memory: fts5_memory nicht importierbar: No module named 'fts5_memory'
+WARNING scout.memory: kein fts5-Store verfuegbar — Persistenz faellt aus
+```
+
+`_load_store_cls` versucht den Direktimport und wiederholt ihn notfalls mit
+`HERMES_HOME/plugins` bzw. `~/.hermes/plugins` als Suchpfad. `_register_hooks`
+prüft beim Laden einmal `memory_available()` und warnt, wenn die Persistenz
+nicht nutzbar ist — statt bis zum ersten Schreibversuch zu schweigen.
+
 ## [0.6.20] — 2026-12-02
 
 ### Glob-Semantik wie gitignore, plus ein Netz gegen stille Nullbefunde
@@ -192,27 +213,6 @@ Klasse Fehler wieder ermoeglichen:
   war. Kein Gate prueft das Feld; jetzt 0.6.19.
 - **CHANGELOG 0.6.17** fuehrt seine Liste "Limitations (bewusst offen)" — alle
   sieben Punkte sind mit 0.6.18 geschlossen. Der Header sagt das jetzt; nur die
-
-## [0.6.18] — 2026-12-02
-
-### Die fuenf in 0.6.17 offen gebliebenen Punkte
-
-0.6.17 hat die Bilanz korrigiert statt die Punkte zu schliessen. Diese Version
-schliesst sie — damit sind alle 34 Befunde aus Runde 2 bearbeitet.
-
-**A4-Retry.** `bug_hunt_close` setzt den Tracker nur noch zurueck, wenn der
-Endstand wirklich im Memory liegt (oder kein Backend konfiguriert ist). Vorher
-lief der Reset auch bei fehlgeschlagenem Write: der naechste Hook-Lauf fand
-keine aktive Session mehr, der Endstand war endgueltig weg. Die Antwort traegt
-jetzt `retry` und fordert zum erneuten Close auf. Der `off`-Fall meldet eigenen
-Text statt "ACHTUNG: Write fehlgeschlagen".
-
-**Analysis-Supersede.** `analysis` schreibt ueber `store.replace_origins`: ein
-neuer Turn-Stand schliesst den alten (`valid_until`), statt eine zweite gueltige
-Zeile zu erzeugen. `search(scope='analysis')` liefert damit keine konkurrierenden
-Zwischenstaende mehr. Identischer Inhalt zaehlt als gespeichert (kein
-irrefuehrendes "Write fehlgeschlagen" plus Retry, der nichts aendern kann).
-
 
 <!-- END README_AUTO -->
 

@@ -14,6 +14,12 @@ still zurueck. Hier wird ``fts5_memory.store.Store`` direkt importiert;
 schlaegt Import oder Oeffnen fehl, wird das **einmal pro Prozess als Warnung**
 geloggt und die Persistenz faellt aus (kein Crash, kein stiller Erfolg).
 
+Der Hermes-Plugin-Loader importiert Plugins ueber eigene Specs und legt ihren
+Ordner **nicht** in ``sys.path``. Im laufenden Gateway scheiterte
+``import fts5_memory`` deshalb, obwohl das Plugin enabled war (R3-25). Der
+Import wird darum notfalls mit ``HERMES_HOME/plugins`` bzw.
+``~/.hermes/plugins`` als Suchpfad wiederholt (``_load_store_cls``).
+
 Schalter: ``SCOUT_MEMORY_BACKEND`` = ``fts5`` (Default) oder ``off``.
 """
 from __future__ import annotations
@@ -21,8 +27,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger("scout.memory")
@@ -56,6 +64,52 @@ def backend() -> str:
     return value
 
 
+def _plugin_roots() -> list[Path]:
+    """Kandidaten fuer das Plugin-Verzeichnis, das ``fts5_memory`` enthaelt.
+
+    ``HERMES_HOME/plugins`` gewinnt, ``~/.hermes/plugins`` ist der Fallback.
+    Nur existierende Verzeichnisse werden geliefert.
+    """
+    roots: list[Path] = []
+    home = os.environ.get("HERMES_HOME")
+    if home:
+        roots.append(Path(home) / "plugins")
+    roots.append(Path.home() / ".hermes" / "plugins")
+    return [root for root in roots if root.is_dir()]
+
+
+def _load_store_cls() -> Any:
+    """``fts5_memory.store.Store`` importieren, notfalls ueber den Plugin-Pfad.
+
+    Der Gateway-Plugin-Loader legt den Plugin-Ordner nicht in ``sys.path``
+    (R3-25) — ohne den Zweitversuch faellt die Persistenz dort komplett aus,
+    obwohl das Plugin enabled ist.
+    """
+    first_error: Optional[ImportError] = None
+    try:
+        from fts5_memory.store import Store
+
+        return Store
+    except ImportError as exc:
+        # Auf eine aeussere Variable zuweisen: Python loescht die
+        # except-Variable am Blockende (PEP 3110).
+        first_error = exc
+
+    for root in _plugin_roots():
+        entry = str(root)
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
+        try:
+            from fts5_memory.store import Store
+
+            logger.debug("scout.memory: fts5_memory ueber %s geladen", entry)
+            return Store
+        except ImportError:
+            continue
+
+    raise ImportError(f"fts5_memory nicht importierbar: {first_error}")
+
+
 def _open_store(read_only: bool = False) -> Any:
     """Store-Instanz oder ``None``.
 
@@ -65,7 +119,7 @@ def _open_store(read_only: bool = False) -> Any:
     if backend() == "off":
         return None
     try:
-        from fts5_memory.store import Store
+        Store = _load_store_cls()
     except Exception as exc:  # noqa: BLE001 - Plugin darf fehlen
         _warn_once(f"fts5_memory nicht importierbar: {exc}")
         return None

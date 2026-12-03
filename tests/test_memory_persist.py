@@ -330,3 +330,88 @@ def test_analysis_write_supersedes_the_previous_state(tmp_path):
         _analysis_session.reset()
     finally:
         store.close()
+
+
+# ======================================================================
+# R3-25: Store-Import im Gateway-Kontext (Plugin-Ordner steht nicht in sys.path)
+# ======================================================================
+
+
+def _gateway_like(monkeypatch, home):
+    """sys.path/HERMES_HOME so setzen, wie der Hermes-Plugin-Loader sie hinterlaesst.
+
+    Der Loader importiert Plugins ueber eigene Specs; der Ordner mit
+    ``fts5_memory`` landet nicht in ``sys.path``. Genau dieser Zustand wird
+    hier hergestellt: kein Pfad, unter dem ``fts5_memory`` auffindbar ist.
+    """
+    import sys
+    from pathlib import Path
+
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setattr(Path, "home", lambda: home.parent / "nohome")
+    for name in ("fts5_memory", "fts5_memory.store"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    safe = []
+    for entry in sys.path:
+        try:
+            if (Path(entry) / "fts5_memory").exists():
+                continue
+        except (OSError, TypeError):
+            pass
+        safe.append(entry)
+    monkeypatch.setattr(sys, "path", safe)
+
+
+def _fake_plugin_package(home):
+    """Minimales ``fts5_memory``-Paket im Plugin-Ordner anlegen."""
+    from pathlib import Path
+
+    pkg = Path(home) / "plugins" / "fts5_memory"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "store.py").write_text(
+        "class Store:\n"
+        "    def __init__(self, read_only=False):\n"
+        "        self.read_only = read_only\n"
+        "    def close(self):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    return pkg
+
+
+def test_load_store_cls_falls_back_to_plugin_root(tmp_path, monkeypatch):
+    """R3-25: ohne Zweitversuch waere die Persistenz im Gateway komplett tot."""
+    import importlib.util
+    import sys
+
+    home = tmp_path / "hermes"
+    _fake_plugin_package(home)
+    _gateway_like(monkeypatch, home)
+    assert importlib.util.find_spec("fts5_memory") is None  # Precondition
+
+    Store = memory._load_store_cls()
+
+    assert Store.__module__ == "fts5_memory.store"
+    assert str(home / "plugins") in sys.path
+
+
+def test_open_store_uses_plugin_fallback_and_passes_read_only(tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    _fake_plugin_package(home)
+    _gateway_like(monkeypatch, home)
+    monkeypatch.delenv(memory.BACKEND_ENV, raising=False)
+
+    assert memory._open_store(read_only=True).read_only is True
+    assert memory._open_store().read_only is False
+
+
+def test_load_store_cls_without_package_raises_and_open_store_returns_none(tmp_path, monkeypatch):
+    home = tmp_path / "hermes-ohne-plugin"
+    (home / "plugins").mkdir(parents=True)
+    _gateway_like(monkeypatch, home)
+
+    with pytest.raises(ImportError, match="fts5_memory nicht importierbar"):
+        memory._load_store_cls()
+    assert memory._open_store() is None

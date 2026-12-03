@@ -1,5 +1,30 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.21] — 2026-12-02
+
+### Persistenz fällt im Gateway nicht mehr aus (R3-25)
+
+Der Hermes-Plugin-Loader importiert Plugins über eigene Specs und legt den
+Plugin-Ordner nicht in `sys.path`. `_open_store` importierte
+`fts5_memory.store.Store` direkt — im laufenden Gateway scheiterte das mit
+`ModuleNotFoundError`, `_warn_once` loggte genau einmal, danach war der
+Ausfall unsichtbar: analysis/bughunt/research schrieben nichts mehr ins
+Memory, während `backend()` weiter „fts5" meldete. Belegt im Gateway-Log:
+
+```
+WARNING scout.memory: fts5_memory nicht importierbar: No module named 'fts5_memory'
+WARNING scout.memory: kein fts5-Store verfuegbar — Persistenz faellt aus
+```
+
+`_load_store_cls` versucht den Direktimport und wiederholt ihn notfalls mit
+`HERMES_HOME/plugins` bzw. `~/.hermes/plugins` als Suchpfad. `_register_hooks`
+prüft beim Laden einmal `memory_available()` und warnt, wenn die Persistenz
+nicht nutzbar ist — statt bis zum ersten Schreibversuch zu schweigen.
+
+Drei Tests bilden den Gateway-Kontext nach (kein Pfad mit `fts5_memory`,
+`HERMES_HOME` auf tmp): Fallback greift, `read_only` wird durchgereicht,
+ohne Paket bleibt es beim sauberen `None`-Pfad und einer Warnung.
+
 ## [0.6.20] — 2026-12-02
 
 ### Glob-Semantik wie gitignore, plus ein Netz gegen stille Nullbefunde

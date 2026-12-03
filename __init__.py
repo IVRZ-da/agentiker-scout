@@ -191,6 +191,15 @@ def _register_hooks(ctx: PluginContext) -> None:
         # feuert on_session_end nach JEDEM Turn (turn_finalizer), on_session_finalize
         # nur beim Verlassen der Session (CLI-Exit, /new, Gateway-Ende).
         ctx.register_hook("on_session_finalize", memory_mod.on_session_end)
+        # R3-25: ohne diesen Check blieb ein toter Store bis zum ersten
+        # Schreibversuch unsichtbar — und dort warnt _warn_once genau einmal,
+        # danach nie wieder. Beim Laden ist der Ausfall noch zu sehen.
+        if memory_mod.backend() != "off" and not memory_mod.memory_available():
+            logger.warning(
+                "Scout-Persistenz inaktiv: fts5-memory nicht erreichbar "
+                "(Backend=%s) — analysis/bughunt/research schreiben nichts ins Memory.",
+                memory_mod.backend(),
+            )
     except Exception as e:  # noqa: BLE001 — ein Defekt darf den Rest nicht kippen
         logger.debug("memory hooks nicht registriert: %s", e)
 
