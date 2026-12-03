@@ -73,9 +73,9 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2996%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2996%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.22
+**Version:** 0.6.23
 
 **Tests:** 2996 tests
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.23] — 2026-12-03
+
+### Persistenz haelt Prozess und Profil (R4-23, R4-24)
+
+**R4-23 — ein halb installiertes `fts5_memory` legte die Persistenz prozessweit
+still.** Scheitert `from fts5_memory.store import Store`, weil das Paket an einem
+falschen Ort liegt, bleibt der Paketeintrag trotzdem in `sys.modules` — mit dem
+`__path__` des abgelehnten Verzeichnisses. Jeder weitere Versuch scheitert dann
+auch dann, wenn `~/.hermes/plugins/fts5_memory/store.py` existiert (gemessen:
+zweiter Import `ModuleNotFoundError` trotz vorhandenem `store.py`). `_drop_broken_module()`
+verwirft jetzt genau diesen Zustand, bevor der Zweitversuch ueber die
+Plugin-Pfade laeuft; ein gesundes Paket bleibt unangetastet.
+
+**R4-24 — fremdes `HERMES_HOME` schrieb in die Produktions-DB.** `_plugin_roots()`
+faellt bei fehlendem Plugin-Verzeichnis auf `~/.hermes/plugins` zurueck, und
+`fts5_memory.DEFAULT_DB` ist hartkodiert. Ein Lauf mit frischem oder abweichendem
+Profil haette damit die Wissensbasis des Default-Profils beschrieben. `_store_kwargs()`
+bindet den Store jetzt an `HERMES_HOME/fts5_memory/memory.db`, sobald die Variable
+gesetzt ist; ohne `HERMES_HOME` bleibt der Store-Default.
+
+
 ## [0.6.22] — 2026-12-03
 
 ### Falsche Daten in Persistenz und Fundstellen (R4-21, R4-22, R4-13)
@@ -192,27 +213,6 @@ WARNING scout.memory: kein fts5-Store verfuegbar — Persistenz faellt aus
 `HERMES_HOME/plugins` bzw. `~/.hermes/plugins` als Suchpfad. `_register_hooks`
 prüft beim Laden einmal `memory_available()` und warnt, wenn die Persistenz
 nicht nutzbar ist — statt bis zum ersten Schreibversuch zu schweigen.
-
-## [0.6.20] — 2026-12-02
-
-### Glob-Semantik wie gitignore, plus ein Netz gegen stille Nullbefunde
-
-0.6.17 hat die C7-Konsequenz dokumentiert statt sie zu beheben: ein Glob ohne
-`**/` traf nur die oberste Ebene. Beim Nachmessen zeigte sich, dass das kein
-Dokumentationsproblem war, sondern ein Filterwiderspruch:
-
-```
-grep --include *.py liefert:  top.py, src/deep.py, src/sub/deeper.py   (3)
-_glob_match akzeptierte:      top.py                                    (1)
-```
-
-`--include` matcht gegen den Basisnamen (rekursiv), `_glob_match` gegen den
-relativen Pfad (ein Segment). Der Lauf fand die Dateien also, bezahlte sie und
-warf zwei davon nach dem Lauf weg — gemeldet wurde „keine Treffer". Dieselbe
-Klasse Fehlaussage wie C1–C14, nur im Dateifilter statt im Muster.
-
-**Neue Semantik** (`shared/grep_batch.py::_glob_regex`), dieselbe Regel wie
-`gitignore` und `grep --include`:
 
 <!-- END README_AUTO -->
 

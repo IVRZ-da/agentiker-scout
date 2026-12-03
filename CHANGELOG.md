@@ -1,5 +1,27 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.23] — 2026-12-03
+
+### Persistenz haelt Prozess und Profil (R4-23, R4-24)
+
+**R4-23 — ein halb installiertes `fts5_memory` legte die Persistenz prozessweit
+still.** Scheitert `from fts5_memory.store import Store`, weil das Paket an einem
+falschen Ort liegt, bleibt der Paketeintrag trotzdem in `sys.modules` — mit dem
+`__path__` des abgelehnten Verzeichnisses. Jeder weitere Versuch scheitert dann
+auch dann, wenn `~/.hermes/plugins/fts5_memory/store.py` existiert (gemessen:
+zweiter Import `ModuleNotFoundError` trotz vorhandenem `store.py`). `_drop_broken_module()`
+verwirft jetzt genau diesen Zustand, bevor der Zweitversuch ueber die
+Plugin-Pfade laeuft; ein gesundes Paket bleibt unangetastet.
+
+**R4-24 — fremdes `HERMES_HOME` schrieb in die Produktions-DB.** `_plugin_roots()`
+faellt bei fehlendem Plugin-Verzeichnis auf `~/.hermes/plugins` zurueck, und
+`fts5_memory.DEFAULT_DB` ist hartkodiert. Ein Lauf mit frischem oder abweichendem
+Profil haette damit die Wissensbasis des Default-Profils beschrieben. `_store_kwargs()`
+bindet den Store jetzt an `HERMES_HOME/fts5_memory/memory.db`, sobald die Variable
+gesetzt ist; ohne `HERMES_HOME` bleibt der Store-Default.
+
+Tests: 2955 passed, 41 skipped (+6 in `tests/test_r4_fix_stufe2.py`).
+
 ## [0.6.22] — 2026-12-03
 
 ### Falsche Daten in Persistenz und Fundstellen (R4-21, R4-22, R4-13)

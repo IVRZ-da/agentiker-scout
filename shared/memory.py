@@ -78,6 +78,39 @@ def _plugin_roots() -> list[Path]:
     return [root for root in roots if root.is_dir()]
 
 
+def _drop_broken_module() -> None:
+    """Ein halb geladenes ``fts5_memory`` aus ``sys.modules`` entfernen (R4-23).
+
+    Scheitert ``from fts5_memory.store import Store``, weil das Paket an einem
+    falschen Ort liegt, bleibt der Paket-Eintrag trotzdem in ``sys.modules`` —
+    mit dem ``__path__`` des abgelehnten Verzeichnisses. Jeder weitere Versuch
+    scheitert dann auch mit korrektem ``sys.path`` (gemessen: zweiter Import
+    ``ModuleNotFoundError`` trotz vorhandenem ``store.py``). Nur ein Eintrag
+    ohne ``store``-Submodul wird verworfen; ein gesundes Paket bleibt stehen.
+    """
+    import importlib
+
+    mod = sys.modules.get("fts5_memory")
+    if mod is None or "fts5_memory.store" in sys.modules:
+        return
+    sys.modules.pop("fts5_memory", None)
+    for name in [n for n in sys.modules if n.startswith("fts5_memory.")]:
+        sys.modules.pop(name, None)
+    importlib.invalidate_caches()
+
+
+def _store_kwargs() -> dict:
+    """Store-Parameter; die DB folgt ``HERMES_HOME`` (R4-24).
+
+    Ohne diese Bindung nutzte ein Lauf mit fremdem Profil den hartkodierten
+    ``DEFAULT_DB`` des Default-Profils — also die Produktions-DB.
+    """
+    home = os.environ.get("HERMES_HOME")
+    if not home:
+        return {}
+    return {"db_path": str(Path(home) / "fts5_memory" / "memory.db")}
+
+
 def _load_store_cls() -> Any:
     """``fts5_memory.store.Store`` importieren, notfalls ueber den Plugin-Pfad.
 
@@ -95,6 +128,7 @@ def _load_store_cls() -> Any:
         # except-Variable am Blockende (PEP 3110).
         first_error = exc
 
+    _drop_broken_module()
     for root in _plugin_roots():
         entry = str(root)
         if entry not in sys.path:
@@ -124,7 +158,10 @@ def _open_store(read_only: bool = False) -> Any:
         _warn_once(f"fts5_memory nicht importierbar: {exc}")
         return None
     try:
-        return Store(read_only=True) if read_only else Store()
+        kwargs = _store_kwargs()
+        if read_only:
+            return Store(**kwargs, read_only=True)
+        return Store(**kwargs)
     except Exception as exc:  # noqa: BLE001 - DB gesperrt/kaputt
         _warn_once(f"Store nicht oeffenbar: {exc}")
         return None

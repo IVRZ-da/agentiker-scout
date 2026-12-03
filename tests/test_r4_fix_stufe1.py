@@ -96,8 +96,7 @@ def test_regex_scan_reports_column():
 
 def test_scan_counts_created_findings_not_attempts(monkeypatch):
     """R4-13: ein Re-Scan meldet 0 erfasste Findings und die Dubletten daneben."""
-    import bughunt_core as core
-
+    from scout.bughunt import bughunt_core as core
     from scout.bughunt.tools.scan import _add_auto_findings
 
     monkeypatch.setattr(core, "save_session", lambda s: None)

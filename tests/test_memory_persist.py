@@ -372,7 +372,8 @@ def _fake_plugin_package(home):
     (pkg / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "store.py").write_text(
         "class Store:\n"
-        "    def __init__(self, read_only=False):\n"
+        "    def __init__(self, db_path=None, read_only=False):\n"
+        "        self.db_path = db_path\n"
         "        self.read_only = read_only\n"
         "    def close(self):\n"
         "        pass\n",
