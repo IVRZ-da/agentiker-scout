@@ -6,6 +6,7 @@ Enthält Mermaid-Diagramm-Generierung und Pattern-Discovery-Tools.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Dict
 
@@ -76,6 +77,32 @@ def _mermaid_from_cycles(data: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _coerce_report(report: Any) -> tuple[dict | None, str]:
+    """Normalisiert das ``report``-Argument zu einem Dict.
+
+    Host-/Legacy-Pfade reichen den Report als JSON-String herein. Vorher
+    stürzte ``report.get(...)`` dann mit AttributeError ab (D-12). Eine
+    JSON-Liste wird auf den letzten Dict-Eintrag reduziert.
+    """
+    if isinstance(report, dict):
+        return report, ""
+    if isinstance(report, str):
+        try:
+            parsed = json.loads(report)
+        except (json.JSONDecodeError, TypeError) as e:
+            return None, f"report ist kein gueltiges JSON: {e}"
+        return _coerce_report(parsed)
+    if isinstance(report, (list, tuple)):
+        for item in reversed(report):
+            if isinstance(item, dict):
+                return item, ""
+        return None, "report enthaelt kein Objekt"
+    return None, (
+        f"report muss ein Objekt oder JSON-String sein "
+        f"(erhalten: {type(report).__name__})"
+    )
+
+
 def analysis_graph_tool(args: dict, **kwargs) -> str:
     """Generiert ein Mermaid-Diagramm aus Analyse-Ergebnissen."""
     report = args.get("report", {})
@@ -83,6 +110,11 @@ def analysis_graph_tool(args: dict, **kwargs) -> str:
 
     if not report:
         return fmt_err("report is required")
+
+    coerced, report_error = _coerce_report(report)
+    if coerced is None:
+        return fmt_err(report_error or "report muss ein Objekt sein")
+    report = coerced
 
     result: Dict[str, Any] = {
         "tool": "analysis_graph",
@@ -93,11 +125,16 @@ def analysis_graph_tool(args: dict, **kwargs) -> str:
 
     # Beste Daten aus dem Report extrahieren
     sections = report.get("sections", report.get("layers", report.get("findings", report)))
+    if not isinstance(sections, dict):
+        sections = report
+    graphs = sections.get("4_graphs")
+    if not isinstance(graphs, dict):
+        graphs = {}
 
     if graph_type == "dependency":
         dep_data = (
             sections.get("dependency_graph") or
-            sections.get("4_graphs", {}).get("dependency_graph") or
+            graphs.get("dependency_graph") or
             report.get("dependency_graph") or
             {}
         )
@@ -107,7 +144,7 @@ def analysis_graph_tool(args: dict, **kwargs) -> str:
     elif graph_type == "cycles":
         cycle_data = (
             sections.get("cycles") or
-            sections.get("4_graphs", {}).get("cycles") or
+            graphs.get("cycles") or
             report.get("cycles") or
             {}
         )

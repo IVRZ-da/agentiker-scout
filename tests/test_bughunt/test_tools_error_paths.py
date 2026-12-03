@@ -1514,8 +1514,12 @@ class TestBugHuntScanWithFindings:
         for key in list(sys.modules.keys()):
             if "scout.bughunt.bughunt_tools" in key:
                 del sys.modules[key]
-        sys.modules["bughunt_scanrunner"] = mock_runner
-        sys.modules["scout.bughunt.bughunt_scanrunner"] = mock_runner
+        # R8: ueber monkeypatch, damit der Mock am Testende verschwindet.
+        # Vorher blieb er in sys.modules und liess spaetere grep-Tests
+        # (test_grep_batch::test_legacy_run_grep_scan_stays_recursive) im
+        # selben Prozess ins Leere laufen.
+        monkeypatch.setitem(sys.modules, "bughunt_scanrunner", mock_runner)
+        monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_scanrunner", mock_runner)
 
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -1544,8 +1548,12 @@ class TestBugHuntScanWithFindings:
         mock_runner = MagicMock()
         mock_runner.batch_grep_scans.return_value = {"auto_findings": [], "manual_instructions": []}
         mock_runner.get_scan_summary.return_value = "No findings"
-        sys.modules["bughunt_scanrunner"] = mock_runner
-        sys.modules["scout.bughunt.bughunt_scanrunner"] = mock_runner
+        # R8: ueber monkeypatch, damit der Mock am Testende verschwindet.
+        # Vorher blieb er in sys.modules und liess spaetere grep-Tests
+        # (test_grep_batch::test_legacy_run_grep_scan_stays_recursive) im
+        # selben Prozess ins Leere laufen.
+        monkeypatch.setitem(sys.modules, "bughunt_scanrunner", mock_runner)
+        monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_scanrunner", mock_runner)
 
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -1578,8 +1586,12 @@ class TestBugHuntScanWithFindings:
             "manual_instructions": [],
         }
         mock_runner.get_scan_summary.return_value = "1 finding skipped"
-        sys.modules["bughunt_scanrunner"] = mock_runner
-        sys.modules["scout.bughunt.bughunt_scanrunner"] = mock_runner
+        # R8: ueber monkeypatch, damit der Mock am Testende verschwindet.
+        # Vorher blieb er in sys.modules und liess spaetere grep-Tests
+        # (test_grep_batch::test_legacy_run_grep_scan_stays_recursive) im
+        # selben Prozess ins Leere laufen.
+        monkeypatch.setitem(sys.modules, "bughunt_scanrunner", mock_runner)
+        monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_scanrunner", mock_runner)
 
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,

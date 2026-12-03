@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3273%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3308%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.30
+**Version:** 0.6.31
 
-**Tests:** 3273 tests
+**Tests:** 3308 tests
 
 **Tools (50):**
 
@@ -155,6 +155,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.31] — 2026-12-04
+
+### Runde 8, Welle 2 — 13 P3 (plus Testisolation und D-12-Rest)
+
+**R8-C-03/04/05/06 — grep und regex.** `\x`/`\u`-Escapes laufen wie `\s`/`\S`
+ueber den Einzelpfad; grep ist die Referenz, der `re`-Nachfilter erfindet keine
+0 Treffer mehr. PCRE-Muster (`(?i)…`) erkennt `grep_batch` selbst und faehrt sie
+ueber `regex_batch` — vorher lieferte dieselbe Suche 0 Treffer, waehrend
+`regex_batch` 2 fand; ein nicht uebersetzbares Muster meldet `invalid_pattern`.
+`grep -Z` trennt Pfad und Zeile am NUL-Byte, damit ein Dateiname mit Doppelpunkt
+(`a:1:b.txt`) nicht mehr zerschnitten wird (einmaliger Fallback ohne `-Z` fuer
+aeltere greps). `regex_scan` setzt bei der 200er-Grenze `max_matches`, statt die
+Kappung zu verschweigen.
+
+**R8-D-04/05 — research-Normalisierung.** `findings[].sources` als String wird
+zur Ein-Element-Liste statt zeichenweise zerlegt (`"a, b"` wird gesplittet,
+Nicht-Strings werden `[]`). `findings` als Dict wird zur Ein-Element-Liste, ein
+blanker/muellhafter Wert landet in `warnings`/`dropped` der Antwort — vorher
+meldete der Handler `completed` mit `findings_count: 0` und ohne Hinweis.
+
+
 ## [0.6.30] — 2026-12-03
 
 ### Runde 8, Welle 1 — 12 P2 (plus vier kleine Nachbarn)
@@ -192,24 +213,6 @@ der Host-Validator sie durchliess. Geprueft wird jetzt gegen die Union (Tippfehl
 wie `severty` bleiben Fehler, Enum-Werte weiter je Ziel-Op). kwargs-Aufrufe
 uebernehmen Pflichtfelder — vorher waren 41 Ops in dieser Form unerreichbar;
 Host-Injektionen (`parent_agent`, `session_id=local-*`) bleiben ausgeschlossen.
-
-
-## [0.6.28] — 2026-12-03
-
-### Runde 6 — 4 P1 und 27 P2 aus dem Runde-5-Report
-
-**R5-01 — die YAML-Bibliothek ist jetzt im Repo.** `data/` stand in
-`.gitignore`; ein frischer Checkout hatte 47 failed + 105 errors und die
-Framework-Detection verlor 695 von 734 Detektoren (still, nur eine Log-Warnung).
-`data/patterns/` und `data/rules/` sind Quellcode, ignoriert werden nur
-`data/sessions|plans|results`. Neu: `tests/test_data_library.py` haelt Dateien
-UND Detektorzahl fest.
-
-**R5-02 — `items` wird wie `enum` gemergt.** `namespaces.py` kopierte `items`
-vom ersten Op; `analysis.security` bewarb dadurch das Enum von `deadcode`
-(`imports/functions/errors/all`), und der einzige wirksame Wert
-(`vulnerabilities`) fehlte. Gemessen: `kinds=['functions']` → 0 Funde bei zwei
-echten Vulnerabilities. Bei Konflikt faellt `items` jetzt weg.
 
 
 <!-- END README_AUTO -->

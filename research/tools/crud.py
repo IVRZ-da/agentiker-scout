@@ -275,33 +275,59 @@ def _enforce_max_results() -> None:
 # research_save
 # ---------------------------------------------------------------------------
 
-def _normalize_findings(findings) -> list[dict]:
-    """Findings auf ``{"finding": str, "sources": [str]}`` bringen.
+def _normalize_findings_report(findings) -> tuple[list[dict], list[str]]:
+    """Findings normalisieren — und melden, was verworfen wurde (R8-D-05).
 
-    Akzeptiert Liste, JSON-String und Einzel-Strings. Als Text wird das erste
-    gefuellte Feld aus finding/title/description/detail/text genommen — Modelle
-    liefern fast immer ``title``/``detail``, was vorher zu leeren Findings und
-    einem Export ohne Inhalte fuehrte.
+    Ein einzelnes Finding-Dict wird als Ein-Element-Liste behandelt, ein
+    nicht-leerer String als ein Finding. Nur wirklich Leeres/unbrauchbares
+    verschwindet — dann aber mit Warnung, damit die Antwort nicht still
+    ``completed`` mit ``findings_count: 0`` meldet.
     """
+    warnings: list[str] = []
     if isinstance(findings, str):
+        text = findings.strip()
+        if not text:
+            warning = "findings ignoriert: leerer String"
+            logger.warning("research_save: %s", warning)
+            return [], [warning]
         try:
-            findings = json.loads(findings)
-        except (json.JSONDecodeError, TypeError):
-            findings = []
+            findings = json.loads(text)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return [{"finding": text, "sources": []}], []
+    if isinstance(findings, dict):
+        findings = [findings]
     if not isinstance(findings, list):
-        return []
+        warnings.append(f"findings ignoriert: Typ {type(findings).__name__}")
+        logger.warning("research_save: %s", warnings[-1])
+        return [], warnings
     normalized: list[dict] = []
-    for f in findings:
+    for idx, f in enumerate(findings):
         if isinstance(f, dict):
             text = (f.get("finding") or f.get("title") or f.get("description")
                     or f.get("detail") or f.get("text") or "")
             normalized.append({
                 "finding": str(text),
-                "sources": [str(s) for s in (f.get("sources") or [])],
+                # R8-D-04: `sources` als String wurde zeichenweise zerlegt
+                # ("https://x" -> 17 Ein-Buchstaben-Quellen). Dieselbe
+                # Normalisierung wie bei `tags` (R7-26): String/Liste -> Liste
+                # von Strings, Komma trennt, Nicht-Strings fallen weg.
+                "sources": _normalize_tags(f.get("sources")),
             })
         elif isinstance(f, str):
-            normalized.append({"finding": f, "sources": []})
-    return normalized
+            if f.strip():
+                normalized.append({"finding": f, "sources": []})
+            else:
+                warnings.append(f"findings[{idx}]: leerer String ignoriert")
+        else:
+            warnings.append(f"findings[{idx}]: Typ {type(f).__name__} ignoriert")
+    for warning in warnings:
+        logger.warning("research_save: %s", warning)
+    return normalized, warnings
+
+
+def _normalize_findings(findings) -> list[dict]:
+    """Nur die Liste — Rueckwaertskompatibilitaet fuer bestehende Aufrufer."""
+    return _normalize_findings_report(findings)[0]
 
 
 def _as_relevance(value, default: float = 0.5) -> float:
@@ -358,7 +384,9 @@ def research_save(args: dict, **kwargs) -> str:
         return _err("status muss 'completed', 'partial' oder 'failed' sein")
 
     # findings als natives Array (Abwärtskompatibel: auch JSON-String)
-    findings = _normalize_findings(args.get("findings", []))
+    # R8-D-05: Dict/String werden nicht mehr still verworfen; was wegfaellt,
+    # steht als `warnings`/`dropped` in der Antwort.
+    findings, findings_warnings = _normalize_findings_report(args.get("findings", []))
 
     # sources als natives Array (Abwärtskompatibel: auch JSON-String)
     sources = _as_item_list(args.get("sources", []))
@@ -415,6 +443,9 @@ def research_save(args: dict, **kwargs) -> str:
         "depth": result["depth"],
         "findings_count": len(findings),
         "sources_count": len(sources),
+        # R8-D-05: nichts verschwindet still — Anzahl + Begruendung.
+        "dropped": len(findings_warnings),
+        "warnings": findings_warnings,
         "instruction": (
             f"Ergebnisse gespeichert (ID: {research_id}). Die Zusammenfassung wird beim "
             f"Session-Ende automatisch ins lokale fts5-memory geschrieben (scope='research').\n"

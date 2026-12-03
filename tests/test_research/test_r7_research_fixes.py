@@ -235,12 +235,18 @@ def test_status_zero_is_an_error_not_ok(monkeypatch):
     assert page.error
 
 
-def test_missing_status_in_existing_metadata_is_error(monkeypatch):
-    """metadata da, statusCode fehlt -> kein stilles OK."""
+def test_missing_status_in_existing_metadata_is_ok(monkeypatch):
+    """R8-D-06: metadata da, ``statusCode`` fehlt -> Seite war geladen (200).
+
+    Der alte Test verlangte hier 0/Fehler, obwohl die Seite Inhalt hatte und
+    ``metadata={}`` schon immer 200 ergab. Firecrawl laesst ``statusCode`` je
+    nach Version weg — eine geladene Seite darf kein Fehler sein.
+    """
     page = _scrape(monkeypatch, {"markdown": "Inhalt",
                                  "metadata": {"title": "ohne Status"}})
-    assert page.status == 0
-    assert page.ok is False
+    assert page.status == 200
+    assert page.ok is True
+    assert page.error == ""
 
 
 def test_numeric_string_status_is_parsed(monkeypatch):

@@ -280,7 +280,7 @@ class TestDeadcodeTool:
             patch(f"{MOD}._try_create_bughunt_finding"),
         ):
             data = json.loads(
-                analysis_deadcode_tool({"path": str(project), "kinds": ["imports"]})
+                analysis_deadcode_tool({"path": str(project), "kinds": ["code-quality"]})
             )
 
         assert data["findings"]["shared_patterns"] == shared["pattern_matches"]

@@ -96,11 +96,15 @@ def regex_batch(
         stehen mit leerer Liste drin.
 
     ``status`` (optional, out): ``pattern_id → "timeout"|"missing_path"|
-    "unreadable"|"slow_pattern"|"line_truncated"|"invalid_pattern"``.
+    "unreadable"|"slow_pattern"|"line_truncated"|"invalid_pattern"|
+    "max_matches"``.
     C8: ohne Deadline lief ein backtracking-intensives Muster unbegrenzt, und
     ein Abbruch war von "nichts gefunden" nicht zu unterscheiden.
     R5-45: ein Muster, das ``re`` nicht kompiliert, wird nie ausgefuehrt —
     ``invalid_pattern`` trennt das von einem echten Nullbefund.
+    C-06: ``max_matches`` heisst "die Liste ist gekappt" — der Aufrufer darf
+    sie nicht als vollstaendige Antwort lesen (grep liefert in derselben Lage
+    alle Treffer).
     """
     results: dict[str, list[dict]] = {}
     usable: list[tuple[dict, re.Pattern]] = []
@@ -192,6 +196,10 @@ def regex_batch(
                 break
             pattern_id = pattern["pattern_id"]
             if len(results[pattern_id]) >= max_matches:
+                # C-06: die Liste ist gekappt, nicht vollstaendig. Ohne Status
+                # las der Aufrufer "genau max_matches Treffer".
+                if status is not None:
+                    status.setdefault(pattern_id, "max_matches")
                 continue
             glob_check = globs[pattern_id]
             if glob_check is not None and not glob_check(path):
@@ -214,6 +222,10 @@ def regex_batch(
                 if len(results[pattern_id]) >= max_matches:
                     logger.info("regex_scan: %s bei %d Treffern abgeschnitten",
                                 pattern_id, max_matches)
+                    # C-06: Kappung sichtbar machen — "weiter als 200" ist eine
+                    # andere Aussage als "genau 200".
+                    if status is not None:
+                        status.setdefault(pattern_id, "max_matches")
                     break
 
     # Kein Glob-Netz in dieser Engine: hier gibt es keinen Vorfilter, also

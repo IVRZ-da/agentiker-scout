@@ -66,6 +66,16 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
     if not report_a or not report_b:
         return fmt_err("Both report_a and report_b are required")
 
+    # R8-D-12: Der Aufrufer schickt die Reports oft als JSON-String (Ergebnis
+    # eines vorherigen analysis_*-Calls). Ohne Parsen starb der Handler an
+    # `str.items()`/`str.get()`.
+    from .graph_patterns import _coerce_report
+
+    report_a, err_a = _coerce_report(report_a)
+    report_b, err_b = _coerce_report(report_b)
+    if report_a is None or report_b is None or err_a or err_b:
+        return fmt_err(err_a or err_b or "report fehlt")
+
     diff_result: Dict[str, Any] = {
         "tool": "analysis_diff",
         "scope": scope or f"{report_a.get('tool', '?')} vs {report_b.get('tool', '?')}",

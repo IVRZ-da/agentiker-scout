@@ -171,7 +171,8 @@ class TestSecurityScanIntegration:
             )
 
         assert data["findings"]["orphaned_errors"] == [{"file": "a.py"}]
-        assert data["summary"]["errors_scanned"] == 0
+        # Liste ist eine gueltige Fundliste -> wird jetzt mitgezaehlt (D-10).
+        assert data["summary"]["errors_scanned"] == 1
 
     def test_security_patterns_from_json_string(self, project: Path) -> None:
         payload = json.dumps([{"id": "v1"}, {"id": "v2"}])
@@ -233,7 +234,9 @@ class TestSecurityScanIntegration:
             ) as scan,
         ):
             data = json.loads(
-                analysis_security_tool({"path": str(project), "kinds": ["errors"]})
+                analysis_security_tool(
+                    {"path": str(project), "kinds": ["vulnerabilities"]}
+                )
             )
 
         assert data["findings"]["shared_patterns"] == shared["pattern_matches"]
@@ -334,8 +337,10 @@ class TestSecurityScanIntegration:
                 analysis_security_tool({"path": str(project), "kinds": ["errors"]})
             )
 
+        # D-10: unerwarteter Typ ist kein Fund, wird aber als Fehler
+        # ausgewiesen statt an len() zu scheitern.
         assert data["status"] == "ok"
-        assert "has no len()" in data["summary"]["error"]
+        assert any("unerwarteter Ergebnistyp" in json.dumps(e) for e in data["errors"])
 
     def test_invalid_path_returns_error(self) -> None:
         data = json.loads(analysis_security_tool({"path": "../escape"}))

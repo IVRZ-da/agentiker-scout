@@ -1,5 +1,55 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.31] — 2026-12-04
+
+### Runde 8, Welle 2 — 13 P3 (plus Testisolation und D-12-Rest)
+
+**R8-C-03/04/05/06 — grep und regex.** `\x`/`\u`-Escapes laufen wie `\s`/`\S`
+ueber den Einzelpfad; grep ist die Referenz, der `re`-Nachfilter erfindet keine
+0 Treffer mehr. PCRE-Muster (`(?i)…`) erkennt `grep_batch` selbst und faehrt sie
+ueber `regex_batch` — vorher lieferte dieselbe Suche 0 Treffer, waehrend
+`regex_batch` 2 fand; ein nicht uebersetzbares Muster meldet `invalid_pattern`.
+`grep -Z` trennt Pfad und Zeile am NUL-Byte, damit ein Dateiname mit Doppelpunkt
+(`a:1:b.txt`) nicht mehr zerschnitten wird (einmaliger Fallback ohne `-Z` fuer
+aeltere greps). `regex_scan` setzt bei der 200er-Grenze `max_matches`, statt die
+Kappung zu verschweigen.
+
+**R8-D-04/05 — research-Normalisierung.** `findings[].sources` als String wird
+zur Ein-Element-Liste statt zeichenweise zerlegt (`"a, b"` wird gesplittet,
+Nicht-Strings werden `[]`). `findings` als Dict wird zur Ein-Element-Liste, ein
+blanker/muellhafter Wert landet in `warnings`/`dropped` der Antwort — vorher
+meldete der Handler `completed` mit `findings_count: 0` und ohne Hinweis.
+
+**R8-D-06/07/08 — fetcher.** Ein fehlender `statusCode` bedeutet „Seite
+geladen" (200); vorher galt eine geladene Seite als Fehler, waehrend leere
+metadata 200 ergab — ein Alt-Test schrieb das fest und ist korrigiert.
+`_post` klassifiziert die Ursache (`http_404`, `http_503`, `timeout`,
+`bad_json`, `no_answer`) und gibt sie als `Page.reason` mit; 404, Timeout und
+kaputtes JSON sind nicht mehr ununterscheidbar. Das Zeitbudget je URL ist
+begrenzt (`DEFAULT_TIMEOUT` 8 s, `DEFAULT_BUDGET` 20 s, per
+`SCOUT_FIRECRAWL_BUDGET` aenderbar), Retries laufen nur bei Timeout/429/5xx und
+werden auf das Restbudget gekappt: im Fehlerfall 20 s statt 77,5 s, im
+Erfolgsfall unveraendert ein Request.
+
+**R8-D-09/10/11/12 — analysis.** `analysis_deadcode` faehrt den Shared-Pattern-
+Scan nur noch bei `kinds` in {code-quality, all}; `analysis_security` nur bei
+{vulnerabilities, all} und trennt Funde von Fehler-/Status-Dicts (die landen in
+`report["errors"]`, `vulnerabilities_found` zaehlt nur echte Funde). `persist`
+in `analysis_security`/`analysis_performance` speichert jetzt wirklich (vorher
+No-Op). `analysis_graph` **und** `analysis_diff` parsen ein `report` als
+JSON-String, statt an `str.get()` zu sterben; ein kaputtes JSON liefert eine
+klare Meldung.
+
+**Testisolation.** Drei Scan-Tests in `test_tools_error_paths.py` setzten
+`sys.modules["scout.bughunt.bughunt_scanrunner"]` ohne Restore; im selben
+Prozess lief `test_grep_batch::test_legacy_run_grep_scan_stays_recursive`
+danach ins Leere. Sie nutzen jetzt `monkeypatch.setitem`.
+
+**Tests.** Neu: `tests/test_r8_grep_p3.py` (8), `tests/test_r8_research_p3.py`
+(21), `tests/test_r8_analysis_p3.py` (6). Zwei Alt-Tests schrieben den
+D-06- bzw. den kinds-Fehler fest und sind korrigiert. Suite: 3267 passed,
+41 skipped.
+
 ## [0.6.30] — 2026-12-03
 
 ### Runde 8, Welle 1 — 12 P2 (plus vier kleine Nachbarn)

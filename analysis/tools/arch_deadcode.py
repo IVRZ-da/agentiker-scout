@@ -167,19 +167,22 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
         except Exception as e:
             report["findings"]["orphaned_errors_error"] = str(e)
 
-    # Shared Pattern Scans (P3) — Code-Quality Patterns
-    try:
-        from .base import _run_shared_pattern_scans
-        shared = _run_shared_pattern_scans(
-            path=path,
-            kinds=["code-quality"],
-        )
-        if shared.get("pattern_matches"):
-            report["findings"]["shared_patterns"] = shared["pattern_matches"]
-            report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
-            report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
-    except Exception as e:
-        logger.debug("shared pattern scan skipped: %s", e)
+    # Shared Pattern Scans (P3) — Code-Quality Patterns.
+    # Nur bei angefordertem code-quality: der Scan ist teuer (im Selbstlauf
+    # 304 Treffer) und `kinds` muss den Report bestimmen (D-09).
+    if "code-quality" in kinds or "all" in kinds:
+        try:
+            from .base import _run_shared_pattern_scans
+            shared = _run_shared_pattern_scans(
+                path=path,
+                kinds=["code-quality"],
+            )
+            if shared.get("pattern_matches"):
+                report["findings"]["shared_patterns"] = shared["pattern_matches"]
+                report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
+                report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
+        except Exception as e:
+            logger.debug("shared pattern scan skipped: %s", e)
 
     # 3. Code Duplicates
     if "all" in kinds or "code-quality" in kinds:

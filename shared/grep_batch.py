@@ -161,24 +161,38 @@ def _glob_match(path: str, root: str, glob: str) -> bool:
 
 
 _GREP_LINE = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<content>.*)$")
+#: Rest nach dem NUL-Trenner von ``grep -Z``: ``zeile:inhalt``.
+_GREP_LINE_NUL = re.compile(r"^(?P<line>\d+):(?P<content>.*)$")
 
 
 def _parse_grep_line(line: str) -> dict | None:
-    """``pfad:zeile:inhalt`` → dict.
+    """``pfad:zeile:inhalt`` → dict. Seit C-05 auch ``pfad\\0zeile:inhalt``.
 
-    Regex statt ``split(":")``: Pfade duerfen Doppelpunkte enthalten, und der
+    RowBox statt ``split(":")``: Pfade duerfen Doppelpunkte enthalten, und der
     Inhalt auch — nur die erste ``:zahl:``-Folge trennt.
+
+    C-05: Diese Heuristik ist bei ``a:1:b.txt:1:x`` mehrdeutig (``file="a"``,
+    ``line=1``) — sie bleibt nur der Rueckfall fuer grep ohne ``-Z``. Der
+    Normalfall laeuft mit ``-Z``: grep setzt ein NUL nach dem Dateinamen, die
+    Zerlegung ist dann eindeutig.
 
     ``_raw`` ist der ungekuerzte, ungestrippte Inhalt: gematcht wird gegen ihn
     (sonst gehen Treffer hinter Spalte 300 und Whitespace-Anker verloren),
     ausgeliefert wird nur ``match`` (gestrippt, 300 Zeichen).
     """
-    match = _GREP_LINE.match(line)
-    if match is None:
-        return None
+    if "\0" in line:
+        name, _, rest = line.partition("\0")
+        match = _GREP_LINE_NUL.match(rest)
+        if not name or match is None:
+            return None
+    else:
+        match = _GREP_LINE.match(line)
+        if match is None:
+            return None
+        name = match.group("file")
     content = match.group("content")
     return {
-        "file": match.group("file"),
+        "file": name,
         "line": int(match.group("line")),
         "match": content.strip()[:300],
         "_raw": content,
@@ -200,6 +214,9 @@ def _parse_grep_line(line: str) -> dict | None:
 #:   ``\z``             dito (``re`` wirft ``bad escape``); grep liest literales ``z``
 #:   ``\A`` / ``\Z``    grep liest literales ``A``/``Z``, ``re`` Anker — der
 #:                      Nachfilter erfand dort Treffer, die grep nie findet (R5-46)
+#:   ``\x`` / ``\u``    (C-03) grep liest ``\x41`` literal als ``x41``, ``re``
+#:                      als Zeichen ``A`` — grep traf ``x41 hexlit``, der
+#:                      Nachfilter warf die Zeile weg (0 Treffer, kein Status)
 #:
 #: Bewusst wieder enthalten: ``\s``/``\S`` (R7-30). Sie stimmen gegen ASCII-
 #: Leerraum ueberein, aber ``re`` kennt zusaetzlich Unicode-Leerraum (NBSP
@@ -207,7 +224,7 @@ def _parse_grep_line(line: str) -> dict | None:
 #: Der Preis ist der Einzellauf dieser Muster (R5-09 hatte sie aus
 #: Performance-Gruenden entfernt); Korrektheit geht vor 27 Subprozessen.
 _ERE_ONLY_MARKERS = ("[[", "\\d", "\\D", "\\s", "\\S", "\\<", "\\>", "\\p{", "\\P{",
-                     "\\z", "\\A", "\\Z")
+                     "\\z", "\\A", "\\Z", "\\x", "\\u")
 
 
 def _ere_only(query: str) -> bool:
@@ -221,6 +238,22 @@ def _ere_only(query: str) -> bool:
     ``_ERE_ONLY_MARKERS``).
     """
     return any(marker in query for marker in _ERE_ONLY_MARKERS)
+
+
+def _is_pcre(query: str) -> bool:
+    """True, wenn das Muster PCRE-Konstrukte enthaelt, die grep nicht kennt (C-04).
+
+    ``(?i)``, ``(?=…)``, ``(?!…)``, ``(?P<…>)`` kompilieren in Python-``re``,
+    ``grep -E`` liest sie dagegen literal (rc=1 mit Warnung "? am Anfang des
+    Ausdrucks") — der Lauf lieferte 0 Treffer ohne Status. Dieselbe Erkennung
+    benutzt ``bughunt_scanrunner`` (``"(?" in scan_query``) vor dem grep-Lauf;
+    hier laeuft das Muster stattdessen ueber ``regex_batch``.
+
+    Auch ein escaped ``\\(\\?`` oder ein ``[?(]``-Zeichenpaar landen dadurch in
+    der Python-Engine — dort bedeuten sie dasselbe, es kostet nur einen
+    anderen Pfad, keine falsche Antwort.
+    """
+    return "(?" in query
 
 
 def _chunks(patterns: list[dict], limit: int = MAX_PATTERN_CHARS) -> list[list[dict]]:
@@ -299,9 +332,36 @@ def _unreadable_paths(stderr: str) -> list[str]:
     return found
 
 
+def _null_flag_index(cmd: list[str]) -> int:
+    """Index des grep-Flags, das ``Z`` enthaelt (``-RnIEHZ``), sonst ``-1``.
+
+    Nur Flags **vor** ``-e`` zaehlen: ein Muster, das selbst wie ``-Z``
+    aussieht, steht dahinter und ist keine Option (C15).
+    """
+    try:
+        end = cmd.index("-e")
+    except ValueError:
+        end = len(cmd)
+    for index, arg in enumerate(cmd[:end]):
+        if arg.startswith("-") and not arg.startswith("--") and "Z" in arg[1:]:
+            return index
+    return -1
+
+
+def _without_null_flag(cmd: list[str]) -> list[str]:
+    """Kopie des Kommandos ohne ``Z`` im Flag (Rueckfall ohne ``grep -Z``)."""
+    index = _null_flag_index(cmd)
+    if index < 0:
+        return list(cmd)
+    out = list(cmd)
+    out[index] = out[index].replace("Z", "", 1)
+    return out
+
+
 def _run_grep(cmd: list[str], timeout: int,
               queries: list[str] | None = None,
-              fixed_string: bool = False) -> tuple[list[str] | None, str]:
+              fixed_string: bool = False,
+              null_retry: bool = True) -> tuple[list[str] | None, str]:
     """Fuehrt grep aus → ``(zeilen, grund)``.
 
     ``zeilen is None`` bedeutet: grep hat den Ausdruck abgelehnt (Syntaxfehler).
@@ -339,6 +399,18 @@ def _run_grep(cmd: list[str], timeout: int,
         return [], "error"
 
     if proc.returncode == 2:
+        # C-05: "grep -Z" ist nicht ueberall vorhanden. Ohne die Option
+        # scheitert JEDER Lauf mit rc=2 — der Fehler saehe aus wie "keine
+        # Treffer". Erkennbar am Options-Fehler in stderr; dann einmal ohne
+        # -Z wiederholen, der Parser faellt auf die Doppelpunkt-Heuristik
+        # zurueck. Ein Berechtigungsfehler nennt "option" nicht und wird
+        # hier nicht wiederholt.
+        stderr_early = proc.stderr or ""
+        if (null_retry and not proc.stdout and _null_flag_index(cmd) >= 0
+                and "Z" in stderr_early and "option" in stderr_early.lower()):
+            logger.debug("grep kennt -Z nicht — Wiederholung ohne NUL-Flag")
+            return _run_grep(_without_null_flag(cmd), timeout, queries,
+                             fixed_string, null_retry=False)
         # C1: GNU grep kompiliert ALLE Muster, bevor es scannt — bei einem echten
         # Syntaxfehler ist stdout deshalb immer leer. Nicht-leeres stdout heisst
         # Datei-Fehler (unlesbar, verschwunden) und die Treffer bleiben gueltig.
@@ -402,11 +474,12 @@ def grep_batch(
         fehlen im Ergebnis nicht zwangslaeufig, sie haben dann eine leere Liste.
 
     ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``,
-    ``"unreadable"``, ``"invalid_glob"``, ``"partial"`` und
-    ``"glob_rejected_all:<n>"``. ``"partial"`` (C-01/C-02, 0.6.30) heisst: grep
-    hat Treffer geliefert (oder keine), aber mindestens ein Pfad im Baum war
-    nicht lesbar — die Liste ist ein Teilergebnis, keine vollstaendige Antwort.
-    Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
+    ``"unreadable"``, ``"invalid_glob"``, ``"partial"``,
+    ``"glob_rejected_all:<n>"`` und — fuer PCRE-Muster (C-04) —
+    ``"invalid_pattern"``/``"slow_pattern"``. ``"partial"`` (C-01/C-02, 0.6.30)
+    heisst: grep hat Treffer geliefert (oder keine), aber mindestens ein Pfad im
+    Baum war nicht lesbar — die Liste ist ein Teilergebnis, keine vollstaendige
+    Antwort. Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
     Letzteres ist das Netz gegen stilles Nichts-Finden: grep hat ``n`` Zeilen
     geliefert, der Glob-Filter hat alle verworfen. Eine leere Liste ist damit
     eindeutig "nichts gefunden", nicht "durch den Filter gefallen".
@@ -424,6 +497,7 @@ def grep_batch(
     usable: list[dict] = []
     compiled: dict[str, re.Pattern | None] = {}
     rejected: dict[str, int] = {}
+    pcre: list[dict] = []
 
     for pattern in patterns:
         pattern_id = pattern.get("pattern_id") or pattern.get("id") or ""
@@ -441,6 +515,17 @@ def grep_batch(
             if unfiltered is not None:
                 unfiltered[pattern_id] = True
             pattern = {**pattern, "scan_file_glob": ""}
+        if _is_pcre(query):
+            # C-04: grep -E kennt keine PCRE-Konstrukte. "(?i)secret" und
+            # "secret(?= )" kompilieren in Python-`re`, grep liest sie aber
+            # literal (rc=1 mit Warnung) — 0 Treffer ohne Status. Dieselbe
+            # Erkennung wie in bughunt_scanrunner: solche Muster laufen ueber
+            # die Python-Engine (regex_batch). Damit kommt auch ein Muster,
+            # das Python nicht uebersetzen kann, als `invalid_pattern` an
+            # statt als stille 0 Treffer.
+            pcre.append({**pattern, "pattern_id": pattern_id})
+            results.setdefault(pattern_id, [])
+            continue
         if _ere_only(query):
             # R4-18: laeuft einzeln, die Zuordnung braucht kein `re`. Ein
             # re.compile("[[:space:]]") wuerde nur eine FutureWarning loggen.
@@ -458,7 +543,7 @@ def grep_batch(
         results.setdefault(pattern_id, [])
         usable.append({**pattern, "pattern_id": pattern_id})
 
-    if not usable:
+    if not usable and not pcre:
         return results
 
     # C5: ein nicht existierendes Ziel lieferte fuer jedes Pattern rc=2 und damit
@@ -468,7 +553,7 @@ def grep_batch(
     single_file = os.path.isfile(project_root)
     if not os.path.isdir(project_root) and not single_file:
         logger.warning("grep batch: Projektpfad existiert nicht: %s", project_root)
-        for pattern in usable:
+        for pattern in usable + pcre:
             if status is not None:
                 status[pattern["pattern_id"]] = "missing_path"
         return results
@@ -476,9 +561,21 @@ def grep_batch(
         # C5: chmod 000 lieferte rc=2 mit leerem stdout -> "Syntaxfehler" ->
         # "Keine Treffer". Ein unlesbares Verzeichnis ist ein Fehler, kein Befund.
         logger.warning("grep batch: Projektpfad nicht lesbar: %s", project_root)
-        for pattern in usable:
+        for pattern in usable + pcre:
             if status is not None:
                 status[pattern["pattern_id"]] = "unreadable"
+        return results
+
+    if pcre:
+        # C-04: PCRE-Muster laufen ueber die Python-Engine — dieselbe, die
+        # ``scan_type="regex"`` benutzt. Der Aufrufer bekommt damit Treffer
+        # statt einer stillen 0 und im Fehlerfall `invalid_pattern`.
+        from scout.shared.regex_scan import regex_batch
+        logger.debug("grep batch: %d PCRE-Patterns via regex_batch", len(pcre))
+        for pid, hits in regex_batch(pcre, project_root, status=status).items():
+            results.setdefault(pid, []).extend(hits)
+
+    if not usable:
         return results
 
     # R4-18: ERE und Python-`re` sind nicht dieselbe Sprache. Muster mit
@@ -514,7 +611,7 @@ def grep_batch(
     def _run_single(pattern: dict, flags: tuple, root: str) -> None:
         """Ein Pattern allein fahren; die Zeilen gehoeren ihm (R4-18)."""
         query = pattern["scan_query"]
-        cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags(),
+        cmd = ["grep", "-RnIEHZ", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
         lines, reason = _run_grep(cmd, timeout, [query])
         if reason in ("timeout", "error", "partial"):
@@ -529,7 +626,7 @@ def grep_batch(
             return
         if lines is None:
             # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
-            fixed = ["grep", "-RnIFH", *flags, *build_exclude_flags(),
+            fixed = ["grep", "-RnIFHZ", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
             lines, reason = _run_grep(fixed, timeout, fixed_string=True)
             if reason in ("timeout", "error", "partial"):
@@ -562,7 +659,11 @@ def grep_batch(
             # als BRE, wo "(" und "|" literal sind — C009 und Verwandte trafen
             # dadurch nie. Muster, die ERE nicht kompiliert (z.B. "eval("),
             # laufen unten einzeln und notfalls als Fixed-String.
-            cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags()]
+            # ``-Z`` (C-05): NUL nach dem Dateinamen — nur so bleibt ein Pfad
+            # mit Doppelpunkt (``a:1:b.txt``) eindeutig. Ohne die Option
+            # (nicht-GNU grep) wiederholt ``_run_grep`` den Lauf ohne -Z und
+            # der Parser faellt auf die Doppelpunkt-Heuristik zurueck.
+            cmd = ["grep", "-RnIEHZ", *flags, *build_exclude_flags()]
             for pattern in chunk:
                 cmd.extend(["-e", pattern["scan_query"]])
             # "--" schuetzt vor Pfaden, die wie eine Option beginnen (C15).

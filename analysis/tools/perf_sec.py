@@ -20,11 +20,44 @@ from typing import Any, Dict
 from .base import (
     _call_tool,
     _parallel_dispatch,
+    _persist_analysis,
     _validate_and_resolve_path,
     _validate_path,
 )
 
 logger = logging.getLogger("analysis")
+
+
+def _split_findings(value: Any) -> tuple[list, list]:
+    """Trennt echte Funde von Fehler-/Status-Antworten eines Sub-Tools.
+
+    Sub-Tools antworten bei Fehlern mit einem Dict wie
+    ``{"error": "Unknown tool: ..."}``. ``len()`` darauf zaehlte bisher die
+    Schluessel als Schwachstellen (D-10). Fehler-Dicts werden deshalb separat
+    zurueckgegeben und im Report unter ``errors`` ausgewiesen.
+    """
+    if isinstance(value, list):
+        return value, []
+    if isinstance(value, dict):
+        if value.get("error") or str(value.get("status", "")).lower() in {
+            "error", "failed", "failure"
+        }:
+            return [], [value]
+        for key in ("findings", "vulnerabilities", "results", "items", "errors"):
+            inner = value.get(key)
+            if isinstance(inner, list):
+                return inner, []
+        return [], []
+    if isinstance(value, str):
+        return ([value] if value.strip() else []), []
+    if value is None:
+        return [], []
+    # Unerwarteter Typ (z.B. int aus einem kaputten Tool): nicht als Fund
+    # zaehlen, aber auch nicht stillschweigend verwerfen.
+    return [], [{
+        "error": f"unerwarteter Ergebnistyp: {type(value).__name__}"
+    }]
+
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +70,7 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     from scout._fmt import fmt_err, fmt_ok
 
     path = args.get("path", "")
-    args.get("persist", True)
+    persist = args.get("persist", True)
 
     error = _validate_path(path)
     if error:
@@ -88,6 +121,14 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
         logger.warning("performance analysis error: %s", e)
         report["summary"]["error"] = str(e)
 
+    # D-11: persist war hier ein No-Op (verworfener args.get-Aufruf). Schema
+    # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
+    if persist:
+        _persist_analysis("performance", report, {
+            "path": path,
+            "finding_count": report.get("findings", {}).get("hot_path_count", 0),
+        })
+
     return fmt_ok(report)
 
 
@@ -102,7 +143,7 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
 
     path = args.get("path", "")
     kinds = args.get("kinds", ["all"])
-    args.get("persist", True)
+    persist = args.get("persist", True)
 
     error = _validate_path(path)
     if error:
@@ -118,16 +159,17 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
         "findings": {},
         "summary": {"errors_scanned": 0, "vulnerabilities_found": 0},
     }
+    errors: list[Any] = []
 
     try:
         if "errors" in kinds or "all" in kinds:
             err_result = _call_tool("code_search_by_error", path=path)
             if err_result:
-                if isinstance(err_result, dict) and err_result.get("errors"):
-                    report["findings"]["orphaned_errors"] = err_result["errors"]
-                    report["summary"]["errors_scanned"] = len(err_result["errors"])
-                else:
-                    report["findings"]["orphaned_errors"] = err_result
+                items, errs = _split_findings(err_result)
+                if items:
+                    report["findings"]["orphaned_errors"] = items
+                    report["summary"]["errors_scanned"] = len(items)
+                errors.extend(errs)
 
         if "vulnerabilities" in kinds or "all" in kinds:
             try:
@@ -139,45 +181,62 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                 if sev_result:
                     if isinstance(sev_result, str):
                         sev_result = json.loads(sev_result)
-                    report["findings"]["security_patterns"] = sev_result
+                    items, errs = _split_findings(sev_result)
+                    if items:
+                        report["findings"]["security_patterns"] = items
+                    errors.extend(errs)
             except Exception as e:
                 logger.info("security pattern scan skipped: %s", e)
+                errors.append({"error": f"security pattern scan failed: {e}"})
 
-        # Shared Pattern Scans (P3)
-        try:
-            from .base import _run_shared_pattern_scans
-            shared = _run_shared_pattern_scans(
-                path=path,
-                kinds=["security"],
-            )
-            if shared.get("pattern_matches"):
-                report["findings"]["shared_patterns"] = shared["pattern_matches"]
-                report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
-                report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
-        except Exception as e:
-            logger.debug("shared pattern scan skipped: %s", e)
+            # Shared Pattern Scans (P3) — Security Patterns.
+            # Nur bei vulnerabilities/all: kinds muss den Report bestimmen,
+            # sonst kamen bei kinds=["errors"] 99 Zusatzbefunde (D-10).
+            try:
+                from .base import _run_shared_pattern_scans
+                shared = _run_shared_pattern_scans(
+                    path=path,
+                    kinds=["security"],
+                )
+                if shared.get("pattern_matches"):
+                    report["findings"]["shared_patterns"] = shared["pattern_matches"]
+                    report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
+                    report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
+            except Exception as e:
+                logger.debug("shared pattern scan skipped: %s", e)
 
-        # code_security_scan Integration (code_intel Plugin)
-        if "vulnerabilities" in kinds or "all" in kinds:
+            # code_security_scan Integration (code_intel Plugin)
             try:
                 sec_result = _call_tool("code_security_scan", path=path, severity="all")
                 if sec_result:
                     if isinstance(sec_result, str):
                         sec_result = json.loads(sec_result)
-                    if isinstance(sec_result, dict) and sec_result.get("findings"):
-                        report["findings"]["vulnerability_scan"] = sec_result["findings"]
-                        report["summary"]["vulnerability_scan_count"] = len(sec_result["findings"])
+                    items, errs = _split_findings(sec_result)
+                    if items:
+                        report["findings"]["vulnerability_scan"] = items
+                        report["summary"]["vulnerability_scan_count"] = len(items)
+                    errors.extend(errs)
             except Exception as e:
                 logger.debug("code_security_scan skipped: %s", e)
 
-        report["summary"]["vulnerabilities_found"] = len(
-            report["findings"].get("orphaned_errors", [])
-        ) + len(report["findings"].get("security_patterns", [])) + len(
-            report["findings"].get("vulnerability_scan", [])
+        # Nur echte Fundlisten zaehlen; Fehler-Dicts landen in `errors` (D-10).
+        report["summary"]["vulnerabilities_found"] = sum(
+            len(_split_findings(report["findings"].get(key, []))[0])
+            for key in ("orphaned_errors", "security_patterns", "vulnerability_scan")
         )
+        if errors:
+            report["errors"] = errors
     except Exception as e:
         logger.warning("security analysis error: %s", e)
         report["summary"]["error"] = str(e)
+
+    # D-11: persist war ein No-Op (verworfener args.get-Aufruf). Schema
+    # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
+    if persist:
+        _persist_analysis("security", report, {
+            "path": path,
+            "finding_count": report["summary"].get("vulnerabilities_found", 0),
+        })
 
     return fmt_ok(report)
 

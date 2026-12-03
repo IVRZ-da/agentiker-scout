@@ -21,9 +21,14 @@ DEFAULT_BASE_URL = "http://127.0.0.1:3002"
 ENV_BASE_URL = "SCOUT_FIRECRAWL_URL"
 ENV_TIMEOUT = "SCOUT_FIRECRAWL_TIMEOUT"
 
-DEFAULT_TIMEOUT = 25.0
+DEFAULT_TIMEOUT = 8.0
 DEFAULT_RETRIES = 2
 BACKOFF_BASE = 1.5
+# Gesamtbudget pro URL (R8-D-08): die Retry-Kette kostete mit 25 s Timeout
+# 3x25 s + 2,5 s Backoff = 77,5 s pro URL. Jetzt deckelt eine Deadline die
+# Summe aller Versuche; der Timeout je Versuch wird auf das Restbudget gekappt.
+DEFAULT_BUDGET = 20.0
+ENV_BUDGET = "SCOUT_FIRECRAWL_BUDGET"
 
 
 def _as_float(value, default: float = 0.0) -> float:
@@ -57,12 +62,17 @@ def _status_from_metadata(meta: dict) -> tuple[int, str]:
     Sonderfall leere metadata (R5-23): Firecrawl liefert je nach Ziel gar
     keine — dann fehlt die Angabe, die Seite selbst war aber da. Das bleibt
     beim alten Verhalten (200), damit eine geladene Seite nicht als Fehler gilt.
+
+    R8-D-06: derselbe Fall, nur mit *nicht-leerer* metadata ohne ``statusCode``
+    (z. B. nur ``title``) — vorher 0/Fehler, obwohl die Seite geladen war.
+    Fehlend heisst jetzt ebenfalls 200; nur *explizit* ungueltige Werte
+    (``0``, ``"abc"``, ``bool``) bleiben Fehler.
     """
     if not meta:
         return 200, ""
     raw = meta.get("statusCode")
     if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return 0, "Firecrawl lieferte keinen HTTP-Status"
+        return 200, ""
     if isinstance(raw, bool):
         return 0, f"unlesbarer HTTP-Status: {raw!r}"
     try:
@@ -97,6 +107,10 @@ class Page:
     content: str = ""
     status: int = 0
     error: str = ""
+    # R8-D-07: Ursache maschinenlesbar ("" bei Erfolg, sonst z. B.
+    # "http_404", "timeout", "bad_json", "no_answer"). Bewusst ohne
+    # compare: die Gleichheit alter Tests bleibt unveraendert.
+    reason: str = field(default="", compare=False)
 
     @property
     def ok(self) -> bool:
@@ -110,7 +124,8 @@ class Page:
 
     def as_dict(self) -> dict:
         return {"url": self.url, "title": self.title, "status": self.status,
-                "chars": len(self.content), "error": self.error}
+                "chars": len(self.content), "error": self.error,
+                "reason": self.reason}
 
 
 @dataclass
@@ -124,9 +139,13 @@ class Fetcher:
     base_url: str = ""
     timeout: float = DEFAULT_TIMEOUT
     retries: int = DEFAULT_RETRIES
+    budget: float = DEFAULT_BUDGET
     search_fn: object | None = None
     scrape_fn: object | None = None
     calls: list[str] = field(default_factory=list)
+    # R8-D-07: letzter Fehlergrund von ``_post`` — Suchtreffer haben kein
+    # Page-Objekt, der Aufrufer soll trotzdem 404 von Timeout trennen koennen.
+    last_error: str = field(default="", compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.base_url:
@@ -134,6 +153,11 @@ class Fetcher:
         if self.timeout == DEFAULT_TIMEOUT:
             try:
                 self.timeout = float(os.environ.get(ENV_TIMEOUT, DEFAULT_TIMEOUT))
+            except ValueError:
+                pass
+        if self.budget == DEFAULT_BUDGET:
+            try:
+                self.budget = float(os.environ.get(ENV_BUDGET, DEFAULT_BUDGET))
             except ValueError:
                 pass
 
@@ -177,7 +201,11 @@ class Fetcher:
 
         data = self._post("/v1/scrape", {"url": url, "formats": ["markdown"]})
         if data is None:
-            return Page(url=url, error="keine Antwort")
+            # R8-D-07: Grund mitgeben (self.last_error aus _post), damit der
+            # Report 404 von Timeout/JSON-Fehler unterscheiden kann. Der
+            # Fehlertext bleibt aus Kompatibilitaetsgruenden gleich.
+            return Page(url=url, error="keine Antwort",
+                        reason=self.last_error or "no_answer")
 
         body = data.get("data") if isinstance(data, dict) else None
         if not isinstance(body, dict):
@@ -208,33 +236,72 @@ class Fetcher:
     # -- intern -----------------------------------------------------------
 
     def _post(self, path: str, payload: dict) -> dict | None:
+        """POST gegen Firecrawl; ``None`` plus ``self.last_error`` bei Fehler.
+
+        R8-D-07: Der Grund wird klassifiziert (``http_<code>``, ``timeout``,
+        ``bad_json``, ``no_answer``) und in ``self.last_error`` abgelegt —
+        vorher warfen alle Zweige nur ``None``, 404 und Timeout waren fuer den
+        Aufrufer ununterscheidbar.
+
+        R8-D-08: Gesamtbudget pro Aufruf (``self.budget``). Der Timeout je
+        Versuch ist auf das Restbudget gekappt, Retries gibt es nur bei
+        Timeout, 429 und 5xx — ein 4xx ist nicht wiederholbar. Damit kostet
+        ein toter Endpunkt hoechstens ``budget`` Sekunden statt 77,5 s.
+        """
         body = json.dumps(payload).encode("utf-8")
         url = f"{self.base_url}{path}"
+        deadline = time.monotonic() + max(1.0, float(self.budget))
+        reason = "no_answer"
         last_error = ""
+        self.last_error = ""
 
         for attempt in range(self.retries + 1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            attempt_timeout = max(0.5, min(self.timeout, remaining))
             request = urllib.request.Request(
                 url, data=body,
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
+                    try:
+                        data = json.loads(response.read().decode("utf-8"))
+                    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                        reason = "bad_json"
+                        self.last_error = reason
+                        logger.warning("firecrawl %s: ungueltiges JSON (%s)", path, exc)
+                        return None
+                    self.last_error = ""
+                    return data
             except urllib.error.HTTPError as exc:
+                reason = f"http_{exc.code}"
                 last_error = f"HTTP {exc.code}"
                 # 4xx ausser 429 sind nicht wiederholbar
                 if 400 <= exc.code < 500 and exc.code != 429:
                     logger.warning("firecrawl %s: %s (kein Retry)", path, last_error)
+                    self.last_error = reason
                     return None
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except TimeoutError as exc:
+                reason = "timeout"
                 last_error = f"{type(exc).__name__}: {exc}"
-            except json.JSONDecodeError as exc:
-                logger.warning("firecrawl %s: ungueltiges JSON (%s)", path, exc)
-                return None
+            except urllib.error.URLError as exc:
+                inner = getattr(exc, "reason", exc)
+                reason = "timeout" if isinstance(inner, TimeoutError) else "no_answer"
+                last_error = f"URLError: {inner}"
+            except OSError as exc:
+                reason = "no_answer"
+                last_error = f"{type(exc).__name__}: {exc}"
 
             if attempt < self.retries:
-                time.sleep(BACKOFF_BASE ** attempt)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(BACKOFF_BASE ** attempt, remaining))
 
-        logger.warning("firecrawl %s endgueltig fehlgeschlagen: %s", path, last_error)
+        self.last_error = reason
+        logger.warning("firecrawl %s endgueltig fehlgeschlagen (%s): %s",
+                       path, reason, last_error)
         return None
