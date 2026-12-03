@@ -71,13 +71,23 @@ def test_written_file_is_valid_json(bh):
     assert len(data["findings"]) == 1
 
 
-def test_unreadable_old_file_is_replaced_not_fatal(bh):
-    """Eine kaputte Altdatei (aus der Zeit vor dem Fix) darf das Speichern nicht blockieren."""
+def test_unreadable_old_file_blocks_save_instead_of_losing_it(bh):
+    """B-05 (Runde 8): eine kaputte Altdatei wird NICHT mehr still ueberschrieben.
+
+    Runde 7 schrieb hier "wird ersetzt, nicht fatal" fest — genau der
+    Datenverlust, den B-05 meldet: der Altbestand war nach dem Save weg.
+    Jetzt bricht ``save_session`` mit klarer Meldung ab, die Datei bleibt
+    byte-identisch und kann gerettet werden.
+    """
+    from scout.bughunt.core.persistence import SessionUnreadableError
+
     s = _session(bh, "broken")
-    (bh.SESSIONS_DIR / "broken.json").write_text('{"findings": [', encoding="utf-8")
-    bh.save_session(s)
-    data = json.loads((bh.SESSIONS_DIR / "broken.json").read_text(encoding="utf-8"))
-    assert data["session_id"] == "broken"
+    path = bh.SESSIONS_DIR / "broken.json"
+    path.write_text('{"findings": [', encoding="utf-8")
+    before = path.read_bytes()
+    with pytest.raises(SessionUnreadableError):
+        bh.save_session(s)
+    assert path.read_bytes() == before
 
 
 def test_lock_is_released_after_failed_save(bh, monkeypatch):

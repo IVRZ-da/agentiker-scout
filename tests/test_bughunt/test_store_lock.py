@@ -166,11 +166,20 @@ def test_legacy_findings_without_id_survive(bh):
 
 
 @pytest.mark.parametrize("garbage", ["[]", '"x"', "null", "42"])
-def test_non_object_json_is_replaced_not_fatal(bh, garbage):
-    (bh.SESSIONS_DIR / "junk.json").write_text(garbage, encoding="utf-8")
-    bh.save_session(_raw_session(bh, "junk"))
-    disk = json.loads((bh.SESSIONS_DIR / "junk.json").read_text(encoding="utf-8"))
-    assert disk["session_id"] == "junk"
+def test_non_object_json_blocks_save(bh, garbage):
+    """B-05 (Runde 8): Nicht-Objekt-JSON ist ein beschaedigter Bestand.
+
+    Runde 7 ersetzte ihn still ("not fatal"). Jetzt bricht save_session ab und
+    die Datei bleibt unveraendert — der Aufrufer entscheidet, ob er sie
+    verwirft (delete_session) oder rettet.
+    """
+    from scout.bughunt.core.persistence import SessionUnreadableError
+
+    path = bh.SESSIONS_DIR / "junk.json"
+    path.write_text(garbage, encoding="utf-8")
+    with pytest.raises(SessionUnreadableError):
+        bh.save_session(_raw_session(bh, "junk"))
+    assert path.read_text(encoding="utf-8") == garbage
 
 
 def test_scan_count_as_string_is_tolerated(bh):

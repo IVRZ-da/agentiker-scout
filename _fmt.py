@@ -11,14 +11,21 @@ from typing import Any
 
 
 def fmt_ok(data: dict[str, Any] | str, message: str | None = None) -> str:
-    """Success response with green status."""
+    """Success response with green status.
+
+    R8-04: ``ok`` traegt das Werkzeug-Verdikt, damit ein Datenstatus im
+    Nutzlast-Dict (``{"status": "failed"}`` bei ``research_save``) nicht mehr
+    die Huelle ueberschreibt und die Antwort als Werkzeugfehler erscheint.
+    """
     if isinstance(data, str):
-        return json.dumps({"status": "ok", "message": data}, ensure_ascii=False)
-    result: dict[str, Any] = {"status": "ok"}
+        return json.dumps({"status": "ok", "ok": True, "message": data}, ensure_ascii=False)
+    result: dict[str, Any] = {"status": "ok", "ok": True}
     if message:
         result["message"] = message
     if isinstance(data, dict):
         result.update(data)
+        # Auch wenn die Nutzlast "status" traegt: das Verdikt bleibt True.
+        result["ok"] = data.get("ok", True) if isinstance(data.get("ok"), bool) else True
     return json.dumps(result, ensure_ascii=False, default=str)
 
 def fmt_err(message: str, details: dict[str, Any] | None = None) -> str:
@@ -29,7 +36,7 @@ def fmt_err(message: str, details: dict[str, Any] | None = None) -> str:
     Ein Konsument, der ``error`` liest, sah bei jedem ``research_*``-Fehler
     einen leeren String. Beide Schluessel tragen jetzt denselben Text.
     """
-    result: dict[str, Any] = {"status": "error", "message": message, "error": message}
+    result: dict[str, Any] = {"status": "error", "ok": False, "message": message, "error": message}
     if details:
         result["details"] = details
     return json.dumps(result, ensure_ascii=False, default=str)
@@ -73,13 +80,32 @@ def fmt_json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
 
+#: Datenstatus eines Recherche-Records, der einen Fehlschlag bedeutet
+#: (A-04/B-08). Alles andere ist ein Erfolg des Werkzeugaufrufs.
+_RECORD_ERROR_STATES = frozenset({"error", "failed", "failure", "not_found"})
+
+
 def fmt_research_status(data: dict, title: str | None = None) -> str:
-    """Format research status with optional title."""
-    result = {"status": "ok"}
+    """Format research status with optional title.
+
+    A-04/B-08: ``status`` ist der *Datenstatus* des Recherche-Records. Frueher
+    ueberschrieb die Nutzlast das ``status: "ok"`` der Huelle, und
+    ``_is_error_result`` las genau dieses Feld als Werkzeug-Verdikt: ein
+    gespeicherter Record mit ``status="failed"`` galt als Werkzeugfehler (und
+    wurde nicht getrackt), ein ``not_found`` galt als Erfolg.
+
+    ``status`` bleibt als Datenstatus erhalten (Leser-Kompatibilitaet);
+    zusaetzlich traegt die Antwort ``record_status`` und ein eigenes
+    ``ok``-Feld, an dem die Fehlerklassifikation haengt.
+    """
+    result: dict[str, Any] = {"status": "ok"}
     if title:
         result["title"] = title
     if isinstance(data, dict):
         result.update(data)
+    record_status = str(result.get("status") or "").strip().lower()
+    result["record_status"] = record_status
+    result["ok"] = record_status not in _RECORD_ERROR_STATES
     return json.dumps(result, ensure_ascii=False, default=str)
 
 

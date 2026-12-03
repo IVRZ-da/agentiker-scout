@@ -1065,7 +1065,7 @@ class TestBugHuntPatternSubActions:
         assert result["skipped_count"] == 0
 
     def test_pattern_import_from_session_filtered(self, monkeypatch):
-        """import_from_session mit filter_pattern_id."""
+        """import_from_session mit pattern_id als Filter (R8: ersetzt filter_pattern_id)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
         s = BugHuntSession(project="/test")
@@ -1083,7 +1083,7 @@ class TestBugHuntPatternSubActions:
         result = _ok(bug_hunt_pattern({
             "action": "import_from_session",
             "session_id": s.session_id,
-            "filter_pattern_id": "S001",
+            "pattern_id": "S001",
         }))
         assert result["status"] == "ok"
         assert result["imported_count"] == 1

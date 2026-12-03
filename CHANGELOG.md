@@ -1,5 +1,82 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.30] — 2026-12-03
+
+### Runde 8, Welle 1 — 12 P2 (plus vier kleine Nachbarn)
+
+**R8-01/02/03 — Dispatcher-Vertrag.** Die Union-Pruefung aus R7-03 liess
+jeden Parameter zu, den irgendein Op kennt: 1452 fremde `(op,param)`-Paare
+kamen still durch, `bug_hunt_finding(path="…")` speicherte `file=""` und
+meldete `created: true`. Jetzt wird gegen das ZIEL-Op geprueft; ein fremder
+Parameter nennt seinen Besitzer-Op (`'path' gehoert zu op=scan`), Unbekanntes
+bleibt Fehler, `response_format` ist als Framework-Parameter ausgenommen.
+Die bewerbene Schema-Flaeche bleibt unveraendert (1668 Paare, davon 1452
+abgewiesen, 189 eigene akzeptiert, 0 stille Annahmen). `session_id` gilt
+immer als Host-Injektion — die Praefix-Heuristik `local-` entfaellt, sonst
+scheiterte `history` in Subagent-Sessions an einer fremden ID; wer eine
+bestimmte Hunt-Session meint, setzt sie im args-dict. Der „Erlaubt"-Text
+nennt die tatsaechliche Pruefmenge.
+
+**R8-04 — `status` nicht mehr doppelt belegt.** `fmt_research_status` liefert
+den Datenstatus unter `record_status` plus `ok`; `_is_error_result` liest
+`ok`, dann `record_status`, dann Legacy-`status`. Ein erfolgreicher
+`research_save(status="failed")` galt vorher als Werkzeugfehler, ein
+`not_found` als Erfolg.
+
+**R8-05/06/07/08/09 — bughunt-Kern.** `findings_count` normalisiert die
+Severity wie `severity_buckets` und zaehlt unbekannte Werte unter eigenem
+Schluessel: Markdown, JSON, `list`, `stats` und `close` nennen fuer dieselbe
+Session wieder dieselbe Zahl. `verified` bedeutet „bestaetigt, ungefixt" —
+es zaehlt offen und bleibt im Dedupe; vorher war ein verifizierter Fehler in
+jedem offenen Zaehler unsichtbar und per Re-Scan nicht neu anlegbar.
+Der Merge fuehrt Felder zusammen statt den Zwilling zu verwerfen: Severity
+hebt auf den schwereren Rang, leere `evidence`/`description`/`suggested_fix`
+und `notes` kommen aus dem Zwilling, `merged_from` dokumentiert die
+Provenienz. `_int_or_zero` faengt `OverflowError` und `inf` (vorher starb
+`load_session` an `scan_count: Infinity` und die Session war dauerhaft tot).
+Eine unlesbare Session-Datei wird nicht mehr still mit dem lokalen Stand
+ueberschrieben: `save_session` bricht mit `SessionUnreadableError` ab, nennt
+Pfad und Ausweg, die Datei bleibt byte-identisch. Der Verify-Befehl loest
+relative Pfade gegen `project_root` auf, und ein Projektname entwertet die
+Outside-Warnung nicht mehr.
+
+**R8-10/11 — grep_batch.** Ein unlesbares Verzeichnis oder eine unlesbare
+Datei meldet jetzt `partial` statt „keine Treffer" bzw. „vollstaendig":
+`_unreadable_paths` parst die stderr-Zeilen und prueft den PFAD mit
+`os.path.exists` — damit bleibt R7-07 erhalten (ein haengender Symlink ist
+weiter kein Fehler, und ein Pfad mit Doppelpunkt wird richtig gelesen).
+
+**R8-12/13/14 — Research und Analyse.** `research_saved` wird erst nach
+einem erfolgreichen Save gesetzt; ein mit `{"error": …}` beendeter Save
+laesst den Tracker stehen, damit `on_session_end` die `partial`-Sicherung
+schreibt. `extract_findings` verlangt zwei gemeinsame Fragebegriffe (bei
+Ein-Wort-Fragen einen) und filtert Fuellwoerter — eine Seite, die ein
+Stichwort zufaellig nennt, erzeugt keine „0 Luecken" mehr. Nach einem
+Persist-Fehler wird die Analyse-Session immer zurueckgesetzt; vorher blieb
+sie aktiv und alle spaeteren Analysen des Prozesses waren ungetrackt.
+
+**Nachbesserungen aus dem Review.** Die erste Fassung der Mindestueberdeckung
+hing an der Laenge der Frage (`ceil(0.5 * len(wanted))`) und verlangte damit
+bei einer normalen Frage 4 bis 6 gemeinsame Begriffe in EINEM Satz: relevante
+Seiten lieferten 0 Fundstellen plus Fehler (3 von 4 realistischen Fragen).
+Die Schwelle ist jetzt absolut (2, bei Ein-Wort-Fragen 1), die Stoppliste
+kennt die gaengigen Fuellwoerter. Der Verify-Pfad benutzt denselben
+`is_dir()`-Waechter wie der Outside-Check, damit ein Projektname keinen Pfad
+erfindet (`<cwd>/ivory-green/src/x.py`). `fmt_ok`/`fmt_err` tragen das
+Werkzeug-Verdikt in `ok`, sodass ein Nutzlast-`status` (``failed`` bei
+``research_save``) die Huelle nicht mehr ueberschreibt; `_is_error_result`
+wertet nur ein echtes bool. `bug_hunt_pattern` bekommt den Filter `category`
+(vom Handler gelesen, nie beworben) und `filter_pattern_id` geht in
+`pattern_id` auf — das 8-Parameter-Budget bleibt eingehalten.
+
+**Tests.** Neu: `tests/test_r8_dispatcher.py` (19), `tests/test_r8_grep_coverage.py`
+(10), `tests/test_bughunt/test_r8_bughunt_kern.py` (9),
+`tests/test_r8_research_memory.py` (11). Drei Alt-Tests schrieben den
+B-05-Datenverlust fest (`test_r7_09`, `test_store_atomic`,
+`test_store_lock`) und wurden auf „Abbruch statt Ueberschreiben" umgestellt;
+`test_r7_dispatcher_contract` bildet die Host-Injektion von `session_id` ab.
+Suite: 3219 passed, 41 skipped.
+
 ## [0.6.29] — 2026-12-03
 
 ### Runde 7 — 29 Befunde (2 P1, 4 P2, 20 P3, 3 P4)

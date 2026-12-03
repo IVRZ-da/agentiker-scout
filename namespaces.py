@@ -220,6 +220,18 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
     """Baut Schema + Handler fuer einen Namespace."""
     by_full = {tool.name: tool for tool in tools}
     by_short = {_local_short(tool.name, domain): tool for tool in tools}
+    # A-01: Parameter -> Ops, die ihn bewerben. Ein Parameter, der nur zu einem
+    # *anderen* Op gehoert, wurde seit R7-03 still akzeptiert (1479 von 1668
+    # fremden Paaren) und landete beim Ziel-Handler in einem Feld, das er nie
+    # liest. Die Union bleibt die beworbene Flaeche; die Annahme ist pro Op.
+    owner_ops: dict[str, list[str]] = {}
+    for tool in tools:
+        short = _local_short(tool.name, domain)
+        tool_params = (tool.schema or {}).get("parameters") or {}
+        for name in tool_params.get("properties") or {}:
+            owners = owner_ops.setdefault(name, [])
+            if short not in owners:
+                owners.append(short)
 
     lines = [f"Scout {domain}: waehle die Operation ueber 'op'."]
     for tool in sorted(tools, key=lambda t: t.name):
@@ -318,16 +330,36 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
 
         # R5-12: fremde Schluessel wurden still durchgereicht — ein Tippfehler
         # (`severty='P0'`) hob den Filter unbemerkt auf.
-        # R7-03: geprueft wird gegen die Union, die das ausgelieferte Schema
-        # bewirbt — nicht gegen die Props des ZIEL-Ops. Vorher wies der
-        # Dispatcher 1460 von 1648 (88,6 %) der beworbenen (op,param)-Paare ab,
-        # waehrend der Host-Validator sie durchliess.
+        # R7-03: das ausgelieferte Schema bewirbt die Union aller Ops — deshalb
+        # bleibt die Union die Pruefmenge fuer *unbekannte* Schluessel.
+        # A-01: ein Schluessel, den nur ein *anderer* Op bewirbt, ist aber
+        # kein gueltiger Parameter fuer diesen Aufruf: er lief an Typ- und
+        # Enum-Pruefung vorbei (`props.get(key)` -> None) und der Handler
+        # speicherte ihn nie (`bug_hunt_finding(path=...)` -> `file=''`).
+        # Er wird mit Hinweis auf den besitzenden Op abgewiesen.
         unknown = [key for key in args if key not in merged_props]
+        foreign = [
+            key for key in args
+            if key in merged_props
+            and key not in props
+            and key not in _FRAMEWORK_PROPS
+        ]
         if unknown:
             return _error(
                 f"{_local_short(tool.name, domain)}: Unbekannte Parameter: "
-                f"{', '.join(sorted(unknown))}. Erlaubt: "
-                f"{', '.join(sorted(props)) or '(keine)'}",
+                f"{', '.join(sorted(unknown))}. Erlaubt (op-uebergreifend): "
+                f"{', '.join(sorted(merged_props)) or '(keine)'}",
+                domain,
+            )
+        if foreign:
+            hints = "; ".join(
+                f"{key!r} gehoert zu op={'/'.join(sorted(owner_ops.get(key) or []))}"
+                for key in sorted(foreign)
+            )
+            return _error(
+                f"{_local_short(tool.name, domain)}: Parameter passt nicht zu "
+                f"op={_local_short(tool.name, domain)}: {hints}. "
+                f"Erlaubt: {', '.join(sorted(props)) or '(keine)'}",
                 domain,
             )
 
@@ -393,17 +425,29 @@ _HOST_KWARGS = frozenset({
     "tool_name", "tool_call_id", "call_id", "run_id", "trace_id",
 })
 
+#: Parameter, die der Rahmen fuer *jeden* Op handhabt (response_format wird
+#: zentral in plugin._wrap_response_format ausgewertet). Sie duerfen nicht als
+#: op-fremd abgewiesen werden, auch wenn ein einzelnes Tool sie nicht bewirbt.
+_FRAMEWORK_PROPS = frozenset({"response_format"})
+
 
 def _is_host_kwarg(key: str, value: Any) -> bool:
-    """True, wenn ``key``/``value`` eine Host-Injektion ist (B5, R7-04).
+    """True, wenn ``key``/``value`` eine Host-Injektion ist (B5, R7-04, A-02).
 
-    Die Hermes-Session-ID hat die Form ``local-<sha>`` und ist kein
-    Projekt-Handle; sie erfuellte frueher ``session_id`` und liess den Handler
-    "Session local-... nicht gefunden" melden.
+    Hermes haengt bei *jedem* Aufruf ``session_id=<agent.session_id>`` an die
+    kwargs (``agent/tool_executor.py``), unabhaengig von der Session-Art. Die
+    fruehere Praefix-Heuristik (``local-``) erkannte nur CLI-/Lokalsessions;
+    in Subagent-, Gateway-, API- und ACP-Sessions (``20261203_232320_3a7726``,
+    ``api_...``, uuid4) landete die Host-ID im args-dict und der Handler
+    meldete "Session ... nicht gefunden".
+
+    Regel seit A-02: in kwargs ist ``session_id`` immer Host-Injektion. Wer
+    eine Projekt-Session meint, setzt sie im args-dict — dort wird sie nicht
+    angefasst (args sind die erste Position, kwargs nur Fallback).
     """
     if key in _HOST_KWARGS:
         return True
-    return key == "session_id" and isinstance(value, str) and value.startswith("local-")
+    return key == "session_id"
 
 
 def build_tool_specs(catalog: dict[str, list[Any]], resolve: Callable[[Any], Callable | None]) -> list[dict[str, Any]]:

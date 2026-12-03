@@ -303,7 +303,10 @@ def test_schemas_declare_the_parameters_the_handlers_read():
     for key in ("path", "symbol"):
         assert key in history, key
     pattern = _schema("bug_hunt_pattern")["parameters"]["properties"]
-    assert "filter_pattern_id" in pattern
+    # R8: filter_pattern_id ist in pattern_id aufgegangen (Budget 8 bleibt).
+    assert "pattern_id" in pattern
+    assert "filter_pattern_id" not in pattern
+    assert "category" in pattern
     assert "auto_deduce" not in pattern
     assert len(pattern) <= 8
 

@@ -32,11 +32,17 @@ def _outside_project(file_path: str, project_root: str) -> bool:
 
     R5-03: Ein Finding mit `file=/etc/passwd` wurde ungeprueft in den Prompt
     uebernommen. Ohne Projektwurzel wird nicht geprueft (Aufrufer ohne Session).
+
+    B-07: `project` ist oft nur ein Name ("ivory-green"), kein Pfad. Gegen den
+    aufgeloesten Namen liegt jedes Finding "ausserhalb" — die Warnung feuerte
+    immer und wurde damit wertlos. Geprueft wird nur, wenn die Wurzel ein
+    Verzeichnis ist oder wenigstens als absoluter Pfad daherkommt; ein
+    relativer Name ohne Verzeichnis wird uebersprungen.
     """
-    if not file_path or not project_root:
+    root = _project_root_or_none(project_root)
+    if not file_path or root is None:
         return False
     try:
-        root = Path(project_root).resolve()
         target = Path(file_path)
         # R7-02: Findings tragen oft relative Pfade. Sie gehoeren gegen die
         # Projektwurzel aufgeloest, nicht gegen das Arbeitsverzeichnis.
@@ -46,6 +52,48 @@ def _outside_project(file_path: str, project_root: str) -> bool:
     except (OSError, RuntimeError, ValueError):
         return True
     return target != root and root not in target.parents
+
+
+def _project_root_or_none(project_root: str) -> Optional[Path]:
+    """Aufgeloeste Projektwurzel, oder None, wenn sie keine ist (B-07, R8-10).
+
+    Ein relativer Name ("ivory-green") ist kein Pfad: ihn an das
+    Arbeitsverzeichnis zu haengen erfindet einen Ort, den es nicht gibt.
+    """
+    if not project_root:
+        return None
+    try:
+        root = Path(project_root)
+        if not root.is_dir() and not root.is_absolute():
+            return None
+        return root.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _absolute_target(file_path: str, project_root: str) -> str:
+    """Derselbe absolute Pfad, den `_outside_project` prueft (B-06).
+
+    Das Verify-Kommando lief mit dem rohen (oft relativen) Pfad gegen das
+    Arbeitsverzeichnis des Agenten — bei `project_root=/srv/proj` und
+    `file=src/x.py` also gegen den falschen Ort. Jetzt wird relativ zur
+    Projektwurzel aufgeloest, wie beim Outside-Check.
+
+    R8-10: Ohne denselben Waechter wie `_outside_project` wurde aus dem
+    Projektnamen "ivory-green" ein Pfad `<cwd>/ivory-green/src/x.py`, den es
+    nicht gibt — der Verify-Befehl pruefte ins Leere. Ist die Wurzel keine,
+    bleibt der Pfad unveraendert.
+    """
+    if not file_path:
+        return file_path
+    root = _project_root_or_none(project_root)
+    try:
+        target = Path(file_path)
+        if not target.is_absolute() and root is not None:
+            target = root / target
+        return str(target.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return file_path
 
 
 def build_fix_prompt(finding: dict, pattern: Optional[dict] = None, project_root: str = "") -> str:
@@ -81,11 +129,16 @@ def build_fix_prompt(finding: dict, pattern: Optional[dict] = None, project_root
     fix_instruction = suggested_fix or fix_description or "Manuell prüfen und fixen"
 
     # Build language-specific verification — jedes Argument einzeln gequotet.
+    # B-06: der Verify-Befehl laeuft in einer fremden Shell. Ein relativer
+    # Finding-Pfad wurde dort gegen das Arbeitsverzeichnis aufgeloest, nicht
+    # gegen das Session-Projekt — die Pruefung traf eine andere Datei (oder
+    # keine). Deshalb derselbe aufgeloeste Pfad wie im Outside-Check.
+    verify_path = _absolute_target(file_path, project_root)
     if file_path.endswith(".py"):
         # R7-01: der Pfad steht IM Python-Ausdruck — er braucht dort eigene
         # Quotes (repr), sonst ergibt `open(/pfad/x.py)` einen SyntaxError.
         # _shell_arg quotet danach nur noch die Shell-Ebene.
-        code = f"compile(open({file_path!r}).read(), {file_path!r}, 'exec')"
+        code = f"compile(open({verify_path!r}).read(), {verify_path!r}, 'exec')"
         verify_cmd = f"python3 -c {_shell_arg(code)}"
     elif file_path.endswith((".ts", ".tsx")):
         verify_cmd = "npx tsc --noEmit --pretty 2>&1 | head -20"

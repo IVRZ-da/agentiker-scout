@@ -66,15 +66,68 @@ class Outcome:
         }
 
 
+def _stem(word: str) -> str:
+    """Sehr leichtes Stemming fuer den Relevanzvergleich (D-02).
+
+    ``caching``/``cached`` und ``defaults``/``default`` sind dieselbe Sache;
+    ohne Angleich verfehlte die Mindestueberlappung echte Fundstellen. Nur
+    ASCII, damit deutsche Komposita/Plurale unangetastet bleiben.
+    """
+    if not word.isascii():
+        return word
+    for suffix in ("ing", "ed", "es", "s"):
+        if len(word) - len(suffix) >= 4 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
 def _terms(text: str) -> set[str]:
-    """Inhaltswoerter fuer den Relevanzvergleich (bewusst simpel, kein NLP)."""
+    """Inhaltswoerter fuer den Relevanzvergleich (bewusst simpel, kein NLP).
+
+    D-02: Vergleichs-/Fuellwoerter ("gegen", "vergleich") standen hier als
+    Inhaltsterm drin. Sie trafen beliebigen Alltagstext und liessen eine
+    Teilfrage als gedeckt gelten, obwohl nur ein Stichwort zufaellig vorkam.
+    """
     stop = {
         "der", "die", "das", "und", "oder", "ist", "sind", "ein", "eine", "für",
         "the", "and", "or", "is", "are", "a", "an", "to", "of", "in", "on", "for",
         "mit", "von", "bei", "wie", "was", "wer", "wann", "wo", "im", "den",
+        "gegen", "vergleich", "vergleichen", "verglichen", "versus", "vs",
+        "statt", "besser", "unterschied", "unterschiede", "compare", "compared",
+        # R8-15: Fuellwoerter, die als ASCII-Variante/Verbform durch die Liste
+        # fielen und die (damals anteilige) Mindestueberlappung unerreichbar
+        # machten — eine normale Frage hat damit 2 bis 4 Begriffe zu viel.
+        "sich", "fuer", "fur", "über", "ueber", "mehr", "als", "auch", "nicht",
+        "nach", "aus", "dem", "des", "zum", "zur", "kann", "können", "wird",
+        "werden", "hat", "haben", "gibt", "es", "zwischen", "durch", "nur",
+        "sehr", "diese", "dieser", "dieses", "welche", "welcher", "dass",
+        "what", "which", "how", "why", "does", "do", "with", "from", "by",
+        "as", "at", "that", "this", "these", "it", "its", "be", "can", "should",
     }
     words = re.findall(r"[A-Za-zÄÖÜäöüß][\wäöüß-]{2,}", text.lower())
-    return {w for w in words if w not in stop}
+    return {_stem(w) for w in words if w not in stop}
+
+
+#: Mindestzahl gemeinsamer Fragebegriffe fuer eine Fundstelle (D-02, R8-15):
+#: ein einzelnes zufaelliges Stichwort reicht nicht, zwei sind eine Fundstelle.
+MIN_OVERLAP = 2
+
+
+def _min_overlap(wanted: set[str]) -> int:
+    """Mindestzahl gemeinsamer Begriffe fuer eine echte Fundstelle.
+
+    R8-15: Die Schwelle war ``ceil(0.5 * len(wanted))`` — bei einer normalen
+    Frage mit 8 bis 12 Inhaltswoertern verlangte das 4 bis 6 gemeinsame Begriffe
+    in EINEM Satz. Weil sonst kein Satz so viele Fragebegriffe traegt, lieferte
+    ``research_auto`` fuer relevante Seiten 0 Fundstellen plus Fehler
+    (gemessen: 3 von 4 realistischen Fragen).
+
+    Ein fester Wert trennt die beiden Faelle sauber: ein zufaelliges Stichwort
+    (1 Treffer) ist keine Fundstelle, zwei gemeinsame Fragebegriffe sind eine.
+    """
+    if not wanted:
+        return 0
+    return 1 if len(wanted) == 1 else MIN_OVERLAP
 
 
 #: Navigation, Cookie-Hinweise und Call-to-Actions sind keine Fundstellen.
@@ -125,10 +178,13 @@ def extract_findings(page: Page, query: str, limit: int = FINDINGS_PER_PAGE) -> 
     if not wanted:
         return []
 
+    min_overlap = _min_overlap(wanted)
     scored: list[tuple[float, str]] = []
     for sentence in _sentences(page.content):
         overlap = wanted & _terms(sentence)
-        if not overlap:
+        # D-02: Ein einzelnes zufaelliges Stichwort ("Speicherverbrauch" in
+        # einem Messwerkzeug-Artikel) ist keine Fundstelle zur Frage.
+        if len(overlap) < min_overlap:
             continue
         # Anteil abgedeckter Fragebegriffe, leicht belohnt fuer laengere Ueberlappung
         score = len(overlap) / len(wanted) + 0.05 * len(overlap)

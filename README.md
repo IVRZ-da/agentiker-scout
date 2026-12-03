@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3211%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3273%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.29
+**Version:** 0.6.30
 
-**Tests:** 3211 tests
+**Tests:** 3273 tests
 
 **Tools (50):**
 
@@ -155,6 +155,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.30] — 2026-12-03
+
+### Runde 8, Welle 1 — 12 P2 (plus vier kleine Nachbarn)
+
+**R8-01/02/03 — Dispatcher-Vertrag.** Die Union-Pruefung aus R7-03 liess
+jeden Parameter zu, den irgendein Op kennt: 1452 fremde `(op,param)`-Paare
+kamen still durch, `bug_hunt_finding(path="…")` speicherte `file=""` und
+meldete `created: true`. Jetzt wird gegen das ZIEL-Op geprueft; ein fremder
+Parameter nennt seinen Besitzer-Op (`'path' gehoert zu op=scan`), Unbekanntes
+bleibt Fehler, `response_format` ist als Framework-Parameter ausgenommen.
+Die bewerbene Schema-Flaeche bleibt unveraendert (1668 Paare, davon 1452
+abgewiesen, 189 eigene akzeptiert, 0 stille Annahmen). `session_id` gilt
+immer als Host-Injektion — die Praefix-Heuristik `local-` entfaellt, sonst
+scheiterte `history` in Subagent-Sessions an einer fremden ID; wer eine
+bestimmte Hunt-Session meint, setzt sie im args-dict. Der „Erlaubt"-Text
+nennt die tatsaechliche Pruefmenge.
+
+
 ## [0.6.29] — 2026-12-03
 
 ### Runde 7 — 29 Befunde (2 P1, 4 P2, 20 P3, 3 P4)
@@ -193,27 +211,6 @@ vom ersten Op; `analysis.security` bewarb dadurch das Enum von `deadcode`
 (`vulnerabilities`) fehlte. Gemessen: `kinds=['functions']` → 0 Funde bei zwei
 echten Vulnerabilities. Bei Konflikt faellt `items` jetzt weg.
 
-
-## [0.6.27] — 2026-12-03
-
-### Build-Fix — die Deklaration ließ sich nicht installieren (`setuptools.backends`)
-
-`pyproject.toml` nannte `build-backend = "setuptools.backends._legacy._Backend"`.
-Dieses Modul gibt es in setuptools nicht (auch nicht in 82.0.1) — jeder Wheel-Build
-brach in der Build-Isolation mit `ModuleNotFoundError: No module named
-'setuptools.backends'` ab. Der Plugin-Manager konnte die `python_dependencies`
-dadurch nicht installieren; das Umfeld jeder neuen Session blieb ohne `scout`.
-
-- `build-backend = "setuptools.build_meta:__legacy__"`, `requires = ["setuptools>=69", "wheel"]`.
-- Danach kam die zweite Schicht: die Flat-Layout-Autoerkennung brach mit "Multiple
-  top-level packages discovered" ab (`analysis`, `bughunt`, `research`, `shared`,
-  `data`, `skills`, `references`). Bewusst **kein** Code im Wheel
-  (`[tool.setuptools] packages = []`): Hermes lädt das Plugin aus seinem
-  Verzeichnis als Paket `scout`; eine Kopie in `site-packages` würde diese Fassung
-  verschatten und nach Updates veralteten Code ausliefern.
-- Verifiziert über den echten PM-Pfad: `pm.workspace._workspace_member` erzeugt
-  `plugin-sources/scout-6f7787d32f82a585` (genau der Pfad aus der Fehlermeldung),
-  `uv pip install` darauf installiert `scout 0.6.27` + `PyYAML` + `packaging`.
 
 <!-- END README_AUTO -->
 

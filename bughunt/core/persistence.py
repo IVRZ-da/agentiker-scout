@@ -3,6 +3,7 @@
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -15,6 +16,7 @@ from scout.bughunt.core.model import (
     MAX_SESSIONS,
     SESSION_TTL_DAYS,
     SESSIONS_DIR,
+    SEVERITY_ORDER,
     BugHuntSession,
     is_same_finding,
 )
@@ -106,11 +108,77 @@ def _atomic_write_json(path: Path, data: Any) -> None:
 
 
 def _int_or_zero(value: Any) -> int:
-    """Altbestand kann scan_count als String oder Unsinn enthalten."""
+    """Altbestand kann scan_count als String oder Unsinn enthalten.
+
+    B-04: ``int(float('inf'))`` wirft ``OverflowError`` — der lief aus
+    ``load_session``/``save_session`` und machte die Session dauerhaft
+    unbenutzbar. Unendliche Werte (auch ``1e999`` aus JSON) sind 0.
+    """
     try:
+        if isinstance(value, float) and not math.isfinite(value):
+            return 0
         return int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
+
+
+#: Textfelder, die beim Feld-Merge aus dem Zwilling nachgezogen werden, wenn
+#: der Gewinner sie leer hat (B-03).
+_MERGE_FILL_FIELDS = ("evidence", "description", "suggested_fix")
+
+
+def _severity_rank(value: Any) -> Optional[int]:
+    """Rang einer Severity nach SEVERITY_ORDER; None = nicht kanonisch."""
+    return SEVERITY_ORDER.get(str(value or "").strip().upper())
+
+
+def _merge_finding_fields(winner: dict, loser: dict,
+                          lift_severity: bool = True) -> dict:
+    """Feld-Merge zweier inhaltlich gleicher Findings (B-03).
+
+    Vorher gewann der Platten-Eintrag als ganzes Dict: Severity-Eskalation,
+    evidence, description und notes des reicheren Zwillings gingen verloren.
+    Die ``id`` bleibt beim Gewinner (R7-08: sie ist dem anderen Prozess schon
+    zugesagt), die Nutzdaten werden zusammengefuehrt:
+
+    - ``severity`` hebt auf den schwereren kanonischen Wert (SEVERITY_ORDER);
+      unbekannte Werte ("P4") ueberschreiben keinen bekannten Rang. Beim
+      id-Merge (``lift_severity=False``) bleibt eine bewusste Triage-Herab-
+      stufung erhalten — dort geht es nur um fehlende Felder.
+    - leere Textfelder (evidence, description, suggested_fix) kommen aus dem
+      Zwilling.
+    - ``notes`` wird zusammengefuehrt statt halbiert.
+    - ``updated_at`` ist das juengere; zusammengefuehrte Fremd-ids stehen in
+      ``merged_from`` (Provenienz, auch fuer die Tool-Antwort ``merged``).
+    """
+    if not isinstance(loser, dict) or winner is loser or not loser:
+        return winner
+    result = dict(winner)
+    changed = False
+    w_rank = _severity_rank(result.get("severity"))
+    l_rank = _severity_rank(loser.get("severity"))
+    if lift_severity and l_rank is not None and (w_rank is None or l_rank < w_rank):
+        result["severity"] = loser.get("severity")
+        changed = True
+    for field in _MERGE_FILL_FIELDS:
+        if not result.get(field) and loser.get(field):
+            result[field] = loser[field]
+            changed = True
+    w_notes = str(result.get("notes") or "").strip()
+    l_notes = str(loser.get("notes") or "").strip()
+    if l_notes and l_notes not in w_notes:
+        result["notes"] = f"{w_notes}; {l_notes}" if w_notes else l_notes
+        changed = True
+    if str(loser.get("updated_at") or "") > str(result.get("updated_at") or ""):
+        result["updated_at"] = loser["updated_at"]
+        changed = True
+    loser_id = loser.get("id")
+    if changed and loser_id and loser_id != result.get("id"):
+        merged_from = list(result.get("merged_from") or [])
+        if loser_id not in merged_from:
+            merged_from.append(loser_id)
+        result["merged_from"] = merged_from
+    return result
 
 
 def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> list[dict]:
@@ -137,11 +205,17 @@ def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> li
                 kept_on_disk = kept.get("id") in prefer_ids
                 f_on_disk = f.get("id") in prefer_ids
                 if f_on_disk != kept_on_disk:
-                    # R7-08: der bereits gespeicherte Eintrag gewinnt.
+                    # R7-08: der bereits gespeicherte Eintrag gewinnt die id.
+                    # B-03: nur die id — die Nutzdaten des Neuzugangs (Severity,
+                    # evidence, notes) werden in den Gewinner gemergt.
                     if f_on_disk:
-                        merged[i] = f
+                        merged[i] = _merge_finding_fields(f, kept)
+                    else:
+                        merged[i] = _merge_finding_fields(kept, f)
                 elif str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
-                    merged[i] = f
+                    merged[i] = _merge_finding_fields(f, kept)
+                else:
+                    merged[i] = _merge_finding_fields(kept, f)
                 break
         else:
             merged.append(f)
@@ -180,8 +254,15 @@ def _merge_findings(disk: Any, new: dict) -> dict:
             without_id.append(f)
             continue
         old = by_id.get(f["id"])
-        if old is None or str(f.get("updated_at", "")) >= str(old.get("updated_at", "")):
+        if old is None:
             by_id[f["id"]] = f
+        elif str(f.get("updated_at", "")) >= str(old.get("updated_at", "")):
+            # B-03: der neuere Eintrag gewinnt, zieht aber fehlende Schluessel
+            # (evidence, description, suggested_fix, notes) aus dem alten nach.
+            # Keine Severity-Eskalation: eine Triage-Herabstufung bleibt gueltig.
+            by_id[f["id"]] = _merge_finding_fields(f, old, lift_severity=False)
+        else:
+            by_id[f["id"]] = _merge_finding_fields(old, f, lift_severity=False)
 
     merged["findings"] = (sorted(by_id.values(), key=lambda x: str(x.get("created_at", "")))
                           + without_id)
@@ -209,6 +290,14 @@ def _merge_findings(disk: Any, new: dict) -> dict:
     return merged
 
 
+class SessionUnreadableError(RuntimeError):
+    """Eine vorhandene Session-Datei ist unlesbar, Speichern wurde abgebrochen.
+
+    B-05: vorher ueberschrieb ``save_session`` die kaputte Datei still mit dem
+    lokalen (oft leeren) Stand — der Altbestand war danach unwiederbringlich weg.
+    """
+
+
 def _read_payload(path: Path) -> Optional[dict]:
     """Session-Datei lesen — unlesbar heisst None, nie eine Ausnahme.
 
@@ -226,6 +315,36 @@ def _read_payload(path: Path) -> Optional[dict]:
         logger.warning("Session %s hat keine Objektform (%s)", path.name, type(data).__name__)
         return None
     return data
+
+
+def _payload_defect(data: dict) -> Optional[str]:
+    """Grund, warum ein geladenes Payload nicht als Session taugt (oder None)."""
+    if not isinstance(data.get("findings", []), list):
+        return "'findings' ist keine Liste"
+    return None
+
+
+def session_load_error(session_id: str) -> Optional[str]:
+    """Grund, warum eine *existierende* Session nicht ladbar ist (B-05).
+
+    ``None`` heisst: Session fehlt (dann ist "nicht gefunden" korrekt) oder sie
+    ist ladbar. ``load_session`` behaelt seine Signatur ``Optional[Session]``;
+    die Tools fragen den Grund hier separat ab, damit sie "Session unlesbar"
+    von "nicht gefunden" unterscheiden koennen.
+    """
+    try:
+        path = _session_path(session_id)
+    except ValueError as exc:
+        return str(exc)
+    try:
+        if not path.exists():
+            return None
+    except OSError as exc:  # pragma: no cover — exotische Dateisysteme
+        return str(exc)
+    data = _read_payload(path)
+    if data is None:
+        return f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
+    return _payload_defect(data)
 
 
 def _clean_findings(payload: dict) -> dict:
@@ -274,14 +393,28 @@ def save_session(session: BugHuntSession) -> str:
         local_scan = _int_or_zero(payload.get("scan_count"))
         if path.exists():
             disk = _read_payload(path)
-            if disk is not None:
-                payload = _merge_findings(disk, payload)
-                # R7-08: scan_count als Delta zum geladenen Stand. Zwei
-                # parallele Scans (0 → 1) schrieben sonst 1 statt 2.
-                base = getattr(session, "_scan_count_base", None)
-                if base is not None:
-                    delta = max(0, local_scan - base)
-                    payload["scan_count"] = _int_or_zero(disk.get("scan_count")) + delta
+            if disk is None:
+                # B-05: eine kaputte Datei nicht still mit dem lokalen Stand
+                # ueberschreiben — der Aufrufer kann sie reparieren/retten.
+                raise SessionUnreadableError(
+                    f"Session {sid} existiert, ist aber unlesbar ({path}). "
+                    "Speichern abgebrochen — die Datei bleibt unveraendert. "
+                    "Pruefen mit session_load_error(); reparieren, die Datei "
+                    "entfernen oder delete_session() und neu anlegen."
+                )
+            defect = _payload_defect(disk)
+            if defect:
+                raise SessionUnreadableError(
+                    f"Session {sid} ist beschaedigt ({path}: {defect}). "
+                    "Speichern abgebrochen — die Datei bleibt unveraendert."
+                )
+            payload = _merge_findings(disk, payload)
+            # R7-08: scan_count als Delta zum geladenen Stand. Zwei
+            # parallele Scans (0 → 1) schrieben sonst 1 statt 2.
+            base = getattr(session, "_scan_count_base", None)
+            if base is not None:
+                delta = max(0, local_scan - base)
+                payload["scan_count"] = _int_or_zero(disk.get("scan_count")) + delta
         _atomic_write_json(path, payload)
     _apply_payload(session, payload)
     return session.session_id
@@ -297,14 +430,14 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
     if not path.exists():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _read_payload(path)
         # R4-27: die Datei kam ungeprueft in from_dict. Eine Liste oder ein
         # `findings: null` warf danach AttributeError/TypeError aus dem Tool.
-        if not isinstance(data, dict):
-            logger.warning("Session %s hat keine Objektform (%s)", session_id, type(data).__name__)
+        if data is None:
             return None
-        if not isinstance(data.get("findings", []), list):
-            logger.warning("Session %s: findings ist keine Liste", session_id)
+        defect = _payload_defect(data)
+        if defect:
+            logger.warning("Session %s: %s", session_id, defect)
             return None
         # R5-15: Elemente ohne Objektform (None, "x", 42) kamen ungefiltert in
         # die Session; list/report/stats warfen danach AttributeError. Sie
@@ -323,9 +456,10 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         # R7-08: Basis fuer das scan_count-Delta beim naechsten Speichern.
         session._scan_count_base = session.scan_count
         return session
-    except (json.JSONDecodeError, KeyError, UnicodeDecodeError, OSError) as e:
+    except (json.JSONDecodeError, KeyError, UnicodeDecodeError, OSError,
+            OverflowError, TypeError, ValueError) as e:
         # R7-09: UnicodeDecodeError (Nicht-UTF-8) und IO-Fehler liefen vorher
-        # ungefangen aus dem Tool.
+        # ungefangen aus dem Tool. B-04: OverflowError aus int(inf) ebenfalls.
         logger.warning("Failed to load session %s: %s", session_id, e)
         return None
 

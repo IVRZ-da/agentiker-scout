@@ -145,11 +145,19 @@ def test_r7_09_non_utf8_session_is_unreadable_but_not_fatal(core):
     out = json.loads(scan_mod.bug_hunt_scan({"session_id": sid, "patterns": ["X001"]}))
     assert out.get("status") == "error"
 
-    # save: Altbestand verwerfen und ueberschreiben
+    # B-05 (Runde 8): save darf den unlesbaren Altbestand nicht mehr still mit
+    # einem leeren Stand ueberschreiben. R7-09 schrieb hier "Altbestand
+    # verwerfen und ueberschreiben" fest — das war genau der Datenverlust,
+    # den B-05 meldet. Jetzt: Abbruch mit klarer Meldung, Datei unveraendert.
+    from scout.bughunt.core.persistence import SessionUnreadableError
+
     fresh = core.BugHuntSession(project="/test")
     fresh.session_id = sid
-    core.save_session(fresh)
-    assert core.load_session(sid) is not None
+    before = path.read_bytes()
+    with pytest.raises(SessionUnreadableError):
+        core.save_session(fresh)
+    assert path.read_bytes() == before
+    assert core.load_session(sid) is None
 
 
 # ======================================================================

@@ -74,13 +74,19 @@ class TestKwargsCall:
     """R7-04: Hermes ruft den Handler je nach Pfad mit args-dict ODER kwargs."""
 
     def test_required_parameter_from_kwargs_reaches_handler(self):
+        """R7-04 bleibt, R8-02 praezisiert: kwargs tragen alle AGENT-Parameter.
+
+        Die Session-ID ist seit R8-02 immer Host-Injektion — sie kommt vom
+        Dispatcher, nicht aus kwargs. Ein Agent, der eine fremde Hunt-Session
+        adressieren will, setzt sie ins args-dict (dort gilt sie).
+        """
         tools = _tools("bughunt")
 
         def resolve(tool):
             return lambda args, **kw: json.dumps({"seen": args})
 
         spec = namespaces.build_dispatcher("bughunt", tools, resolve)
-        result = _call(spec, None, op="scan", session_id="proj-1")
+        result = _call(spec, {"session_id": "proj-1"}, op="scan")
         assert "Pflichtparameter fehlt" not in str(result.get("error", "")), result
         assert result["seen"]["session_id"] == "proj-1"
 
@@ -96,8 +102,13 @@ class TestKwargsCall:
             for tool in tools:
                 required = ((tool.schema or {}).get("parameters") or {}).get("required") or []
                 short = namespaces._local_short(tool.name, domain)
-                kwargs = {name: "x" for name in required if name != "op"}
-                result = _call(spec, None, op=short, **kwargs)
+                # R8-02: Host-Parameter (session_id) kommen nicht aus kwargs,
+                # sondern aus dem args-dict — sonst waere die Matrix ein Test
+                # gegen die Host-Injektion statt gegen die Erreichbarkeit.
+                kwargs = {n: "x" for n in required
+                          if n != "op" and not namespaces._is_host_kwarg(n, "x")}
+                host = {n: "x" for n in required if namespaces._is_host_kwarg(n, "x")}
+                result = _call(spec, host or None, op=short, **kwargs)
                 if "Pflichtparameter fehlt" in str(result.get("error", "")):
                     broken.append(tool.name)
         assert broken == [], f"{len(broken)} Ops in kwargs-Form unerreichbar: {broken[:5]}"

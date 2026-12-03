@@ -1323,7 +1323,11 @@
             },
             "pattern_id": {
               "type": "string",
-              "description": "Pattern ID (for detail/delete)."
+              "description": "Pattern ID (for detail/delete; import_from_session: only findings of this pattern). R8: ersetzt filter_pattern_id."
+            },
+            "category": {
+              "type": "string",
+              "description": "Filter for action=list, e.g. security or code-quality (R8-01)."
             },
             "session_id": {
               "type": "string",
@@ -1395,10 +1399,6 @@
               "type": "boolean",
               "default": false,
               "description": "action=list: alle Felder jedes Patterns (grosse Antwort)."
-            },
-            "filter_pattern_id": {
-              "type": "string",
-              "description": "Only findings of this pattern (import_from_session)."
             }
           }
         }

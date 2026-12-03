@@ -494,10 +494,12 @@ def on_session_end(**kwargs: Any) -> None:
     finally:
         _close_store(store)
     analysis_written = written.get("analysis", False)
-    # A6: nur nach bestaetigtem Write zuruecksetzen. Vorher verwarf ein
-    # transienter Store-Fehler (Lock, disk I/O) die Analyse des Turns endgueltig.
-    if analysis_written:
-        _reset_analysis_session()
-    elif _get_analysis_session() is not None:
-        logger.debug("scout.memory: Analyse-Write fehlgeschlagen — Session bleibt fuer Retry")
+    # D-03: Es gibt keinen Retry — ``on_session_finalize`` feuert genau einmal.
+    # Blieb die Session nach einem fehlgeschlagenen Write ``active``, uebersprang
+    # ``_start_session_if_needed`` jede spaetere Analyse dieses Prozesses: sie
+    # wurde weder getrackt noch persistiert, das naechste Session-Ende schrieb
+    # nur den alten Stand. Deshalb IMMER schliessen, unabhaengig vom Ergebnis.
+    if not analysis_written and _get_analysis_session() is not None:
+        _warn_once("Analyse-Persistenz fehlgeschlagen — Session ohne Retry verworfen")
+    _reset_analysis_session()
     logger.debug("scout.memory: on_session_end abgeschlossen")

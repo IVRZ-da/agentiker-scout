@@ -43,13 +43,18 @@ FINDING_STATUSES = [
 
 #: Status, die einen Befund als abgeschlossen markieren (R4-12). Sie zaehlen
 #: weder im Report noch in stats/close als offene Funde.
-CLOSED_FINDING_STATUSES = frozenset({"fixed", "verified", "false_positive", "wont_fix"})
+#: B-02: ``verified`` gehoert NICHT dazu. Verify bestaetigt nur, dass der Fehler
+#: noch da ist — der Befund ist damit ungefixt und in jedem offenen Zaehler
+#: weiter sichtbar. Vorher verschwand ein bestaetigter Fehler aus allen
+#: offenen Summen, obwohl genau seine Bestaetigung die Arbeit begruendet.
+CLOSED_FINDING_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
 
 #: Status, die fuer die Dublettenpruefung Historie sind (R7-15). ``verified``
 #: fehlt hier bewusst: verify setzt einen weiterhin vorhandenen Fehler auf
 #: ``verified``; stand er in der Ausnahmeliste, legte der naechste Scan fuer
-#: denselben Treffer jedes Mal einen neuen Eintrag an. Die Zaehl-Semantik
-#: (verified zaehlt nicht als offen) bleibt davon unberuehrt.
+#: denselben Treffer jedes Mal einen neuen Eintrag an. Nach B-02 ist das auch
+#: zaehltechnisch konsistent: verified heisst "bestaetigt, ungefixt" — also
+#: offen fuer Zaehlung UND weiter Teil des Inhaltsvergleichs.
 DEDUPE_HISTORY_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
 
 FINDING_CATEGORIES = [
@@ -71,11 +76,17 @@ def _title_key(title: str) -> str:
 
 
 def is_same_finding(a: dict, b: dict) -> bool:
-    """Inhaltliche Dublette: gleiche Fundstelle, Pattern und Titel, beide offen.
+    """Inhaltliche Dublette: gleiche Fundstelle, Pattern und Titel, beide nicht Historie.
 
     Wird von ``add_finding_unique`` und vom Merge unter dem Session-Lock
-    benutzt (R5-17). ``column == 0`` ist Wildcard (Alt-Findings ohne Spalte);
-    abgeschlossene Findings sind Historie und werden nie zusammengefasst.
+    benutzt (R5-17). ``column == 0`` ist Wildcard (Alt-Findings ohne Spalte).
+
+    Historie sind nur die Endzustaende aus ``DEDUPE_HISTORY_STATUSES``
+    (``fixed``, ``false_positive``, ``wont_fix``). ``verified`` ist KEIN
+    Endzustand: B-02 — ein verifizierter Fehler ist bestaetigt, aber ungefixt;
+    er bleibt offen (zaehlt in ``CLOSED_FINDING_STATUSES``-Zaehlungen mit) und
+    nimmt deshalb weiter am Inhaltsvergleich teil, damit ein Re-Scan keine
+    zweite Kopie desselben Fehlers anlegt.
     """
     if not isinstance(a, dict) or not isinstance(b, dict):
         return False
@@ -221,8 +232,9 @@ class BugHuntSession:
         new_dict = finding.to_dict()
         if has_id_fields:
             for existing in self.findings:
-                # R5-32: eine Statusmenge (CLOSED_FINDING_STATUSES) fuer alle
-                # Stellen — vorher fehlte hier ``wont_fix``.
+                # R5-32/B-02: der Dedupe-Schluessel kommt aus
+                # DEDUPE_HISTORY_STATUSES (nur echte Endzustaende). ``verified``
+                # bleibt draussen, damit der Re-Scan keine Kopie anlegt.
                 if is_same_finding(existing, new_dict):
                     return existing["id"], False
         d = new_dict
@@ -268,17 +280,26 @@ class BugHuntSession:
         """Zählung pro Severity.
 
         ``only_open=True`` laesst abgeschlossene Findings weg (``fixed``,
-        ``verified``, ``false_positive``, ``wont_fix``). R4-12: Report, stats und
-        close zaehlten vorher ``false_positive`` als offene P0 mit — nach einer
+        ``false_positive``, ``wont_fix``). R4-12: Report, stats und close
+        zaehlten vorher ``false_positive`` als offene P0 mit — nach einer
         Triage standen 60 Fixture-Treffer weiter im Ergebnisdokument.
+
+        B-02: ``verified`` ist bestaetigt, aber ungefixt — es zaehlt als offen.
+
+        B-01: derselbe Schluessel wie ``severity_buckets``/Report. Vorher
+        wurden nur exakte ``SEVERITY_VALUES`` gezaehlt; ``P4``, ``"p2"`` oder
+        ``null`` fielen still heraus und die Summe lag unter der Zahl der
+        offenen Findings. Jetzt wird normalisiert (trim/upper, leer → ``P3``),
+        unbekannte Werte bekommen einen eigenen Schluessel.
         """
         counts = {s: 0 for s in SEVERITY_VALUES}
         for f in self.findings:
+            if not isinstance(f, dict):
+                continue
             if only_open and f.get("status") in CLOSED_FINDING_STATUSES:
                 continue
-            sev = f.get("severity", "P3")
-            if sev in counts:
-                counts[sev] += 1
+            sev = str(f.get("severity") or "P3").strip().upper() or "P3"
+            counts[sev] = counts.get(sev, 0) + 1
         return counts
 
     def close(self, summary: str = "") -> None:

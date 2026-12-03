@@ -174,8 +174,8 @@ def _pattern_import_from_session(args: dict, core) -> str:
     imported = []
     skipped = 0
     for f in findings:
-        if args.get("filter_pattern_id"):
-            if f.get("pattern_id") != args["filter_pattern_id"]:
+        if args.get("pattern_id"):
+            if f.get("pattern_id") != args["pattern_id"]:
                 continue
         try:
             pid = core.save_custom_pattern({

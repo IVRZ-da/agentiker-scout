@@ -2,10 +2,37 @@
 
 import json
 import logging
+from typing import Any
 
 from . import base  # noqa: F401
 
 logger = logging.getLogger(__name__)
+
+
+def _load_session(core, session_id: str) -> tuple[Any, str]:
+    """Session laden oder ``(None, Fehlerantwort)``.
+
+    B-05: ``load_session`` liefert fuer "Datei fehlt" und "Datei kaputt" beide
+    ``None``. Die Unterscheidung kommt aus ``session_load_error`` — sonst
+    melden die Tools einen korrupten Bestand als "nicht gefunden" und der
+    Agent legt eine neue Session an, statt die Datei zu retten.
+    """
+    session = core.load_session(session_id)
+    if session is not None:
+        return session, ""
+    reason = None
+    try:
+        from scout.bughunt.core.persistence import session_load_error
+        reason = session_load_error(session_id)
+    except Exception:  # pragma: no cover — Core-Fassade ohne den Helfer
+        logger.debug("session_load_error nicht verfuegbar", exc_info=True)
+    if reason:
+        return None, base._err(
+            f"Session {session_id} unlesbar: {reason}. Die Datei bleibt erhalten "
+            "— Speichern bricht ab statt sie zu ueberschreiben. Reparieren oder "
+            "delete_session() und neu anlegen."
+        )
+    return None, base._err(f"Session {session_id} nicht gefunden")
 
 # ======================================================================
 # Phase 2: Basic Tools
@@ -56,9 +83,9 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     severity = args.get("severity", "P2").upper()
     if not core.Finding.validate_severity(severity):
         return base._err(f"Ungültige severity: {severity}. Erlaubt: P0, P1, P2, P3, INFO")
@@ -101,6 +128,13 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
                          if isinstance(f, dict) and is_same_finding(f, finding.to_dict())), None)
         if twin is not None:
             finding_id, created = twin.get("id"), False
+    survivor = next((f for f in session.findings
+                     if isinstance(f, dict) and f.get("id") == finding_id), {})
+    # B-03: save_session mergt einen identischen Zwilling feldweise in den
+    # Platten-Eintrag. Der Aufrufer soll sehen, dass seine Daten (Severity,
+    # evidence, notes) uebernommen wurden — sonst wirkt die Antwort wie ein
+    # reines Duplikat und der Befund scheint verloren.
+    merged_from = list(survivor.get("merged_from") or [])
     tracker = core.get_tracker()
     if finding.file:
         tracker.track_file(finding.file)
@@ -109,18 +143,26 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         instruction = "P0/P1 Finding. Triage via bug_hunt_triage() oder Fix via bug_hunt_verify()."
     payload = {"finding_id": finding_id, "title": title, "severity": severity,
                "status": "open", "created": created,
+               "merged": bool(merged_from),
                "total_findings": len(session.findings),
                "instruction": instruction}
+    if merged_from:
+        payload["merged_from"] = merged_from
+        payload["note"] = (
+            "ein identischer Eintrag lag bereits auf der Platte; die Daten "
+            "dieses Findings wurden feldweise hineingemergt (id des "
+            "Platten-Eintrags bleibt)."
+        )
     if not created:
         # Vorher kam hier "status: open" mit der id des bestehenden Eintrags —
         # der Aufrufer hielt den neuen Befund fuer gespeichert (66223f0b).
         existing = next((f for f in session.findings if f.get("id") == finding_id), {})
         payload["status"] = existing.get("status", "open")
         payload["duplicate"] = True
-        payload["note"] = (
+        payload.setdefault("note", (
             "an identical finding (same file, line, column, pattern_id and title) "
             "already exists — nothing was stored. Vary the title to add a separate finding."
-        )
+        ))
     return base._ok(payload)
 
 
@@ -130,9 +172,9 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     findings = session.get_findings(
         severity=args.get("severity"), status=args.get("status"),
         category=args.get("category"), file=args.get("file"),
@@ -172,9 +214,9 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     session.close(summary=args.get("summary", ""))
     core.save_session(session)
     # A4: Endstand persistieren, BEVOR der Tracker zurueckgesetzt wird. Der
@@ -243,9 +285,9 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     finding_ids = args.get("finding_ids", [])
     if not finding_ids:
         return base._err("finding_ids ist erforderlich")
@@ -281,9 +323,9 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     report_format = args.get("format", "json")
     # B10: unbekannte Formate fielen still in den JSON-Zweig.
     if report_format not in ("json", "markdown"):
@@ -331,9 +373,9 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     export_format = args.get("format", "json")
     # B10: unbekannte Formate lieferten still JSON mit format='xml'.
     if export_format not in ("json", "markdown"):
@@ -378,9 +420,9 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session = core.load_session(session_id)
-    if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+    session, error = _load_session(core, session_id)
+    if error:
+        return error
     findings = session.findings
     # R4-12: by_severity/by_category beziehen sich auf die offenen Funde,
     # by_status zeigt weiter alle.

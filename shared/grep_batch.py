@@ -256,14 +256,60 @@ def _ere_is_valid(query: str, timeout: int) -> bool:
     return proc.returncode in (0, 1)
 
 
+#: ``grep: <pfad>: <text>`` — das Format ist stabil, der Text ist lokalisiert
+#: (deutsch "Keine Berechtigung", englisch "Permission denied"). Ausgewertet
+#: wird deshalb nur der Pfad, nie die Meldung.
+_GREP_STDERR_PREFIX = "grep: "
+
+
+def _unreadable_paths(stderr: str) -> list[str]:
+    """Pfade aus grep-stderr, die **existieren**, aber nicht gelesen wurden.
+
+    C-01/C-02 (0.6.30): ``rc=2`` heisst nur "grep hatte ein Problem", nicht
+    "alles wurde gescannt". Sprachneutral unterscheidbar ist der Grund ueber
+    die in stderr genannten Pfade:
+
+    * Pfad **existiert** (Rechte, E/A-Fehler) → der Lauf ist unvollstaendig,
+      der Aufrufer bekommt ``status="partial"``.
+    * Pfad **existiert nicht** (haengender Symlink, Symlink-Loop) → R7-07:
+      das ist kein Fehler, ``status`` bleibt leer.
+
+    ``os.path.exists`` folgt Symlinks — ein haengender Link liefert hier
+    ``False`` und wird damit (wie in R7-07 gefordert) nicht als Lesefehler
+    gewertet. Rechte werden nicht geprueft: ``exists`` braucht nur ``x`` auf
+    den Elternverzeichnissen, eine chmod-000-Datei/-Verzeichnis existiert.
+    """
+    if not stderr:
+        return []
+    found: list[str] = []
+    for raw in stderr.splitlines():
+        line = raw.strip()
+        if not line.startswith(_GREP_STDERR_PREFIX):
+            continue
+        rest = line[len(_GREP_STDERR_PREFIX):]
+        if rest.startswith("warning:"):
+            # grep-Warnungen (z.B. "stray \\ before") sind keine Lesefehler.
+            continue
+        # Von rechts trennen: der Pfad darf ": " enthalten, die Meldung nicht.
+        path, sep, _text = rest.rpartition(": ")
+        if not sep or not path:
+            continue
+        if os.path.exists(path):
+            found.append(path)
+    return found
+
+
 def _run_grep(cmd: list[str], timeout: int,
               queries: list[str] | None = None,
               fixed_string: bool = False) -> tuple[list[str] | None, str]:
     """Fuehrt grep aus → ``(zeilen, grund)``.
 
     ``zeilen is None`` bedeutet: grep hat den Ausdruck abgelehnt (Syntaxfehler).
-    ``grund`` ist ``""`` bei Erfolg, sonst ``"timeout"``/``"error"`` — C4/C5:
-    vorher war ein Timeout von "keine Treffer" nicht zu unterscheiden.
+    ``grund`` ist ``""`` bei Erfolg, sonst ``"timeout"``/``"error"``/
+    ``"partial"`` — C4/C5: vorher war ein Timeout von "keine Treffer" nicht zu
+    unterscheiden. ``"partial"`` (0.6.30) heisst: die Zeilen sind gueltig, aber
+    mindestens ein Pfad war nicht lesbar — der Lauf ist unvollstaendig. Der
+    Aufrufer setzt dafuer ``status[pid] = "partial"``.
 
     ``queries``: die im Lauf verwendeten Muster. Damit laesst sich rc=2 ohne
     stdout sprachunabhaengig aufloesen (R7-07): sind alle Muster gueltig, war
@@ -298,15 +344,21 @@ def _run_grep(cmd: list[str], timeout: int,
         # Datei-Fehler (unlesbar, verschwunden) und die Treffer bleiben gueltig.
         # Vorher wurde stdout verworfen und der -F-Fallback fand das Regex-Literal
         # nie: ein einziges unlesbares File loeschte alle Treffer des Laufs.
+        stderr = proc.stderr or ""
+        # C-01/C-02 (0.6.30): rc=2 ist ein Lueckenhinweis, kein Erfolg. Nur
+        # wenn stderr einen Pfad nennt, der existiert (Rechte/E-A), ist der
+        # Lauf nachweislich unvollstaendig → "partial". Ein haengender Symlink
+        # (Pfad existiert nicht) bleibt R7-07 und setzt keinen Status.
+        gap = bool(_unreadable_paths(stderr))
         if proc.stdout:
-            logger.debug("grep rc=2 mit %d Treffern (Datei-Fehler): %s",
-                         len(proc.stdout.splitlines()), (proc.stderr or "")[:200])
-            return proc.stdout.splitlines(), ""
+            logger.debug("grep rc=2 mit %d Treffern (Datei-Fehler%s): %s",
+                         len(proc.stdout.splitlines()),
+                         ", unvollstaendig" if gap else "", stderr[:200])
+            return proc.stdout.splitlines(), ("partial" if gap else "")
         # R7-07: rc=2 mit leerem stdout ist nur dann ein Syntaxfehler, wenn
         # mindestens ein Muster nicht kompiliert. Ein haengender Symlink oder
         # eine unlesbare Datei erzeugt denselben Exit-Code — vorher endete
         # jedes 0-Treffer-Muster als "error" ("KEINE Aussage").
-        stderr = proc.stderr or ""
         if fixed_string:
             # R5-41: -F scheitert nicht am Muster — rc=2 mit leerem stdout ist
             # hier ein Dateifehler und wird als Fehler gemeldet.
@@ -314,12 +366,16 @@ def _run_grep(cmd: list[str], timeout: int,
             return [], "error"
         if queries is not None:
             if not any(not _ere_is_valid(q, timeout) for q in queries):
-                logger.debug("grep rc=2 bei gueltigen Mustern (Dateifehler): %s", stderr[:200])
-                return [], ""
+                logger.debug("grep rc=2 bei gueltigen Mustern (Dateifehler%s): %s",
+                             ", unvollstaendig" if gap else "", stderr[:200])
+                # C-02: ohne Treffer war "keine Treffer" eine Falschaussage,
+                # sobald ein Pfad nicht lesbar war. Ein Symlink-Rest (R7-07)
+                # bleibt statuslos.
+                return [], ("partial" if gap else "")
             logger.debug("grep Syntaxfehler: %s", stderr[:200])
             return None, "syntax"
         logger.debug("grep rc=2 ohne Musterangabe: %s", stderr[:200])
-        return [], ""
+        return [], ("partial" if gap else "")
     if proc.returncode not in (0, 1):  # 1 = keine Treffer, kein Fehler
         logger.warning("grep exit %d: %s", proc.returncode, (proc.stderr or "")[:200])
         return [], "error"
@@ -346,7 +402,11 @@ def grep_batch(
         fehlen im Ergebnis nicht zwangslaeufig, sie haben dann eine leere Liste.
 
     ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``,
-    ``"unreadable"``, ``"invalid_glob"`` und ``"glob_rejected_all:<n>"``.
+    ``"unreadable"``, ``"invalid_glob"``, ``"partial"`` und
+    ``"glob_rejected_all:<n>"``. ``"partial"`` (C-01/C-02, 0.6.30) heisst: grep
+    hat Treffer geliefert (oder keine), aber mindestens ein Pfad im Baum war
+    nicht lesbar — die Liste ist ein Teilergebnis, keine vollstaendige Antwort.
+    Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
     Letzteres ist das Netz gegen stilles Nichts-Finden: grep hat ``n`` Zeilen
     geliefert, der Glob-Filter hat alle verworfen. Eine leere Liste ist damit
     eindeutig "nichts gefunden", nicht "durch den Filter gefallen".
@@ -457,12 +517,13 @@ def grep_batch(
         cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
         lines, reason = _run_grep(cmd, timeout, [query])
-        if reason in ("timeout", "error"):
+        if reason in ("timeout", "error", "partial"):
             if status is not None:
                 status[pattern["pattern_id"]] = reason
             # R5-08: ein Abbruch macht die bereits geschriebenen Zeilen nicht
             # ungueltig. Sie zu verwerfen hiess, Teiltreffer UND Status zu
             # verlieren — der Aufrufer sieht dann nur "timeout, 0 Treffer".
+            # C-01: dasselbe fuer "partial" — Treffer behalten, Luecke melden.
             if lines:
                 _assign_single(lines, pattern, root)
             return
@@ -471,7 +532,7 @@ def grep_batch(
             fixed = ["grep", "-RnIFH", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
             lines, reason = _run_grep(fixed, timeout, fixed_string=True)
-            if reason in ("timeout", "error"):
+            if reason in ("timeout", "error", "partial"):
                 if status is not None:
                     status[pattern["pattern_id"]] = reason
                 if lines:
@@ -509,9 +570,11 @@ def grep_batch(
             logger.debug("grep batch: %d Patterns", len(chunk))
 
             lines, reason = _run_grep(cmd, timeout, [p["scan_query"] for p in chunk])
-            if reason in ("timeout", "error"):
+            if reason in ("timeout", "error", "partial"):
                 # C4: Timeout/Fehler ist kein "nichts gefunden" — nach oben melden.
-                logger.debug("grep batch %s nach %ds (chunk %d)", reason, timeout, len(chunk))
+                # C-01: "partial" ebenso; die Treffer des Chunks bleiben gueltig.
+                logger.debug("grep batch %s (chunk %d, %d Zeilen)",
+                             reason, len(chunk), len(lines or ()))
                 for pattern in chunk:
                     if status is not None:
                         status[pattern["pattern_id"]] = reason
