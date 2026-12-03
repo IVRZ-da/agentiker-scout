@@ -133,3 +133,25 @@ Direkt-Aufruf und Dispatcher liefern für `bug_hunt_list`, `bug_hunt_report`, `a
 2. **R5-13, R5-05, R5-06, R5-08** — Zählungen und Hooks, weil sie jede weitere Messung verfälschen.
 3. **R5-28/R5-29/R5-30** — Doku und Testgüte, bevor neue Fixes darauf aufbauen.
 4. Rest nach Aufwand; R5-40 vor der nächsten Veröffentlichung entscheiden (Wheel ohne Code ist Absicht, muss aber im README stehen).
+
+---
+
+## Runde 6 — Fix-Status (0.6.28, Commit `b910605`)
+
+**Alle 4 P1 und alle 27 P2 sind behoben.** Jeder Fix hat einen Test, der ohne
+ihn rot ist — geprüft durch Rücknahme des Fixes und erneuten Lauf (R5-30-Praxis:
+Test auf der Ebene des Fehlers, nicht auf der gemockten Funktion).
+
+Von den 22 P3 sind 21 mitbehoben (R5-32…R5-52); jede Zeile steht im CHANGELOG
+unter 0.6.28. **Offen bleibt nur R5-53** (41 dauerhaft geskippte Tests,
+überwiegend „Mock-Konflikt mit Root-Conftest") — reine Testschuld, kein
+Verhaltensfehler, gehört in eine eigene Aufräumrunde.
+
+Zusatzbefund beim Release: `.coveragerc` zeigte mit `source =
+/home/jo/.hermes/plugins/scout` auf das Live-Verzeichnis. Im Repo gemessen war
+die ausgeführte Datei eine andere als die Quelle — das Coverage-Gate stand auf
+0 % und blockierte jeden Code-Commit (dieselbe Klasse wie R5-39). Jetzt
+`source = .`, Ist-Stand 95,25 %.
+
+Suite nach der Runde: **3086 passed, 41 skipped** (vorher 2990), Schema-Budget
+4.442 von 4.900 Tokens.
