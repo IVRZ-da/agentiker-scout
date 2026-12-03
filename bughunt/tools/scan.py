@@ -129,10 +129,15 @@ def _add_auto_findings(session, scan_result: dict, core,
     added = []
     duplicates = 0
     created_count = 0
+    # R7-17: bekannte Eintraege (Session + bereits gepruefte Kandidaten), damit
+    # auch Kandidaten hinter dem Cap als Dublette statt als "abgeschnitten"
+    # klassifiziert werden.
+    known = [f for f in session.findings if isinstance(f, dict)]
+    try:
+        from scout.bughunt.core.model import is_same_finding
+    except ImportError:  # pragma: no cover — importlib-Fallback
+        is_same_finding = None
     for f_data in (scan_result.get("auto_findings") or []):
-        # R5-18: der Cap zaehlt neu angelegte Findings, nicht Kandidaten.
-        if created_count >= max_findings:
-            break
         f = core.Finding(
             title=f_data["title"],
             severity=f_data["severity"],
@@ -145,10 +150,29 @@ def _add_auto_findings(session, scan_result: dict, core,
             description=f_data.get("description", ""),
             suggested_fix=f_data.get("suggested_fix", ""),
         )
+        # R7-17: die Dublettenpruefung laeuft fuer ALLE Kandidaten. Vorher
+        # brach die Schleife am Cap ab; die nicht mehr geprueften Kandidaten
+        # landeten als "findings_truncated" in der Antwort, obwohl ein Teil
+        # davon nur Dubletten war (60 unique + 40 dup, cap 60 → truncated=40).
+        twin = None
+        if is_same_finding is not None:
+            f_dict = f.to_dict()
+            twin = next((x for x in known if is_same_finding(x, f_dict)), None)
+        if twin is not None:
+            duplicates += 1
+            added.append(twin.get("id"))
+            continue
+        if created_count >= max_findings:
+            # R5-18: der Cap zaehlt neu angelegte Findings, nicht Kandidaten.
+            # R7-17: trotzdem als bekannt merken, damit ein spaeterer Zwilling
+            # als Dublette und nicht als abgeschnitten gilt.
+            known.append(f.to_dict())
+            continue
         fid, created = session.add_finding_unique(f)
         added.append(fid)          # Versuche — der Report rechnet Dubletten heraus
         if created:
             created_count += 1
+            known.append(f.to_dict())
         else:
             duplicates += 1
     if added:
@@ -170,7 +194,10 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
     # R5-38: bei auto_add_findings=false wurde nichts gespeichert — das ist
     # kein "abgeschnitten". findings_truncated meldet nur den Cap; wie viele
     # Treffer bewusst nicht gespeichert wurden, steht in einem eigenen Feld.
-    truncated = max(0, auto_total - len(added_findings)) if auto_add else 0
+    # R7-17: truncated ist die Restmenge aus eindeutig neuen, nicht gespeicherten
+    # Kandidaten — nicht "auto_total minus Versuche". Dubletten zaehlen nicht
+    # mehr als abgeschnitten (60 unique + 40 dup, cap 60 → truncated=0).
+    truncated = max(0, auto_total - duplicates - created) if auto_add else 0
     not_stored = 0 if auto_add else auto_total
     result = {
         "session_id": session_id,
@@ -326,13 +353,17 @@ def bug_hunt_verify(args: dict, **kwargs) -> str:
 
     # Zaehlsemantik: verified + remaining + settled == total. Vorher fehlten
     # terminale Findings in jeder Summe, ein Agent sah einen Fehlbetrag.
+    # R7-14: remaining war eine Whitelist (open/triaged/in_progress). Ein
+    # nicht-kanonischer Status ("resolved", "") fiel aus allen drei Mengen —
+    # 1+3+3 bei total 8. Die Restmenge schliesst ihn jetzt ein.
     verified_count = sum(1 for f in session.findings if f.get("status") == "verified")
-    remaining_open = sum(
-        1 for f in session.findings
-        if f.get("status") in ("open", "triaged", "in_progress"))
     settled_findings = sum(
         1 for f in session.findings
         if f.get("status") in _SETTLED_STATUSES)
+    canonical_open = sum(
+        1 for f in session.findings
+        if f.get("status") in ("open", "triaged", "in_progress"))
+    remaining_open = max(0, len(session.findings) - verified_count - settled_findings)
     return base._ok({
         "finding_id": finding_id, "finding": finding,
         # 'status' ist im Antwort-Envelope bereits 'ok' — der Finding-Status
@@ -343,6 +374,8 @@ def bug_hunt_verify(args: dict, **kwargs) -> str:
         "settled_findings": settled_findings,
         "verified_findings": verified_count,
         "remaining_open": remaining_open,
+        # R7-14: nicht-kanonische Status, die in remaining_open stecken.
+        "other_findings": max(0, remaining_open - canonical_open),
         "total_findings": len(session.findings),
         "instruction": " | ".join(parts) if parts else "Manuelle Prüfung nötig.",
     })

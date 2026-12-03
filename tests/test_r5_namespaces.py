@@ -91,13 +91,17 @@ class TestUnknownParameters:
         assert "Unbekannte Parameter" in result["error"]
         assert "severty" in result["error"]
 
-    def test_parameter_of_another_op_is_reported(self) -> None:
+    def test_parameter_of_another_op_is_tolerated(self) -> None:
+        """R7-03: Das ausgelieferte Schema bewirbt die Union aller Ops.
+
+        Der Host laesst `response_format` fuer `trend` zu (es steht im
+        gemergten Schema). Der Dispatcher darf es deshalb nicht abweisen —
+        der Handler ignoriert es, wie vor 0.6.28. Ein Tippfehler bleibt ein
+        Fehler (test_typo_is_reported).
+        """
         spec = _spec("analysis")
-        # response_format bewirbt der gemergte Satz fuer alle Ops, `trend`
-        # deklariert es nicht.
         result = _call(spec, {"op": "trend", "response_format": "concise"})
-        assert result["status"] == "error"
-        assert "response_format" in result["error"]
+        assert "Unbekannte Parameter" not in json.dumps(result)
 
     def test_known_parameter_still_works(self) -> None:
         spec = _spec("bughunt")

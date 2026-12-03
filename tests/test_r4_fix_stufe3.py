@@ -40,13 +40,24 @@ def test_ere_only_recognises_foreign_syntax(query):
     r"assert\b",
     r"(foo|bar)",
     "console\\.log\\(",
-    # R5-09: grep -E liest \s/\S wie Python (zeilenweise geprueft)
+])
+def test_plain_patterns_stay_in_the_chunk(query):
+    assert _ere_only(query) is False
+
+
+@pytest.mark.parametrize("query", [
     r"a\sb",
     r"a\Sb",
     r"^\s+$",
 ])
-def test_plain_patterns_stay_in_the_chunk(query):
-    assert _ere_only(query) is False
+def test_whitespace_escapes_are_ere_only(query):
+    r"""R7-30 (korrigiert R5-09): ``\s``/``\S`` laufen einzeln.
+
+    ``re.\s`` kennt Unicode-Leerraum (NBSP U+00A0), GNU grep nicht. Im
+    gemeinsamen Chunk ordnete der Python-Nachfilter deshalb Treffer zu, die
+    grep nie findet. Im Einzellauf entscheidet grep allein.
+    """
+    assert _ere_only(query) is True
 
 
 def test_posix_class_finds_the_line(tmp_path):

@@ -492,7 +492,11 @@ def test_failed_fixed_fallback_is_an_error_not_no_hits(tmp_path):
 
 
 def test_symlinked_file_is_scanned(tmp_path):
-    """R5-44: ``-r`` ueberspringt symlinkte Dateien, ``regex_batch`` findet sie."""
+    """R5-44 + R7-05: eine symlinkte Datei wird gelesen, aber nur einmal gezaehlt.
+
+    Der Inhalt ist derselbe; ``real.py`` und ``link.py`` sind fuer den Report
+    eine Fundstelle. Vor R7-05 standen beide Pfade als zwei Treffer drin.
+    """
     target = tmp_path / "real.py"
     target.write_text("needle\n", encoding="utf-8")
     (tmp_path / "link.py").symlink_to(target)
@@ -500,7 +504,8 @@ def test_symlinked_file_is_scanned(tmp_path):
     result = grep_batch([{"pattern_id": "P", "scan_query": "needle",
                           "scan_file_glob": "*.py"}], str(tmp_path))
     names = sorted(hit["file"].rsplit("/", 1)[-1] for hit in result["P"])
-    assert names == ["link.py", "real.py"]
+    assert len(names) == 1, names
+    assert names[0] in ("link.py", "real.py")
 
 
 def test_invalid_glob_marks_the_run_as_unfiltered(tmp_path):
@@ -532,8 +537,13 @@ def test_valid_glob_is_not_marked_unfiltered(tmp_path):
     assert unfiltered == {}
 
 
-def test_whitespace_escape_runs_inside_the_batch(tmp_path, monkeypatch):
-    """R5-09: ``\\s``/``\\S`` sind keine ERE-Sonderfaelle — ein Prozess, nicht zwei."""
+def test_whitespace_escape_runs_as_single_pattern(tmp_path, monkeypatch):
+    """R7-30 (korrigiert R5-09): ``\\s``/``\\S`` laufen EINZELN.
+
+    ``re.\\s`` kennt Unicode-Leerraum (NBSP), GNU grep nicht. Im gemeinsamen
+    Chunk ordnete der Nachfilter deshalb Treffer zu, die grep nie findet.
+    Der Preis: zwei Prozesse statt einem — Korrektheit vor Prozesszahl.
+    """
     (tmp_path / "a.py").write_text("a b\n", encoding="utf-8")
     calls: list[list[str]] = []
     real_run = subprocess.run
@@ -548,6 +558,7 @@ def test_whitespace_escape_runs_inside_the_batch(tmp_path, monkeypatch):
         {"pattern_id": "T", "scan_query": r"a\Sb"},
     ], str(tmp_path))
 
-    assert len(calls) == 1, f"\\s/\\S liefen einzeln statt im Batch: {calls}"
+    grep_calls = [c for c in calls if c and c[0] == "grep"]
+    assert len(grep_calls) == 2, f"\\s/\\S sollten einzeln laufen: {len(grep_calls)}"
     assert len(result["S"]) == 1
     assert result["T"] == []

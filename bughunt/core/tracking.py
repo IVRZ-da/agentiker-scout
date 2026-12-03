@@ -135,7 +135,7 @@ def generate_markdown_report(session: BugHuntSession,
     ``group_by="status"``-Report gezeigt — sonst widerspricht das Dokument der
     eigenen Triage.
     """
-    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES, severity_buckets
 
     open_findings = [f for f in session.findings
                      if f.get("status") not in CLOSED_FINDING_STATUSES]
@@ -153,10 +153,21 @@ def generate_markdown_report(session: BugHuntSession,
     ]
     if session.summary:
         lines += ["## Summary", "", session.summary, ""]
-    counts = session.findings_count(only_open=True)
+    # R7-34: Breakdown und Abschnitte liefen ueber die feste Liste P0..P3,INFO.
+    # Ein Finding mit Severity P4 (Altbestand) fehlte in beiden — die Summe
+    # (25) widersprach der Kopfzeile (29). Beide benutzen jetzt dieselbe Liste,
+    # die alle vorkommenden Severities enthaelt, und die Summe wird geprueft.
+    sev_keys = severity_buckets(open_findings)
+    counts = {sev: 0 for sev in sev_keys}
+    for f in open_findings:
+        sev = str(f.get("severity") or "P3").strip().upper() or "P3"
+        counts[sev] = counts.get(sev, 0) + 1
+    if sum(counts.values()) != len(open_findings):
+        logger.warning("Report %s: Severity-Summe %d != offene Findings %d",
+                       session.session_id, sum(counts.values()), len(open_findings))
     lines += ["## Severity Breakdown", ""]
     icons = {"P0": "🔴", "P1": "🟠", "P2": "🟡", "P3": "🔵", "INFO": "⚪"}
-    for sev in ["P0", "P1", "P2", "P3", "INFO"]:
+    for sev in sev_keys:
         if counts.get(sev, 0):
             lines.append(f"- {icons.get(sev, '⚪')} **{sev}:** {counts[sev]}")
     lines.append("")
@@ -164,8 +175,9 @@ def generate_markdown_report(session: BugHuntSession,
     from scout.bughunt.core.model import FINDING_CATEGORIES, FINDING_STATUSES
 
     if group_by == "severity":
-        for sev in ["P0", "P1", "P2", "P3", "INFO"]:
-            findings = [f for f in open_findings if f.get("severity") == sev]
+        for sev in sev_keys:
+            findings = [f for f in open_findings
+                        if (str(f.get("severity") or "P3").strip().upper() or "P3") == sev]
             if findings:
                 lines += [f"## {sev} Findings ({len(findings)})", ""]
                 for f in findings:

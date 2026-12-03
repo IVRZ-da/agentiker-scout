@@ -22,8 +22,14 @@ def fmt_ok(data: dict[str, Any] | str, message: str | None = None) -> str:
     return json.dumps(result, ensure_ascii=False, default=str)
 
 def fmt_err(message: str, details: dict[str, Any] | None = None) -> str:
-    """Error response with red status."""
-    result: dict[str, Any] = {"status": "error", "message": message}
+    """Error response with red status.
+
+    R7-21: Der Dispatcher liefert eigene Vertragsfehler als ``error``
+    (``namespaces._error``), Handler-Fehler kamen aber nur als ``message``.
+    Ein Konsument, der ``error`` liest, sah bei jedem ``research_*``-Fehler
+    einen leeren String. Beide Schluessel tragen jetzt denselben Text.
+    """
+    result: dict[str, Any] = {"status": "error", "message": message, "error": message}
     if details:
         result["details"] = details
     return json.dumps(result, ensure_ascii=False, default=str)

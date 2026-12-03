@@ -11,6 +11,7 @@ import typing
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from scout._fmt import fmt_err, fmt_ok
 from scout.shared import paths as _paths
@@ -41,9 +42,15 @@ def _now_dt() -> datetime:
 # ---------------------------------------------------------------------------
 
 def _read_json(path: Path) -> dict:
+    """JSON lesen und Liste-Felder normalisieren.
+
+    R7-27: ``findings``/``sources``/``tags`` koennen als ``null`` oder String
+    in der Datei stehen. Jeder Leser (search, status, stats, export, Hooks)
+    bekommt hier schon eine Liste — sonst stirbt er beim Iterieren.
+    """
     if path.exists():
         try:
-            return json.loads(path.read_text())
+            return _normalize_result(json.loads(path.read_text()))
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             return {}
     return {}
@@ -57,8 +64,14 @@ def _write_json(path: Path, data: dict) -> None:
     oder halbe Datei — gemessen 344-mal. Deshalb: erst in eine Tempdatei im
     selben Verzeichnis schreiben, dann per ``os.replace`` umbenennen; der
     Leser sieht entweder den alten oder den neuen vollstaendigen Stand.
+
+    Der Helper ist die einzige Schreibstelle fuer Plan-/Ergebnis-/Tracker-
+    Dateien. ``research_hooks`` benutzt ihn ebenfalls (R7-22): dort stand noch
+    ``TRACKER_PATH.write_text`` und lieferte 6967 leere/kaputte Reads bei 4000
+    Writes.
     """
     payload = json.dumps(data, indent=2, ensure_ascii=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         tmp.write_text(payload, encoding="utf-8")
@@ -66,6 +79,74 @@ def _write_json(path: Path, data: dict) -> None:
     finally:
         if tmp.exists():
             tmp.unlink(missing_ok=True)
+
+
+def _as_item_list(value: Any) -> list:
+    """``null``/Skalar/JSON-String als Liste (R7-27).
+
+    Ergebnisse wurden ungeprueft gespeichert: ``findings: null`` oder
+    ``sources: null`` liessen jeden Leser (search, status, stats, Hook) beim
+    Iterieren mit ``TypeError`` sterben; ein JSON-String wurde zeichenweise
+    durchlaufen.
+    """
+    if isinstance(value, list):
+        return value
+    if value is None:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        if text[:1] in ("[", "{"):
+            try:
+                parsed = json.loads(text)
+            except (json.JSONDecodeError, ValueError):
+                return [text]
+            if isinstance(parsed, list):
+                return parsed
+        return [text]
+    return [value]
+
+
+def _normalize_tags(value: Any) -> list[str]:
+    """Tags immer als Liste von Strings (R7-26).
+
+    ``research_save(tags="docker, k8s")`` speicherte den String woertlich ab;
+    Filter und Stats iterierten danach ueber Zeichen. Kommas trennen, Nicht-
+    Strings werden verworfen, Reihenfolge bleibt, Duplikate fallen weg.
+    """
+    if isinstance(value, str):
+        raw: list = value.split(",")
+    elif isinstance(value, (list, tuple, set)):
+        raw = list(value)
+    else:
+        return []
+    tags: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()
+        if text and text not in tags:
+            tags.append(text)
+    return tags
+
+
+def _normalize_result(data: Any) -> dict:
+    """Liste-Felder eines Ergebnisses beim Laden normalisieren (R7-27).
+
+    Eine Stelle fuer alle Leser: search, status, stats, export und die Hooks
+    bekommen nie ``None`` statt einer Liste. Fehlende Felder bleiben fehlend —
+    Plaene haben kein ``findings`` und sollen auch keins bekommen.
+    """
+    if not isinstance(data, dict):
+        return {}
+    if "tags" in data:
+        data["tags"] = _normalize_tags(data.get("tags"))
+    for field in ("findings", "sources"):
+        if field in data and not isinstance(data[field], list):
+            data[field] = _as_item_list(data.get(field))
+    return data
+
 
 
 # ---------------------------------------------------------------------------

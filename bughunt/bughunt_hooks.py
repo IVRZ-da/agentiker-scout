@@ -133,7 +133,6 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     last_run = _AUTO_FINDING_CACHE.get(dedup_key, 0)
     if now - last_run < _AUTO_FINDING_TTL:
         return
-    _AUTO_FINDING_CACHE[dedup_key] = now
 
     try:
         data = json.loads(result_str)
@@ -153,8 +152,15 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     if not findings_list:
         return
 
+    # R7-11: der Cache wird erst nach erfolgreichem Parse und nur bei
+    # tatsaechlichen Findings gesetzt. Vorher stand er vor dem json.loads —
+    # ein kaputtes/leeres Ergebnis blendete denselben Pfad 300 s lang aus,
+    # echte Findings wurden in dieser Zeit nicht angelegt.
+    _AUTO_FINDING_CACHE[dedup_key] = now
+
     sessions = core.list_sessions()
     session = None
+    new_auto_session = False
     existing_titles: set = set()
 
     # Zuerst die aktive Session aus dem Tracker: bei mehreren offenen Sessions
@@ -177,7 +183,12 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     if session:
         existing_titles = {f.get("title") for f in session.findings if isinstance(f, dict)}
     else:
+        # R7-13: der Scan gehoert zu keiner offenen Session. Vorher entstand
+        # eine Session-Datei, die weder aktiv noch fuer den Aufrufer benannt
+        # war — die Findings waren in der Praxis verloren. Sie wird jetzt
+        # aktiv geschaltet und traegt scope=auto.
         session = core.BugHuntSession(project=path or "/unknown", scope="auto")
+        new_auto_session = True
 
     for finding in findings_list[:20]:
         title = f"🔴 {finding.get('severity', 'MEDIUM')}: {finding.get('title', finding.get('description', 'Security Finding'))[:80]}"
@@ -199,6 +210,10 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
             pass
 
     core.save_session(session)
+    if new_auto_session:
+        # R7-13: die neue Auto-Session wird die aktive Session, damit sie in
+        # Status-Zeile/History sichtbar ist (vorher: Datei ohne Besitzer).
+        tracker.start(session.session_id)
 
 
 def _map_security_severity(sev: str) -> str:
@@ -250,10 +265,17 @@ def _is_error_result(result: Any) -> bool:
     except (json.JSONDecodeError, TypeError, ValueError):
         return False
     if isinstance(data, dict):
-        if str(data.get("status", "")).strip().lower() in ("error", "failed"):
+        status = str(data.get("status", "")).strip().lower()
+        if status in ("error", "failed", "failure"):
             return True
-        if data.get("error"):
-            return True
+        if status in ("ok", "success", "completed", "done"):
+            # R7-12: status=ok + error-Feld ist kein Fehler. Ein Security-Scan
+            # mit "error": "partial failure" meldete sonst Fehler, obwohl das
+            # Ergebnis brauchbar war — der Hook verwarf es.
+            return False
+        # R7-12: ohne bekannten Status entscheidet das error-Feld (Legacy-
+        # Antworten wie {"error": "kaputt"} bleiben Fehler).
+        return bool(data.get("error"))
     return False
 
 

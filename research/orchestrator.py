@@ -187,18 +187,26 @@ def _search_round(
     return hits
 
 
-def _gap_messages(plan: "ResearchPlan", findings: list[Finding]) -> list[str]:
+def _gap_messages(plan: "ResearchPlan", findings: list[Finding],
+                  covered_queries: set[str] | None = None) -> list[str]:
     """Teilfragen ohne Fundstelle — gegen die Query der Fundstelle verglichen.
 
     R5-04: Vorher stand hier ``sub_query in f.query``, waehrend ``f.query``
     immer ``plan.query`` war. Jede Teilfrage galt damit als Luecke, jede
     Recherche endete ``partial`` und die zweite Runde jagte Phantomluecken.
+
+    R7-06: ``_merge_findings`` dedupliziert nach ``text[:80]``. Deckt eine
+    Seite zwei Teilfragen mit derselben Passage ab, faellt der zweite Fund weg
+    — seine Attribution aber auch, und eine beantwortete Frage galt als Luecke.
+    ``covered_queries`` haelt fest, fuer welche Teilfragen es eine Passage gab,
+    unabhaengig davon, ob der Text im Ergebnis noch existiert.
     """
     covered = [
         str(getattr(finding, "query", "") or "").strip().lower()
         for finding in findings
     ]
     covered = [query for query in covered if query]
+    covered.extend(str(query).strip().lower() for query in (covered_queries or ()))
     gaps: list[str] = []
     for sub_query in plan.sub_queries:
         key = sub_query.strip().lower()
@@ -262,10 +270,16 @@ def run_research(
         return outcome
 
     pages = _read_pages(fetcher, hits[: max_sources * 2], outcome)
+    # R7-06: Abdeckung ist "es gab eine Passage zur Teilfrage", nicht "der Text
+    # hat den Dedupe ueberlebt".
+    covered_queries: set[str] = set()
     for page in pages:
         # R5-04: jede Fundstelle traegt die Teilfrage, ueber die sie gefunden wurde.
         for sub_query in attribution.get(page.url) or [plan.query]:
-            _merge_findings(outcome.findings, extract_findings(page, sub_query))
+            new_findings = extract_findings(page, sub_query)
+            if new_findings:
+                covered_queries.add(sub_query)
+            _merge_findings(outcome.findings, new_findings)
 
     outcome.sources = [
         {"url": page.url, "title": page.title, "relevance": 0.5}
@@ -274,7 +288,7 @@ def run_research(
 
     # Teilfragen ohne Fundstelle sind eine Luecke
     covered = {s["url"] for s in outcome.sources}
-    outcome.gaps = _gap_messages(plan, outcome.findings)
+    outcome.gaps = _gap_messages(plan, outcome.findings, covered_queries)
 
     outcome.rounds_run = 1
 
@@ -289,14 +303,17 @@ def run_research(
             extra_pages = _read_pages(fetcher, extra_hits[: max_sources], outcome)
             for page in extra_pages:
                 for sub_query in attribution.get(page.url) or [plan.query]:
-                    _merge_findings(outcome.findings, extract_findings(page, sub_query))
+                    new_findings = extract_findings(page, sub_query)
+                    if new_findings:
+                        covered_queries.add(sub_query)
+                    _merge_findings(outcome.findings, new_findings)
                 outcome.sources.append(
                     {"url": page.url, "title": page.title, "relevance": 0.5}
                 )
             outcome.rounds_run = 2
             # R5-04: nach der zweiten Runde neu bewerten — sonst bleiben
             # Laengen stehen, die Runde 2 gerade geschlossen hat.
-            outcome.gaps = _gap_messages(plan, outcome.findings)
+            outcome.gaps = _gap_messages(plan, outcome.findings, covered_queries)
 
     if not outcome.findings:
         outcome.error = "Seiten gelesen, aber keine relevante Fundstelle extrahiert"

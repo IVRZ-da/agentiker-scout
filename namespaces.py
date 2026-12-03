@@ -236,6 +236,10 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
         },
         **parameters["properties"],
     }
+    # R7-03: Das ausgelieferte Schema bewirbt die Union aller Ops. Die
+    # Unbekannt-Pruefung muss gegen genau diesen Satz laufen, sonst weist der
+    # Dispatcher Parameter ab, die der Host als erlaubt anzeigt.
+    merged_props = parameters["properties"]
 
     schema = {"name": domain, "description": description, "parameters": parameters}
 
@@ -271,13 +275,18 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
         # "nicht gesetzt"; ein falscher Typ wird hier zurueckgewiesen.
         props = ((tool.schema or {}).get("parameters") or {}).get("properties") or {}
         if kwargs:
+            passthrough: dict[str, Any] = {}
             for key, value in kwargs.items():
-                # B5: Pflichtparameter NIE aus Host-kwargs fuellen. Die
-                # Hermes-Session-ID (`local-<sha>`) erfuellte sonst `session_id`
-                # und der Handler meldete "Session local-... nicht gefunden".
-                if key in props and key not in required:
+                # B5: Host-Injektionen (parent_agent & Co., Hermes-Session-ID
+                # `local-<sha>`) gehoeren nicht in das args-dict.
+                # R7-04: alles andere, was das Ziel-Tool kennt, wird uebernommen
+                # — auch Pflichtfelder. Vorher war jeder kwargs-Aufruf mit
+                # Pflichtparameter unerreichbar (41 Ops).
+                if key in props and not _is_host_kwarg(key, value):
                     args.setdefault(key, value)
-            kwargs = {k: v for k, v in kwargs.items() if k not in props}
+                else:
+                    passthrough[key] = value
+            kwargs = passthrough
 
         # B8: `null` heisst "nicht gesetzt"; falsche Typen werden abgewiesen,
         # bevor sie im Handler als AttributeError landen. Geprueft werden alle
@@ -308,9 +317,12 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
             )
 
         # R5-12: fremde Schluessel wurden still durchgereicht — ein Tippfehler
-        # (`severty='P0'`) hob den Filter unbemerkt auf. Geprueft wird gegen die
-        # Props des ZIEL-Ops, nicht gegen den gemergten Satz.
-        unknown = [key for key in args if key not in props]
+        # (`severty='P0'`) hob den Filter unbemerkt auf.
+        # R7-03: geprueft wird gegen die Union, die das ausgelieferte Schema
+        # bewirbt — nicht gegen die Props des ZIEL-Ops. Vorher wies der
+        # Dispatcher 1460 von 1648 (88,6 %) der beworbenen (op,param)-Paare ab,
+        # waehrend der Host-Validator sie durchliess.
+        unknown = [key for key in args if key not in merged_props]
         if unknown:
             return _error(
                 f"{_local_short(tool.name, domain)}: Unbekannte Parameter: "
@@ -373,6 +385,25 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
 
 def _error(message: str, domain: str) -> str:
     return json.dumps({"status": "error", "namespace": domain, "error": message}, ensure_ascii=False)
+
+
+#: kwargs, die der Host selbst injiziert. Sie gehoeren nie in das args-dict.
+_HOST_KWARGS = frozenset({
+    "parent_agent", "agent", "agent_id", "ctx", "context", "session",
+    "tool_name", "tool_call_id", "call_id", "run_id", "trace_id",
+})
+
+
+def _is_host_kwarg(key: str, value: Any) -> bool:
+    """True, wenn ``key``/``value`` eine Host-Injektion ist (B5, R7-04).
+
+    Die Hermes-Session-ID hat die Form ``local-<sha>`` und ist kein
+    Projekt-Handle; sie erfuellte frueher ``session_id`` und liess den Handler
+    "Session local-... nicht gefunden" melden.
+    """
+    if key in _HOST_KWARGS:
+        return True
+    return key == "session_id" and isinstance(value, str) and value.startswith("local-")
 
 
 def build_tool_specs(catalog: dict[str, list[Any]], resolve: Callable[[Any], Callable | None]) -> list[dict[str, Any]]:

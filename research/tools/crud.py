@@ -18,7 +18,9 @@ from scout.research.research_hooks import reset_tracker
 from .base import (
     PLANS_DIR,
     RESULTS_DIR,
+    _as_item_list,
     _err,
+    _normalize_tags,
     _now,
     _now_dt,
     _ok,
@@ -302,13 +304,34 @@ def _normalize_findings(findings) -> list[dict]:
     return normalized
 
 
+def _as_relevance(value, default: float = 0.5) -> float:
+    """Relevance robust lesen (R7-25).
+
+    ``float(s.get("relevance", 0.5))`` warf bei ``relevance: null`` TypeError
+    und bei ``"hoch"`` ValueError — der ganze ``research_save`` brach ab, die
+    Recherche war verloren. Nicht-Numerisches faellt auf den Default zurueck.
+    """
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
 def research_save(args: dict, **kwargs) -> str:
     """
     Speichert die Ergebnisse einer Recherche.
 
     findings und sources werden als native Arrays akzeptiert (kein JSON-String mehr).
     """
-    research_id = args.get("research_id", "").strip()
+    # B8/R7-25: ``null`` kommt vom Host durchaus an (kwargs-Pfad, Legacy-
+    # Einzeltool); ``.strip()`` auf None warf AttributeError.
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -326,7 +349,7 @@ def research_save(args: dict, **kwargs) -> str:
         return _err(f"Recherche '{research_id}' bereits gespeichert. "
                      "Mit research_delete() löschen vor erneutem Speichern.")
 
-    summary = args.get("summary", "").strip()
+    summary = str(args.get("summary") or "").strip()
     if not summary:
         return _err("summary ist erforderlich")
 
@@ -338,21 +361,16 @@ def research_save(args: dict, **kwargs) -> str:
     findings = _normalize_findings(args.get("findings", []))
 
     # sources als natives Array (Abwärtskompatibel: auch JSON-String)
-    sources = args.get("sources", [])
-    if isinstance(sources, str):
-        try:
-            sources = json.loads(sources)
-        except (json.JSONDecodeError, TypeError):
-            sources = []
-    if not isinstance(sources, list):
-        sources = []
+    sources = _as_item_list(args.get("sources", []))
     normalized_src = []
     for s in sources:
         if isinstance(s, dict):
             normalized_src.append({
                 "url": str(s.get("url", "")),
                 "title": str(s.get("title", "")),
-                "relevance": float(s.get("relevance", 0.5)),
+                # R7-25: null/"hoch" warfen TypeError/ValueError und rissen den
+                # ganzen Save mit — Default 0.5 statt Absturz.
+                "relevance": _as_relevance(s.get("relevance")),
             })
         elif isinstance(s, str):
             normalized_src.append({"url": s, "title": s, "relevance": 0.5})
@@ -368,7 +386,9 @@ def research_save(args: dict, **kwargs) -> str:
         "summary": summary,
         "findings": findings,
         "sources": sources,
-        "tags": args.get("tags", []),
+        # R7-26: ein String wurde woertlich gespeichert — Filter/Stats liefen
+        # danach zeichenweise. Immer Liste von Strings.
+        "tags": _normalize_tags(args.get("tags")),
         "status": status,
         "created_at": plan.get("created_at", ""),
         "saved_at": _now(),
@@ -515,10 +535,7 @@ def research_tag(args: dict, **kwargs) -> str:
     if err:
         return _err(err)
 
-    tags = args.get("tags", [])
-    if not isinstance(tags, list):
-        tags = [str(tags)]
-    tags = [str(t).strip().lower().replace(" ", "-") for t in tags if t]
+    tags = [t.lower().replace(" ", "-") for t in _normalize_tags(args.get("tags"))]
     action = args.get("action", "add")
 
     # Lade existierendes Result

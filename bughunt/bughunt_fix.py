@@ -37,7 +37,12 @@ def _outside_project(file_path: str, project_root: str) -> bool:
         return False
     try:
         root = Path(project_root).resolve()
-        target = Path(file_path).resolve()
+        target = Path(file_path)
+        # R7-02: Findings tragen oft relative Pfade. Sie gehoeren gegen die
+        # Projektwurzel aufgeloest, nicht gegen das Arbeitsverzeichnis.
+        if not target.is_absolute():
+            target = root / target
+        target = target.resolve()
     except (OSError, RuntimeError, ValueError):
         return True
     return target != root and root not in target.parents
@@ -77,7 +82,10 @@ def build_fix_prompt(finding: dict, pattern: Optional[dict] = None, project_root
 
     # Build language-specific verification — jedes Argument einzeln gequotet.
     if file_path.endswith(".py"):
-        code = f"compile(open({file_path}).read(), {file_path}, 'exec')"
+        # R7-01: der Pfad steht IM Python-Ausdruck — er braucht dort eigene
+        # Quotes (repr), sonst ergibt `open(/pfad/x.py)` einen SyntaxError.
+        # _shell_arg quotet danach nur noch die Shell-Ebene.
+        code = f"compile(open({file_path!r}).read(), {file_path!r}, 'exec')"
         verify_cmd = f"python3 -c {_shell_arg(code)}"
     elif file_path.endswith((".ts", ".tsx")):
         verify_cmd = "npx tsc --noEmit --pretty 2>&1 | head -20"

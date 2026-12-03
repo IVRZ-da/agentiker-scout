@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3127%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3211%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.28
+**Version:** 0.6.29
 
-**Tests:** 3127 tests
+**Tests:** 3211 tests
 
 **Tools (50):**
 
@@ -155,6 +155,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.29] — 2026-12-03
+
+### Runde 7 — 29 Befunde (2 P1, 4 P2, 20 P3, 3 P4)
+
+**R7-01/02 — Fix-Prompt.** Der Verifizierungsbefehl fuer .py-Dateien war seit
+dem R5-03-Quoting unbrauchbar: der Pfad stand ohne Anfuehrungszeichen im
+Python-Ausdruck (`compile(open(/pfad/x.py)...)` → SyntaxError, exit 1). Er wird
+jetzt mit `repr` eingesetzt, `_shell_arg` quotet nur die Shell-Ebene; drei Tests
+fuehren die Zeile wirklich aus (auch mit `'` und Leerzeichen im Namen). Relative
+`file`-Pfade werden gegen `project_root` aufgeloest statt gegen das CWD — vorher
+galt jedes von Hand erfasste Finding als „ausserhalb des Projekts".
+
+**R7-03/04 — Dispatcher-Vertrag.** Die Unbekannt-Pruefung lief gegen die Props
+des ZIEL-Ops, waehrend das ausgelieferte Schema die Union aller Ops bewirbt:
+1460 von 1648 (88,6 %) der beworbenen (op,param)-Paare wurden abgewiesen, obwohl
+der Host-Validator sie durchliess. Geprueft wird jetzt gegen die Union (Tippfehler
+wie `severty` bleiben Fehler, Enum-Werte weiter je Ziel-Op). kwargs-Aufrufe
+uebernehmen Pflichtfelder — vorher waren 41 Ops in dieser Form unerreichbar;
+Host-Injektionen (`parent_agent`, `session_id=local-*`) bleiben ausgeschlossen.
+
+
 ## [0.6.28] — 2026-12-03
 
 ### Runde 6 — 4 P1 und 27 P2 aus dem Runde-5-Report
@@ -193,27 +214,6 @@ dadurch nicht installieren; das Umfeld jeder neuen Session blieb ohne `scout`.
 - Verifiziert über den echten PM-Pfad: `pm.workspace._workspace_member` erzeugt
   `plugin-sources/scout-6f7787d32f82a585` (genau der Pfad aus der Fehlermeldung),
   `uv pip install` darauf installiert `scout 0.6.27` + `PyYAML` + `packaging`.
-
-## [0.6.26] — 2026-12-03
-
-### Vertrag und Rest (R4-01, R4-02, R4-04, R4-05, R4-14, R4-15, R4-17, R4-20, R4-25/26, R4-27, R4-29)
-
-**R4-01 — `evidence` ist ein eigener Parameter.** `bug_hunt_finding` schrieb die
-Beschreibung zweimal (in `description` und `evidence`); der Report druckte sie
-als Beweis. `evidence` ist jetzt deklariert und mit Default auf `description`
-rueckwaerts-kompatibel. Damit das 8er-Budget haelt, faellt `pattern_id` aus der
-Parameterliste (der Scan-Runner setzt es intern).
-
-**R4-02 — die Hooks verstehen den Dispatcher.** Hermes ruft `bughunt` und
-`analysis` mit `op`; die Hooks matchten nur `bug_hunt_*`/`analysis_*`. Der
-Tracker blieb leer und die F3-Auto-Findings feuerten nie. `_dispatcher_tool_name`
-loest `bughunt` + `op=scan` in `bug_hunt_scan` auf, `track_tool_call` macht
-dasselbe fuer `analysis`.
-
-**R4-04 — Obergrenze fuer automatische Findings.** Ein Preset-Lauf legte 5264
-Eintraege an (3,7 MB Session). `MAX_AUTO_FINDINGS = 500`; was der Cap
-weggelassen hat, steht als `findings_truncated` im Ergebnis.
-
 
 <!-- END README_AUTO -->
 

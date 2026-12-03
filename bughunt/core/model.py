@@ -45,6 +45,13 @@ FINDING_STATUSES = [
 #: weder im Report noch in stats/close als offene Funde.
 CLOSED_FINDING_STATUSES = frozenset({"fixed", "verified", "false_positive", "wont_fix"})
 
+#: Status, die fuer die Dublettenpruefung Historie sind (R7-15). ``verified``
+#: fehlt hier bewusst: verify setzt einen weiterhin vorhandenen Fehler auf
+#: ``verified``; stand er in der Ausnahmeliste, legte der naechste Scan fuer
+#: denselben Treffer jedes Mal einen neuen Eintrag an. Die Zaehl-Semantik
+#: (verified zaehlt nicht als offen) bleibt davon unberuehrt.
+DEDUPE_HISTORY_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
+
 FINDING_CATEGORIES = [
     "security", "code-quality", "typescript", "react-next",
     "admin-ui", "performance", "testing", "dependency",
@@ -74,7 +81,9 @@ def is_same_finding(a: dict, b: dict) -> bool:
         return False
     if not (a.get("file") or a.get("pattern_id")):
         return False
-    if a.get("status") in CLOSED_FINDING_STATUSES or b.get("status") in CLOSED_FINDING_STATUSES:
+    # R7-15: nur echte Endzustaende sind Historie; ``verified`` nimmt weiter am
+    # Inhaltsvergleich teil (siehe DEDUPE_HISTORY_STATUSES).
+    if a.get("status") in DEDUPE_HISTORY_STATUSES or b.get("status") in DEDUPE_HISTORY_STATUSES:
         return False
     if a.get("file") != b.get("file") or a.get("line") != b.get("line"):
         return False
@@ -89,6 +98,24 @@ def is_same_finding(a: dict, b: dict) -> bool:
         return False
     return _title_key(a.get("title", "")) == _title_key(b.get("title", ""))
 
+
+def severity_buckets(findings) -> list[str]:
+    """Severity-Werte fuer Breakdown und Abschnitte, in kanonischer Reihenfolge.
+
+    R7-34: Report-Breakdown (``findings_count``) und Severity-Abschnitte liefen
+    beide ueber eine fest verdrahtete Liste ``P0..P3, INFO``. Ein Finding mit
+    nicht-kanonischer Severity (Altbestand: ``P4``) fiel aus beiden heraus —
+    der Kopf nannte 29 offene Funde, die Breakdown-Summe 25. Hier stehen alle
+    tatsaechlich vorkommenden Werte, bekannte zuerst, unbekannte alphabetisch.
+    """
+    seen: set[str] = set()
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        seen.add(str(f.get("severity") or "P3").strip().upper() or "P3")
+    ordered = [sev for sev in SEVERITY_VALUES if sev in seen]
+    ordered += sorted(seen - set(SEVERITY_VALUES))
+    return ordered or ["P3"]
 
 
 # ======================================================================
@@ -160,9 +187,16 @@ class BugHuntSession:
         self.closed_at: Optional[str] = None
         self.summary = ""
         self.scan_count = 0
+        # R7-08: Stand beim Laden. Nur damit laesst sich beim Speichern ein
+        # Delta statt eines Maximums berechnen — zwei parallele Scans, die
+        # beide 0 laden und 1 schreiben, ergaben sonst auf der Platte 1.
+        # None = frisch konstruiert (ein gesetzter scan_count ist absolut).
+        self._scan_count_base: Optional[int] = None
 
     def to_dict(self) -> dict:
-        return self.__dict__.copy()
+        d = self.__dict__.copy()
+        d.pop("_scan_count_base", None)
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "BugHuntSession":

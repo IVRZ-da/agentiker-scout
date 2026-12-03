@@ -79,10 +79,11 @@
               "imports",
               "functions",
               "errors",
+              "code-quality",
               "all"
             ]
           },
-          "description": "Dead code types: imports, functions, errors, all.",
+          "description": "Dead code types: imports, functions, errors, code-quality (duplicated blocks via code_duplicates), all.",
           "default": [
             "all"
           ]
@@ -319,6 +320,13 @@
           "type": "string",
           "description": "Language filter (python, typescript, go).",
           "default": ""
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Restrict discovery to framework-specific patterns (e.g. medusa, nextjs, django). Empty = detect frameworks from the path."
         },
         "min_frequency": {
           "type": "integer",

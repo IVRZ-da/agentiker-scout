@@ -201,11 +201,13 @@ def _parse_grep_line(line: str) -> dict | None:
 #:   ``\A`` / ``\Z``    grep liest literales ``A``/``Z``, ``re`` Anker — der
 #:                      Nachfilter erfand dort Treffer, die grep nie findet (R5-46)
 #:
-#: Bewusst NICHT enthalten: ``\s``/``\S``. GNU grep 3.11 und ``re`` stimmen
-#: zeilenweise ueberein (``printf 'a b' | grep -E 'a\sb'`` trifft, ``\S`` ebenso);
-#: die Aufnahme liess 27 von 67 Patterns einzeln mit eigenem Timeout laufen (R5-09).
-_ERE_ONLY_MARKERS = ("[[", "\\d", "\\D", "\\<", "\\>", "\\p{", "\\P{", "\\z",
-                     "\\A", "\\Z")
+#: Bewusst wieder enthalten: ``\s``/``\S`` (R7-30). Sie stimmen gegen ASCII-
+#: Leerraum ueberein, aber ``re`` kennt zusaetzlich Unicode-Leerraum (NBSP
+#: U+00A0) — der Chunk-Nachfilter erfand dort Treffer, die grep nie findet.
+#: Der Preis ist der Einzellauf dieser Muster (R5-09 hatte sie aus
+#: Performance-Gruenden entfernt); Korrektheit geht vor 27 Subprozessen.
+_ERE_ONLY_MARKERS = ("[[", "\\d", "\\D", "\\s", "\\S", "\\<", "\\>", "\\p{", "\\P{",
+                     "\\z", "\\A", "\\Z")
 
 
 def _ere_only(query: str) -> bool:
@@ -238,12 +240,39 @@ def _chunks(patterns: list[dict], limit: int = MAX_PATTERN_CHARS) -> list[list[d
     return groups
 
 
-def _run_grep(cmd: list[str], timeout: int) -> tuple[list[str] | None, str]:
+def _ere_is_valid(query: str, timeout: int) -> bool:
+    """True, wenn ``grep -E`` das Muster kompiliert (Sprache egal: /dev/null).
+
+    R7-07: stderr-Meldungen sind lokalisiert (deutsch: "Ungültiger regulärer
+    Ausdruck"). Ein Textvergleich erkennt den Syntaxfehler deshalb nur auf
+    englischen Systemen. Der Mini-Lauf gegen /dev/null antwortet sprachunabhaengig:
+    rc=1 = Muster gueltig, rc=2 = Syntaxfehler.
+    """
+    try:
+        proc = subprocess.run(["grep", "-E", "-e", query, "/dev/null"],
+                              capture_output=True, timeout=min(timeout, 10))
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return proc.returncode in (0, 1)
+
+
+def _run_grep(cmd: list[str], timeout: int,
+              queries: list[str] | None = None,
+              fixed_string: bool = False) -> tuple[list[str] | None, str]:
     """Fuehrt grep aus → ``(zeilen, grund)``.
 
     ``zeilen is None`` bedeutet: grep hat den Ausdruck abgelehnt (Syntaxfehler).
     ``grund`` ist ``""`` bei Erfolg, sonst ``"timeout"``/``"error"`` — C4/C5:
     vorher war ein Timeout von "keine Treffer" nicht zu unterscheiden.
+
+    ``queries``: die im Lauf verwendeten Muster. Damit laesst sich rc=2 ohne
+    stdout sprachunabhaengig aufloesen (R7-07): sind alle Muster gueltig, war
+    es ein Dateifehler (haengender Symlink, unlesbare Datei) und es gibt keinen
+    Grund, den Lauf als Syntaxfehler zu behandeln.
+
+    ``fixed_string``: der Lauf sucht einen Literal-String (``-F``). Er kann am
+    Muster nicht scheitern; rc=2 mit leerem stdout heisst dort Dateifehler und
+    wird nach R5-41 als Fehler gemeldet.
     """
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -273,9 +302,24 @@ def _run_grep(cmd: list[str], timeout: int) -> tuple[list[str] | None, str]:
             logger.debug("grep rc=2 mit %d Treffern (Datei-Fehler): %s",
                          len(proc.stdout.splitlines()), (proc.stderr or "")[:200])
             return proc.stdout.splitlines(), ""
-        # Echter Syntaxfehler: der Aufrufer muss einzeln nachfassen.
-        logger.debug("grep Syntaxfehler: %s", (proc.stderr or "")[:200])
-        return None, "syntax"
+        # R7-07: rc=2 mit leerem stdout ist nur dann ein Syntaxfehler, wenn
+        # mindestens ein Muster nicht kompiliert. Ein haengender Symlink oder
+        # eine unlesbare Datei erzeugt denselben Exit-Code — vorher endete
+        # jedes 0-Treffer-Muster als "error" ("KEINE Aussage").
+        stderr = proc.stderr or ""
+        if fixed_string:
+            # R5-41: -F scheitert nicht am Muster — rc=2 mit leerem stdout ist
+            # hier ein Dateifehler und wird als Fehler gemeldet.
+            logger.warning("grep -F rc=2 (Dateifehler): %s", stderr[:200])
+            return [], "error"
+        if queries is not None:
+            if not any(not _ere_is_valid(q, timeout) for q in queries):
+                logger.debug("grep rc=2 bei gueltigen Mustern (Dateifehler): %s", stderr[:200])
+                return [], ""
+            logger.debug("grep Syntaxfehler: %s", stderr[:200])
+            return None, "syntax"
+        logger.debug("grep rc=2 ohne Musterangabe: %s", stderr[:200])
+        return [], ""
     if proc.returncode not in (0, 1):  # 1 = keine Treffer, kein Fehler
         logger.warning("grep exit %d: %s", proc.returncode, (proc.stderr or "")[:200])
         return [], "error"
@@ -398,18 +442,21 @@ def grep_batch(
 
     # C8: Deadline fuer den ganzen Lauf.
     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
+    # R7-05: ein interner Symlink liefert jeden Treffer zweimal (Original- und
+    # Linkpfad); dedupliziert wird ueber den aufgeloesten Pfad.
+    seen: set[tuple[str, str, int, str]] = set()
 
     def _assign_single(lines: list[str], pattern: dict, root: str) -> None:
         """Einzellauf-Zeilen zuordnen — ohne ``re``-Nachfilter (R4-18)."""
         _assign(lines, [pattern], compiled, results, globs, root,
-                None if single_file else rejected, check_regex=False)
+                None if single_file else rejected, check_regex=False, seen=seen)
 
     def _run_single(pattern: dict, flags: tuple, root: str) -> None:
         """Ein Pattern allein fahren; die Zeilen gehoeren ihm (R4-18)."""
         query = pattern["scan_query"]
         cmd = ["grep", "-RnIEH", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
-        lines, reason = _run_grep(cmd, timeout)
+        lines, reason = _run_grep(cmd, timeout, [query])
         if reason in ("timeout", "error"):
             if status is not None:
                 status[pattern["pattern_id"]] = reason
@@ -423,7 +470,7 @@ def grep_batch(
             # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
             fixed = ["grep", "-RnIFH", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
-            lines, reason = _run_grep(fixed, timeout)
+            lines, reason = _run_grep(fixed, timeout, fixed_string=True)
             if reason in ("timeout", "error"):
                 if status is not None:
                     status[pattern["pattern_id"]] = reason
@@ -461,7 +508,7 @@ def grep_batch(
             cmd.extend(["--", project_root])
             logger.debug("grep batch: %d Patterns", len(chunk))
 
-            lines, reason = _run_grep(cmd, timeout)
+            lines, reason = _run_grep(cmd, timeout, [p["scan_query"] for p in chunk])
             if reason in ("timeout", "error"):
                 # C4: Timeout/Fehler ist kein "nichts gefunden" — nach oben melden.
                 logger.debug("grep batch %s nach %ds (chunk %d)", reason, timeout, len(chunk))
@@ -473,7 +520,7 @@ def grep_batch(
                 # bughunt_scanrunner (R4-19) unerreichbar.
                 if lines:
                     _assign(lines, chunk, compiled, results, globs, glob_root,
-                            None if single_file else rejected)
+                            None if single_file else rejected, seen=seen)
                 continue
             if lines is None:
                 # Ein Pattern im Chunk ist fuer grep ungueltig: einzeln nachfassen,
@@ -483,7 +530,7 @@ def grep_batch(
                 continue
 
             _assign(lines, chunk, compiled, results, globs, glob_root,
-                    None if single_file else rejected)
+                    None if single_file else rejected, seen=seen)
 
     # R4-18: die ERE-Sonderfaelle, jeweils allein.
     for pattern in singles:
@@ -509,6 +556,7 @@ def _assign(
     project_root: str = "",
     rejected: dict[str, int] | None = None,
     check_regex: bool = True,
+    seen: set[tuple[str, str, int, str]] | None = None,
 ) -> None:
     """Ordnet grep-Ausgabezeilen den Patterns zu, die darauf passen.
 
@@ -519,13 +567,22 @@ def _assign(
     ``check_regex=False`` fuer Einzellaeufe: dort hat grep genau dieses Muster
     ausgewertet, die Zuordnung steht fest. Der Python-``re``-Vergleich wuerde
     ERE-Treffer erneut wegwerfen (R4-18).
+
+    R7-05: ``-R`` folgt Symlinks. Ein Link auf einen Baum ausserhalb der
+    Projektwurzel liefert Fremdtreffer, ein interner Link jeden Treffer
+    doppelt. Deshalb: Ziel muss (aufgeloest) unter ``project_root`` liegen,
+    und ``seen`` enthaelt je ``(pattern_id, realpath, zeile, inhalt)``.
     """
     globs = globs or {}
+    root_real = os.path.realpath(project_root) if project_root else ""
     for line in lines:
         parsed = _parse_grep_line(line)
         if parsed is None:
             continue
         raw = parsed.get("_raw", parsed["match"])
+        real = os.path.realpath(parsed["file"]) if root_real else ""
+        if root_real and real != root_real and not real.startswith(root_real + os.sep):
+            continue
         for pattern in chunk:
             pid = pattern["pattern_id"]
             matcher = compiled.get(pid)
@@ -542,5 +599,10 @@ def _assign(
                 continue
             # Eigenes dict je Pattern: kein gemeinsames Objekt, das ein
             # Aufrufer spaeter mutiert.
+            key = (pid, real, parsed["line"], parsed["match"])
+            if seen is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
             results[pid].append({"file": parsed["file"], "line": parsed["line"],
                                  "match": parsed["match"]})

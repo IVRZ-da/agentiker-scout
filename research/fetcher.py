@@ -26,6 +26,54 @@ DEFAULT_RETRIES = 2
 BACKOFF_BASE = 1.5
 
 
+def _as_float(value, default: float = 0.0) -> float:
+    """Zahl oder Default — Suchfelder sind nicht typisiert (R7-S3-09).
+
+    Firecrawl liefert ``score`` je nach Version als String, ``null`` oder
+    punktuell als dict; ``float(item.get("score") or 0.0)`` brach dann die
+    ganze ``search()`` ab statt den einen Treffer zu ueberspringen.
+    """
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
+def _status_from_metadata(meta: dict) -> tuple[int, str]:
+    """HTTP-Status robust lesen (R7-24).
+
+    ``int(meta.get("statusCode") or 200)`` hatte zwei Fehler: ``"abc"`` warf
+    ValueError (die ganze Recherche brach ab), und ``0`` — der Wert, mit dem
+    Firecrawl einen fehlgeschlagenen Fetch meldet — wurde per ``or`` zu 200 und
+    damit zu ``Page.ok = True``. Rueckgabe: ``(status, fehler)``; bei
+    fehlendem/ungueltigem Status ist der Fehler gesetzt und ``status`` 0.
+
+    Sonderfall leere metadata (R5-23): Firecrawl liefert je nach Ziel gar
+    keine — dann fehlt die Angabe, die Seite selbst war aber da. Das bleibt
+    beim alten Verhalten (200), damit eine geladene Seite nicht als Fehler gilt.
+    """
+    if not meta:
+        return 200, ""
+    raw = meta.get("statusCode")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return 0, "Firecrawl lieferte keinen HTTP-Status"
+    if isinstance(raw, bool):
+        return 0, f"unlesbarer HTTP-Status: {raw!r}"
+    try:
+        status = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 0, f"unlesbarer HTTP-Status: {raw!r}"
+    if status <= 0:
+        return 0, f"ungueltiger HTTP-Status: {status}"
+    return status, ""
+
+
 @dataclass
 class SearchHit:
     """Ein Suchtreffer."""
@@ -115,9 +163,9 @@ class Fetcher:
                 continue
             hits.append(SearchHit(
                 url=url,
-                title=(item.get("title") or "")[:200],
-                description=(item.get("description") or item.get("markdown") or "")[:1000],
-                score=float(item.get("score") or 0.0),
+                title=str(item.get("title") or "")[:200],
+                description=str(item.get("description") or item.get("markdown") or "")[:1000],
+                score=_as_float(item.get("score")),
             ))
         return hits[:limit]
 
@@ -142,14 +190,17 @@ class Fetcher:
         meta = body.get("metadata")
         if not isinstance(meta, dict):
             meta = {}
-        status = int(meta.get("statusCode") or 200)
+        # R7-24: Status robust lesen — "abc" warf ValueError, 0 wurde zu 200/ok.
+        status, status_error = _status_from_metadata(meta)
         page = Page(
             url=url,
             title=str(meta.get("title") or "")[:200],
-            content=(body.get("markdown") or "")[:20000],
+            content=str(body.get("markdown") or "")[:20000],
             status=status,
         )
-        if status >= 400:
+        if status_error:
+            page.error = status_error
+        elif status >= 400:
             # R5-42: Fehlerseiten sind keine Quelle.
             page.error = f"HTTP {status}"
         return page

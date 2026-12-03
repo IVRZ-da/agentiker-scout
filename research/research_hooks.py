@@ -29,11 +29,24 @@ _tool_call_tracker = {
 }
 
 
+def _atomic_write_json(path: Path, data: dict) -> None:
+    """Atomar schreiben — gemeinsamer Helper aus ``tools/base.py`` (R7-22).
+
+    Hier stand ``TRACKER_PATH.write_text``: 4000 Writes erzeugten 6967 leere
+    oder halbe Reads, weil jeder nebenlaeufige Leser die truncatete Datei sah.
+    R5-21 hatte den Fix nur in ``base.py`` eingebaut, der Hook schrieb weiter
+    direkt. Der Import ist lokal, damit dieses Modul nicht schon beim Laden die
+    komplette Tool-Schicht (und deren ``ensure_dirs``) mitzieht.
+    """
+    from scout.research.tools.base import _write_json
+    _write_json(path, data)
+
+
 def _save_tracker():
     """Speichert den Tracker auf Disk für Session-übergreifende Persistenz."""
     try:
-        TRACKER_PATH.write_text(json.dumps(_tool_call_tracker, indent=2))
-    except (OSError, IOError) as e:
+        _atomic_write_json(TRACKER_PATH, _tool_call_tracker)
+    except (OSError, ImportError) as e:
         logger.debug("Tracker save failed: %s", e)
 
 
@@ -149,6 +162,38 @@ def _is_firecrawl_tool(tool_name: str) -> bool:
     return any(tool_name.startswith(p) for p in _FIRECRAWL_PREFIXES)
 
 
+#: Praefixe, unter denen der Host die drei Dispatcher ausliefert.
+_DISPATCHER_PREFIXES = ("mcp__scout__", "mcp_scout_", "scout_")
+#: Dispatcher-Domaene Research + die Ops, die ein Save sind (Kurz- und Langname).
+_RESEARCH_DISPATCHERS = ("research", "deep_research")
+_SAVE_OPS = frozenset({"save", "research_save"})
+
+
+def _is_research_save_call(tool_name: str, kwargs: dict) -> bool:
+    """True bei ``research_save`` — direkt *oder* via Dispatcher (R7-23).
+
+    Seit 0.6.28 laeuft alles ueber ``research(op="save")``; der Hook kannte nur
+    den literalen Legacy-Namen ``research_save``. Der Tracker blieb deshalb
+    nach jedem echten Save auf ``research_saved=False`` und das Session-Ende
+    schrieb ein leeres "partial"-Ergebnis ueber die fertige Recherche.
+
+    Die ``op``-Aufloesung kommt aus ``shared/usage._op_of`` — dieselbe Stelle,
+    die auch die Nutzungsmessung liest (``args``/``arguments``/``tool_args``,
+    dict oder JSON-String).
+    """
+    from scout.shared.usage import _op_of
+
+    name = str(tool_name or "")
+    for prefix in _DISPATCHER_PREFIXES:
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    if name == "research_save":
+        return True
+    op = _op_of(kwargs)
+    return name in _RESEARCH_DISPATCHERS and op in _SAVE_OPS
+
+
 def on_post_tool_call(**kwargs) -> None:
     """
     Nach jedem Tool-Call: Trackt Firecrawl-Tools für Research-Fortschritt.
@@ -159,8 +204,9 @@ def on_post_tool_call(**kwargs) -> None:
     tool_name = kwargs.get("tool_name", "")
     kwargs.get("result", "")
 
-    # research_save erkennen + Auto-Synthese anregen
-    if tool_name == "research_save" and _tool_call_tracker["research_started"]:
+    # research_save erkennen + Auto-Synthese anregen. R7-23: auch ueber den
+    # Dispatcher (``research(op="save")``), nicht nur den Legacy-Namen.
+    if _is_research_save_call(tool_name, kwargs) and _tool_call_tracker["research_started"]:
         _tool_call_tracker["research_saved"] = True
         _save_tracker()
 
@@ -221,6 +267,8 @@ def on_session_end(**kwargs) -> None:
         plan = json.loads(plan_path.read_text())
     except (json.JSONDecodeError, OSError):
         return
+    if not isinstance(plan, dict):
+        return
 
     # Partial-Ergebnis schreiben
     partial = {
@@ -231,12 +279,14 @@ def on_session_end(**kwargs) -> None:
                    f"{fc_count} Firecrawl-Tool-Calls getrackt.",
         "findings": [],
         "sources": [],
+        "tags": [],
         "status": "partial",
         "created_at": plan.get("created_at", ""),
         "saved_at": datetime.now(timezone.utc).isoformat(),
         "_auto_saved": True,
     }
-    result_path.write_text(json.dumps(partial, indent=2, ensure_ascii=False))
+    # R7-22: nicht ``write_text`` — ein paralleler Leser sah die halbe Datei.
+    _atomic_write_json(result_path, partial)
     if plan_path.exists():
         plan_path.unlink()
 
@@ -265,23 +315,32 @@ def _memory_available() -> bool:
 
 
 def _load_all_results() -> list[dict]:
+    """Alle gespeicherten Ergebnisse (neueste zuerst), Liste-Felder normalisiert.
+
+    R7-27: ``findings: null``/``sources: null`` in der Datei liess ``len()``
+    hier mit TypeError sterben — der pre_llm_call-Hook brach dann jeden Turn ab.
+    """
     if not RESULTS_DIR.exists():
         return []
     results = []
+    try:
+        from scout.research.tools.base import _normalize_result
+    except ImportError:  # pragma: no cover - Plugin immer komplett installiert
+        _normalize_result = lambda data: data  # noqa: E731
     for f in sorted(RESULTS_DIR.glob("*.json"), reverse=True):
         try:
-            data = json.loads(f.read_text())
+            data = _normalize_result(json.loads(f.read_text()))
             if data:
                 results.append({
                     "id": data.get("id", f.stem),
                     "query": data.get("query", ""),
                     "status": data.get("status", ""),
                     "summary": data.get("summary", ""),
-                    "findings_count": len(data.get("findings", [])),
-                    "sources_count": len(data.get("sources", [])),
+                    "findings_count": len(data.get("findings") or []),
+                    "sources_count": len(data.get("sources") or []),
                     "saved_at": data.get("saved_at", ""),
                 })
-        except (json.JSONDecodeError, OSError) as e:
+        except (json.JSONDecodeError, OSError, TypeError) as e:
             logger.debug("result file read failed: %s", e)
             continue
     return results

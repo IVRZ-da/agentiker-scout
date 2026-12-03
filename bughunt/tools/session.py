@@ -85,6 +85,22 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     )
     finding_id, created = session.add_finding_unique(finding)
     core.save_session(session)
+    # R7-08: save_session schreibt den gemergten Plattenstand in die Session
+    # zurueck. Hat ein paralleler Prozess denselben Treffer zuerst gespeichert,
+    # ist die eben vergebene id dort nicht vorhanden — dann auf den
+    # ueberlebenden Eintrag mappen, statt eine tote id zurueckzugeben.
+    survivor_ids = {f.get("id") for f in session.findings if isinstance(f, dict)}
+    if finding_id not in survivor_ids:
+        try:
+            from scout.bughunt.core.model import is_same_finding
+        except ImportError:  # pragma: no cover — Fallback im Tool-Dispatch
+            is_same_finding = None
+        twin = None
+        if is_same_finding is not None:
+            twin = next((f for f in session.findings
+                         if isinstance(f, dict) and is_same_finding(f, finding.to_dict())), None)
+        if twin is not None:
+            finding_id, created = twin.get("id"), False
     tracker = core.get_tracker()
     if finding.file:
         tracker.track_file(finding.file)
@@ -123,14 +139,31 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
     )
     # R4-14: die Zaehlungen gehoeren zum Filter. Vorher standen im Kopf 3x P0,
     # waehrend die Liste (status=false_positive) drei geschlossene Eintraege zeigte.
-    counts = {s: 0 for s in ("P0", "P1", "P2", "P3", "INFO")}
+    # R7-16: list zaehlte alle Filtertreffer, stats/report/close nur die offenen —
+    # dieselbe Session hatte je nach Tool verschiedene Summen. counts_by_severity
+    # ist jetzt ebenfalls "offen"; der Gesamtstand steht in *_all.
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+    sev_keys = ["P0", "P1", "P2", "P3", "INFO"]
     for f in findings:
-        sev = f.get("severity", "P3")
-        if sev in counts:
+        if not isinstance(f, dict):
+            continue
+        sev = str(f.get("severity") or "P3").strip().upper() or "P3"
+        if sev not in sev_keys:
+            sev_keys.append(sev)
+    counts = {s: 0 for s in sev_keys}
+    counts_all = {s: 0 for s in sev_keys}
+    for f in findings:
+        if not isinstance(f, dict):
+            continue
+        sev = str(f.get("severity") or "P3").strip().upper() or "P3"
+        counts_all[sev] = counts_all.get(sev, 0) + 1
+        if f.get("status") not in CLOSED_FINDING_STATUSES:
             counts[sev] += 1
     return base._ok({"session_id": session_id, "findings": findings,
                 "count": len(findings), "total": len(session.findings),
-                "counts_by_severity": counts})
+                "open_count": sum(counts.values()),
+                "counts_by_severity": counts,
+                "counts_by_severity_all": counts_all})
 
 
 def bug_hunt_close(args: dict, **kwargs) -> str:

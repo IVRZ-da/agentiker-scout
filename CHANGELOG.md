@@ -1,5 +1,64 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.29] — 2026-12-03
+
+### Runde 7 — 29 Befunde (2 P1, 4 P2, 20 P3, 3 P4)
+
+**R7-01/02 — Fix-Prompt.** Der Verifizierungsbefehl fuer .py-Dateien war seit
+dem R5-03-Quoting unbrauchbar: der Pfad stand ohne Anfuehrungszeichen im
+Python-Ausdruck (`compile(open(/pfad/x.py)...)` → SyntaxError, exit 1). Er wird
+jetzt mit `repr` eingesetzt, `_shell_arg` quotet nur die Shell-Ebene; drei Tests
+fuehren die Zeile wirklich aus (auch mit `'` und Leerzeichen im Namen). Relative
+`file`-Pfade werden gegen `project_root` aufgeloest statt gegen das CWD — vorher
+galt jedes von Hand erfasste Finding als „ausserhalb des Projekts".
+
+**R7-03/04 — Dispatcher-Vertrag.** Die Unbekannt-Pruefung lief gegen die Props
+des ZIEL-Ops, waehrend das ausgelieferte Schema die Union aller Ops bewirbt:
+1460 von 1648 (88,6 %) der beworbenen (op,param)-Paare wurden abgewiesen, obwohl
+der Host-Validator sie durchliess. Geprueft wird jetzt gegen die Union (Tippfehler
+wie `severty` bleiben Fehler, Enum-Werte weiter je Ziel-Op). kwargs-Aufrufe
+uebernehmen Pflichtfelder — vorher waren 41 Ops in dieser Form unerreichbar;
+Host-Injektionen (`parent_agent`, `session_id=local-*`) bleiben ausgeschlossen.
+
+**R7-05/07/30 — grep_batch.** `-R` bleibt (R5-46: Symlinks werden gescannt), aber
+Treffer muessen aufgeloest unter der Projektwurzel liegen und werden ueber
+`(pattern, realpath, zeile, text)` dedupliziert: 5 Dateien + interner Link ergaben
+10 Treffer (jetzt 5), ein Link auf 200 Fremddateien 201 (jetzt 1). Ein haengender
+Symlink ist kein „error" mehr; der Syntaxfehler wird sprachunabhaengig ueber
+`grep -E -e <muster> /dev/null` erkannt (die stderr-Meldungen sind lokalisiert,
+die englischen Marker griffen auf einem deutschen System nie). `\s`/`\S` laufen
+wieder einzeln: `re.\s` kennt NBSP, grep nicht — der Chunk-Nachfilter erfand
+Treffer (Kosten: 27 Einzelprozesse, Korrektheit vor R5-09-Performance).
+
+**R7-06 — Research-Luecken.** Abdeckung hing am Text-Dedupe: deckte eine Seite
+zwei Teilfragen mit derselben Passage ab, galt die zweite als Luecke und Runde 2
+lief fuer eine beantwortete Frage. `covered_queries` haelt die Attribution
+unabhaengig vom ueberlebenden Text.
+
+**R7-08..R7-17, R7-34 — bughunt-Kern.** Merge bevorzugt den Platten-Eintrag und
+gibt den gemergten Stand zurueck (paralleler Scan verliert keine zurueckgemeldete
+ID mehr), `scan_count` als Delta statt `max()`. `UnicodeDecodeError` in load/save
+gefangen (eine kaputte Datei sperrte die Session dauerhaft). `list_sessions`
+zaehlt wie `load_session` (vorher 4 vs. 1). Auto-Finding-Cache erst nach
+erfolgreichem Parse (vorher 300 s blind), `_is_error_result` wertet `status`
+statt eines beliebigen `error`-Feldes, Auto-Findings fremder Projekte bekommen
+eine aktive Session. `verify`-Invariante deckt unbekannte Status ab (1+3+3 bei
+total 8), `verified` nimmt wieder am Dedupe teil (Rescan legte Dubletten an),
+`counts_by_severity` in `list` zaehlt offen wie ueberall (`..._all` neu),
+`findings_truncated` zaehlt keine Dubletten mehr. Der Markdown-Report nennt P4
+jetzt in Breakdown und Sektion (vorher 29 offen, Summe 25).
+
+**R7-19..R7-27 — shared/research/analysis.** `research_hooks` schreibt atomar
+(vorher 6967 leere/kaputte Reads bei 4000 Writes) und erkennt `research(op="save")`.
+`fetcher`: nicht-numerischer `statusCode` wirft nicht mehr, `0` ist ein Fehler
+statt 200/ok. `relevance: null` bricht `research_save` nicht ab, `tags` als String
+wird normalisiert (Filter/Statistik waren danach kaputt), `findings`/`sources: null`
+killt search/status/stats nicht mehr. `code-quality` steht wieder im
+deadcode-Enum (code_duplicates erreichbar), `frameworks` im pattern_discover-Schema,
+research-Fehler tragen zusaetzlich `error`.
+
+Suite: 3170 passed, 41 skipped (vorher 3086). Schema-Budget 1.733 von 4.900 eager.
+
 ## [0.6.28] — 2026-12-03
 
 ### Runde 6 — 4 P1 und 27 P2 aus dem Runde-5-Report

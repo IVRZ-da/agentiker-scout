@@ -113,7 +113,7 @@ def _int_or_zero(value: Any) -> int:
         return 0
 
 
-def _dedupe_incoming(new: list[dict]) -> list[dict]:
+def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> list[dict]:
     """Dublettenpruefung fuer zusammengefuehrte Findings (R5-17).
 
     Der Merge gruppierte nur ueber ``id``. Zwei parallele Scans laden denselben
@@ -122,6 +122,11 @@ def _dedupe_incoming(new: list[dict]) -> list[dict]:
     pattern_id, Titel), und zwar nur unter offenen Eintraegen. Bei Gleichstand
     gewinnt der zuletzt aktualisierte Stand, damit eine parallele Triage nicht
     verloren geht.
+
+    R7-08: ``prefer_ids`` sind die bereits auf der Platte liegenden Eintraege.
+    Ein identischer, frisch angelegter Eintrag aus einem parallelen Prozess darf
+    sie nicht verdraengen — der andere Prozess hat deren id schon an den
+    Aufrufer zurueckgegeben.
     """
     merged: list[dict] = []
     for f in new:
@@ -129,7 +134,13 @@ def _dedupe_incoming(new: list[dict]) -> list[dict]:
             continue
         for i, kept in enumerate(merged):
             if is_same_finding(kept, f):
-                if str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
+                kept_on_disk = kept.get("id") in prefer_ids
+                f_on_disk = f.get("id") in prefer_ids
+                if f_on_disk != kept_on_disk:
+                    # R7-08: der bereits gespeicherte Eintrag gewinnt.
+                    if f_on_disk:
+                        merged[i] = f
+                elif str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
                     merged[i] = f
                 break
         else:
@@ -160,6 +171,9 @@ def _merge_findings(disk: Any, new: dict) -> dict:
         else:
             disk_without_id.append(f)
 
+    # R7-08: ids, die schon auf der Platte lagen — vor dem Einmischen der neuen.
+    disk_ids = frozenset(by_id)
+
     without_id: list[dict] = []
     for f in new_findings:
         if not f.get("id"):
@@ -181,7 +195,9 @@ def _merge_findings(disk: Any, new: dict) -> dict:
     # R5-17: parallele Scans derselben Session erzeugen denselben Treffer mit
     # verschiedenen ids — der id-Merge liess beide stehen. Unter dem
     # Session-Lock (save_session haelt ihn) wird die Inhaltsdublette geprueft.
-    merged["findings"] = _dedupe_incoming(merged["findings"])
+    # R7-08: Eintraege, die schon auf der Platte liegen, gewinnen gegen einen
+    # identischen Neuzugang aus einem parallelen Prozess.
+    merged["findings"] = _dedupe_incoming(merged["findings"], disk_ids)
 
     if "closed" in (disk_dict.get("status"), new.get("status")):
         merged["status"] = "closed"
@@ -193,19 +209,81 @@ def _merge_findings(disk: Any, new: dict) -> dict:
     return merged
 
 
+def _read_payload(path: Path) -> Optional[dict]:
+    """Session-Datei lesen — unlesbar heisst None, nie eine Ausnahme.
+
+    R7-09: ``path.read_text`` wirft bei Nicht-UTF-8 ``UnicodeDecodeError``
+    (eine ValueError-Unterklasse, die der alte ``except``-Zweig nicht fing).
+    Eine einzige kaputte Datei machte Session und Tool damit dauerhaft
+    unbenutzbar — auch Speichern scheiterte, weil der Merge den Altbestand las.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        logger.warning("Session %s unlesbar: %s", path.name, e)
+        return None
+    if not isinstance(data, dict):
+        logger.warning("Session %s hat keine Objektform (%s)", path.name, type(data).__name__)
+        return None
+    return data
+
+
+def _clean_findings(payload: dict) -> dict:
+    """Nur Objekt-Findings schreiben (R7-10).
+
+    ``load_session`` verwarf None/"x"/42 schon immer; ``list_sessions`` zaehlte
+    sie aber mit. Deshalb wird die Filterung jetzt auch beim Schreiben
+    angewandt — beide Pfade sehen denselben Bestand.
+    """
+    raw = payload.get("findings")
+    if not isinstance(raw, list):
+        payload["findings"] = []
+        return payload
+    payload["findings"] = [f for f in raw if isinstance(f, dict)]
+    return payload
+
+
+def _apply_payload(session: BugHuntSession, payload: dict) -> BugHuntSession:
+    """Gemergten Plattenstand in das Session-Objekt zurueckschreiben (R7-08).
+
+    ``save_session`` haelt den Lock nur um Merge+Write. Der Aufrufer arbeitet
+    danach mit dem Stand weiter, der tatsaechlich auf der Platte steht — nicht
+    mit seinem lokalen, den ein paralleler Schreiber ueberstimmt haben kann.
+    """
+    for key, value in payload.items():
+        if key == "findings":
+            session.findings = [f for f in (value or []) if isinstance(f, dict)]
+        else:
+            setattr(session, key, value)
+    session.scan_count = _int_or_zero(session.scan_count)
+    session._scan_count_base = session.scan_count
+    return session
+
+
 def save_session(session: BugHuntSession) -> str:
-    """Session als JSON speichern (atomar, gelockt, gemergt). Returns session_id."""
+    """Session als JSON speichern (atomar, gelockt, gemergt). Returns session_id.
+
+    R7-08: der gemergte Payload wird in ``session`` zurueckgeschrieben. Nur so
+    kann der Aufrufer eine Finding-id, die er vor dem Speichern bekommen hat,
+    auf den ueberlebenden Eintrag mappen.
+    """
     sid = _canonical_session_id(session.session_id)
     path = _session_path(sid)
     with _session_lock(sid):
-        payload = session.to_dict()
+        payload = _clean_findings(session.to_dict())
+        local_scan = _int_or_zero(payload.get("scan_count"))
         if path.exists():
-            try:
-                disk = json.loads(path.read_text(encoding="utf-8"))
+            disk = _read_payload(path)
+            if disk is not None:
                 payload = _merge_findings(disk, payload)
-            except (json.JSONDecodeError, OSError) as e:
-                logger.warning("save_session: alte Session unlesbar, wird ersetzt: %s", e)
+                # R7-08: scan_count als Delta zum geladenen Stand. Zwei
+                # parallele Scans (0 → 1) schrieben sonst 1 statt 2.
+                base = getattr(session, "_scan_count_base", None)
+                if base is not None:
+                    delta = max(0, local_scan - base)
+                    payload["scan_count"] = _int_or_zero(disk.get("scan_count")) + delta
         _atomic_write_json(path, payload)
+    _apply_payload(session, payload)
     return session.session_id
 
 
@@ -241,8 +319,13 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         # R5-16: scan_count als String machte die Session dauerhaft
         # unscannbar ("5" + 1 → TypeError). Beim Laden normalisieren.
         data["scan_count"] = _int_or_zero(data.get("scan_count", 0))
-        return BugHuntSession.from_dict(data)
-    except (json.JSONDecodeError, KeyError) as e:
+        session = BugHuntSession.from_dict(data)
+        # R7-08: Basis fuer das scan_count-Delta beim naechsten Speichern.
+        session._scan_count_base = session.scan_count
+        return session
+    except (json.JSONDecodeError, KeyError, UnicodeDecodeError, OSError) as e:
+        # R7-09: UnicodeDecodeError (Nicht-UTF-8) und IO-Fehler liefen vorher
+        # ungefangen aus dem Tool.
         logger.warning("Failed to load session %s: %s", session_id, e)
         return None
 
@@ -273,12 +356,18 @@ def list_sessions() -> list[dict]:
     for f in sorted(SESSIONS_DIR.glob("*.json"), reverse=True):
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
+            raw_findings = data.get("findings") or []
+            # R7-10: load_session verwirft Nicht-Objekte (None/"x"/42), diese
+            # Liste zaehlte sie mit. Beide Pfade muessen denselben Bestand
+            # zeigen, sonst nennt list 7 und stats 5.
+            valid_findings = [f for f in raw_findings if isinstance(f, dict)] \
+                if isinstance(raw_findings, list) else []
             sessions.append({
                 "session_id": data.get("session_id", ""),
                 "project": data.get("project", ""),
                 "scope": data.get("scope", ""),
                 "status": data.get("status", ""),
-                "findings_count": len(data.get("findings", [])),
+                "findings_count": len(valid_findings),
                 "started_at": data.get("started_at", ""),
                 "closed_at": data.get("closed_at", ""),
             })
