@@ -157,7 +157,9 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
     payload = {
         "session_id": session_id, "status": "closed",
         "total_findings": len(session.findings),
-        "counts_by_severity": session.findings_count(),
+        # R4-12: nur offene zaehlen; die geschlossenen stehen daneben.
+        "counts_by_severity": session.findings_count(only_open=True),
+        "closed_findings": len(session.findings) - len(open_ids),
         "persisted": persisted,
         "instruction": (
             "Session abgeschlossen. Die Zusammenfassung liegt im fts5-memory (scope='bughunt')."
@@ -321,19 +323,25 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
     if not session:
         return base._err(f"Session {session_id} nicht gefunden")
     findings = session.findings
-    by_severity = session.findings_count()
+    # R4-12: by_severity/by_category beziehen sich auf die offenen Funde,
+    # by_status zeigt weiter alle.
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+    open_findings = [f for f in findings if f.get("status") not in CLOSED_FINDING_STATUSES]
+    by_severity = session.findings_count(only_open=True)
     by_category = {}
     by_status = {}
     file_counts = {}
     for f in findings:
-        by_category[f.get("category", "other")] = by_category.get(f.get("category", "other"), 0) + 1
         by_status[f.get("status", "open")] = by_status.get(f.get("status", "open"), 0) + 1
         fp = f.get("file", "unknown")
         file_counts[fp] = file_counts.get(fp, 0) + 1
+    for f in open_findings:
+        by_category[f.get("category", "other")] = by_category.get(f.get("category", "other"), 0) + 1
     top_files = sorted(file_counts.items(), key=lambda x: -x[1])[:10]
 
     result: dict = {
         "session_id": session_id, "total": len(findings),
+        "open": len(open_findings), "closed": len(findings) - len(open_findings),
         "by_severity": by_severity, "by_category": by_category,
         "by_status": by_status,
         "top_files": [{"file": f, "count": c} for f, c in top_files],

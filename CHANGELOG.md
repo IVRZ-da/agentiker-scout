@@ -1,5 +1,38 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.25] — 2026-12-03
+
+### Statuskanal und Zaehlungen sagen die Wahrheit (R4-12, R4-19, R4-03, R4-08, R4-09)
+
+**R4-12 — Report, stats und close zaehlten `false_positive` als offene P0.**
+Nach einer Triage auf 60 Fixture-Treffer meldete der Report weiter „P0: 35" und
+druckte die Fixtures als „Hardcodierte Secrets". `findings_count(only_open=True)`
+laesst `fixed`/`verified`/`false_positive`/`wont_fix` weg; Report-Header,
+Severity-Breakdown und die Gruppen `severity`/`category`/`file` nutzen sie.
+`group_by="status"` zeigt weiterhin alles, `stats` ergaenzt `open`/`closed` und
+`close` nennt `closed_findings`.
+
+**R4-19 — ein Timeout mit Teiltreffern verlor seinen Status.** Im Runner stand
+`if matches:` vor `elif run_status:`; ein Lauf, der nach dem Zeitlimit noch
+Treffer lieferte, las sich als vollstaendig. Die Trefferzeile traegt jetzt
+„UNVOLLSTAENDIG (timeout)", `batch_grep_scans` gibt den Statuskanal zurueck und
+das Scan-Ergebnis enthaelt `scan_status` plus `incomplete`.
+
+**R4-03 — ein kaputter Dateiglob lieferte stille 0 Treffer.** `[a-` wurde zum
+Literal escaped und traf nie eine Datei. `_glob_is_valid` erkennt
+unvollstaendige `[`/`{`, der Filter wird ignoriert und der Status
+`invalid_glob` gemeldet — die Treffer bleiben sichtbar.
+
+**R4-08 — Lint-Textmodus starb bei einem R8-Verstoss.** `check_enums` legt
+`message` an, `check_tool` `detail`; der Report las nur `detail` (`KeyError`).
+Beide Formen werden jetzt gedruckt, fehlendes `domain` bricht nicht mehr, und
+`--list` zeigt die Verstoesse wieder (die Bedingung war invertiert).
+
+**R4-09 — `resolve_preset` meldete vor dem Lazy-Load ein leeres Preset-Verzeichnis.**
+Die Funktion laedt `patterns_data` jetzt selbst.
+
+Tests: 2978 passed, 41 skipped (+9 in `tests/test_r4_fix_stufe4.py`).
+
 ## [0.6.24] — 2026-12-03
 
 ### Trefferzuordnung respektiert ERE (R4-18, R3-18)

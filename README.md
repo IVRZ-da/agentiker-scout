@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3010%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3019%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.24
+**Version:** 0.6.25
 
-**Tests:** 3010 tests
+**Tests:** 3019 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.25] — 2026-12-03
+
+### Statuskanal und Zaehlungen sagen die Wahrheit (R4-12, R4-19, R4-03, R4-08, R4-09)
+
+**R4-12 — Report, stats und close zaehlten `false_positive` als offene P0.**
+Nach einer Triage auf 60 Fixture-Treffer meldete der Report weiter „P0: 35" und
+druckte die Fixtures als „Hardcodierte Secrets". `findings_count(only_open=True)`
+laesst `fixed`/`verified`/`false_positive`/`wont_fix` weg; Report-Header,
+Severity-Breakdown und die Gruppen `severity`/`category`/`file` nutzen sie.
+`group_by="status"` zeigt weiterhin alles, `stats` ergaenzt `open`/`closed` und
+`close` nennt `closed_findings`.
+
+**R4-19 — ein Timeout mit Teiltreffern verlor seinen Status.** Im Runner stand
+`if matches:` vor `elif run_status:`; ein Lauf, der nach dem Zeitlimit noch
+Treffer lieferte, las sich als vollstaendig. Die Trefferzeile traegt jetzt
+„UNVOLLSTAENDIG (timeout)", `batch_grep_scans` gibt den Statuskanal zurueck und
+das Scan-Ergebnis enthaelt `scan_status` plus `incomplete`.
+
+**R4-03 — ein kaputter Dateiglob lieferte stille 0 Treffer.** `[a-` wurde zum
+Literal escaped und traf nie eine Datei. `_glob_is_valid` erkennt
+
 ## [0.6.24] — 2026-12-03
 
 ### Trefferzuordnung respektiert ERE (R4-18, R3-18)
@@ -192,27 +213,6 @@ Profil haette damit die Wissensbasis des Default-Profils beschrieben. `_store_kw
 bindet den Store jetzt an `HERMES_HOME/fts5_memory/memory.db`, sobald die Variable
 gesetzt ist; ohne `HERMES_HOME` bleibt der Store-Default.
 
-
-## [0.6.22] — 2026-12-03
-
-### Falsche Daten in Persistenz und Fundstellen (R4-21, R4-22, R4-13)
-
-Drei Stellen erzeugten nicht nur fehlende, sondern **falsche** Angaben:
-
-**R4-21 — jede Session lag doppelt im Memory.** `persist()` schrieb bughunt und
-research per `store.add()` auf einen Dokument-Origin. `add()` dedupliziert nur
-ueber `(hash, origin)`: der Stand `open` (aus `on_session_finalize`) und der
-Stand `closed` (aus `bug_hunt_close`) standen danach als **zwei gueltige Zeilen**
-nebeneinander, und `search(scope='bughunt')` lieferte beide. Gemessen auf einer
-Temp-DB: `add` → 2 Zeilen `['open','closed']`, `replace_origins` → 1 Zeile.
-Alle drei Domaenen laufen jetzt ueber `replace_origins`; ein Origin ist wieder
-ein Dokument, kein Append-Log.
-
-**R4-22 — zwei Funde pro Zeile wurden zu einem.** `regex_scan` speicherte pro
-Treffer nur `file` und `line`. Der Dedupe-Schluessel in `add_finding_unique`
-schliesst ueber `file+line+pattern_id+Titel` — zwei Treffer desselben Musters
-auf einer Zeile (`assert a; assert b`) kollabierten zu einem Finding. Die
-Fundstelle traegt jetzt eine `column` (1-basiert), die vom Scan-Runner ueber
 
 <!-- END README_AUTO -->
 

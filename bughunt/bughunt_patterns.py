@@ -18,7 +18,14 @@ def resolve_preset(preset_name: str) -> list[str]:
 
     Returns:
         Liste von Pattern-IDs (z.B. ['A001', 'A002', 'S001', ...]).
+
+    R4-09: die Daten werden lazy geladen (`patterns_data._ensure_loaded`).
+    Ohne den Aufruf war `PRESETS` auf einer frischen Instanz leer und die
+    Funktion meldete „Unbekanntes Preset ... Verfuegbar: " (leere Liste).
     """
+    from scout.bughunt.data import patterns_data
+
+    patterns_data._ensure_loaded()
     preset = PRESETS.get(preset_name)
     if not preset:
         raise ValueError(

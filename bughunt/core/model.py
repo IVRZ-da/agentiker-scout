@@ -41,6 +41,10 @@ FINDING_STATUSES = [
     "verified", "false_positive", "wont_fix",
 ]
 
+#: Status, die einen Befund als abgeschlossen markieren (R4-12). Sie zaehlen
+#: weder im Report noch in stats/close als offene Funde.
+CLOSED_FINDING_STATUSES = frozenset({"fixed", "verified", "false_positive", "wont_fix"})
+
 FINDING_CATEGORIES = [
     "security", "code-quality", "typescript", "react-next",
     "admin-ui", "performance", "testing", "dependency",
@@ -197,10 +201,18 @@ class BugHuntSession:
             results = [f for f in results if file.lower() in f.get("file", "").lower()]
         return sorted(results, key=lambda x: SEVERITY_ORDER.get(x.get("severity", "P3"), 5))
 
-    def findings_count(self) -> dict[str, int]:
-        """Zählung pro Severity."""
+    def findings_count(self, only_open: bool = False) -> dict[str, int]:
+        """Zählung pro Severity.
+
+        ``only_open=True`` laesst abgeschlossene Findings weg (``fixed``,
+        ``verified``, ``false_positive``, ``wont_fix``). R4-12: Report, stats und
+        close zaehlten vorher ``false_positive`` als offene P0 mit — nach einer
+        Triage standen 60 Fixture-Treffer weiter im Ergebnisdokument.
+        """
         counts = {s: 0 for s in SEVERITY_VALUES}
         for f in self.findings:
+            if only_open and f.get("status") in CLOSED_FINDING_STATUSES:
+                continue
             sev = f.get("severity", "P3")
             if sev in counts:
                 counts[sev] += 1

@@ -128,7 +128,18 @@ def validate_path(path: str, allowed_base=None) -> Optional[str]:
 
 def generate_markdown_report(session: BugHuntSession,
                                group_by: str = "severity") -> str:
-    """Generiert einen Markdown-Report für eine Session."""
+    """Generiert einen Markdown-Report für eine Session.
+
+    R4-12: Grundlage sind die **offenen** Findings. Abgeschlossene
+    (``false_positive``/``fixed``/``verified``/``wont_fix``) werden nur im
+    ``group_by="status"``-Report gezeigt — sonst widerspricht das Dokument der
+    eigenen Triage.
+    """
+    from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+
+    open_findings = [f for f in session.findings
+                     if f.get("status") not in CLOSED_FINDING_STATUSES]
+    closed_count = len(session.findings) - len(open_findings)
     lines = [
         f"# Bug-Hunt Report: {session.project}",
         "",
@@ -136,12 +147,13 @@ def generate_markdown_report(session: BugHuntSession,
         f"- **Scope:** {session.scope}",
         f"- **Status:** {session.status}",
         f"- **Started:** {session.started_at}",
-        f"- **Findings:** {len(session.findings)}",
+        f"- **Findings:** {len(open_findings)} offen"
+        + (f" ({closed_count} abgeschlossen)" if closed_count else ""),
         "",
     ]
     if session.summary:
         lines += ["## Summary", "", session.summary, ""]
-    counts = session.findings_count()
+    counts = session.findings_count(only_open=True)
     lines += ["## Severity Breakdown", ""]
     icons = {"P0": "🔴", "P1": "🟠", "P2": "🟡", "P3": "🔵", "INFO": "⚪"}
     for sev in ["P0", "P1", "P2", "P3", "INFO"]:
@@ -153,21 +165,21 @@ def generate_markdown_report(session: BugHuntSession,
 
     if group_by == "severity":
         for sev in ["P0", "P1", "P2", "P3", "INFO"]:
-            findings = [f for f in session.findings if f.get("severity") == sev]
+            findings = [f for f in open_findings if f.get("severity") == sev]
             if findings:
                 lines += [f"## {sev} Findings ({len(findings)})", ""]
                 for f in findings:
                     lines += _finding_md(f)
     elif group_by == "category":
         for cat in FINDING_CATEGORIES:
-            findings = [f for f in session.findings if f.get("category") == cat]
+            findings = [f for f in open_findings if f.get("category") == cat]
             if findings:
                 lines += [f"## {cat.title()} ({len(findings)})", ""]
                 for f in findings:
                     lines += _finding_md(f)
     elif group_by == "file":
         files: dict[str, list] = {}
-        for f in session.findings:
+        for f in open_findings:
             files.setdefault(str(f.get("file") or "unknown"), []).append(f)
         for filepath in sorted(files):
             findings = files[filepath]

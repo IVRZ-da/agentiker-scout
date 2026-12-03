@@ -145,6 +145,10 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         "duplicates": duplicates,
         "auto_findings": scan_result["auto_findings"][:20],
         "manual_scan_instructions": scan_result["manual_instructions"],
+        # R4-19: Statuskanal durchreichen. `incomplete` ist die Kurzfassung
+        # fuer Aufrufer, die die Details nicht auswerten wollen.
+        "scan_status": scan_result.get("scan_status") or {},
+        "incomplete": bool(scan_result.get("scan_status")),
         "summary": summary,
         "instruction": (
             f"Automatische Scans: {created} Findings erfasst"

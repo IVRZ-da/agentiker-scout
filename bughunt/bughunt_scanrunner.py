@@ -443,6 +443,9 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                     })
                 manual_instructions.append(
                     f"✅ {pattern_id} ({name}): {len(matches)} Treffer automatisch erfasst"
+                    # R4-19: ein Timeout mit Teiltreffern verlor seinen Status,
+                    # weil `if matches:` vor `elif run_status:` stand.
+                    + (f" — UNVOLLSTAENDIG ({run_status}), Teiltreffer" if run_status else "")
                 )
             elif run_status:
                 # Der Lauf fand nicht statt oder endete vorzeitig — das ist
@@ -526,6 +529,10 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
         "manual_instructions": manual_instructions,
         "auto_count": len(auto_findings),
         "manual_count": len(manual_instructions),
+        # R4-19: der Statuskanal gehoert ins Ergebnis. Vorher lebte er nur
+        # innerhalb des Runners; der Konsument sah „N Treffer" ohne Hinweis,
+        # dass der Lauf unvollstaendig war.
+        "scan_status": dict(scan_status),
     }
 
 

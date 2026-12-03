@@ -135,7 +135,7 @@ def check_tool(tool: dict) -> list[dict]:
     issues: list[dict] = []
 
     def add(rule: str, detail: str) -> None:
-        issues.append({"tool": name, "domain": tool["domain"], "rule": rule, "detail": detail})
+        issues.append({"tool": name, "domain": tool.get("domain", ""), "rule": rule, "detail": detail})
 
     if len(desc) < MIN_DESCRIPTION:
         add("R1", f"Description {len(desc)} Zeichen, mindestens {MIN_DESCRIPTION}")
@@ -238,10 +238,15 @@ def main() -> int:
     if by_rule:
         print("nach Regel: " + ", ".join(f"{r}={n}" for r, n in sorted(by_rule.items())))
 
-    if all_issues and not args.list:
+    if all_issues:
         print()
         for issue in all_issues[:60]:
-            print(f"  [{issue['rule']}] {issue['tool']:30} {issue['detail']}")
+            # R4-08: check_enums legt "message" an, check_tool "detail". Der
+            # Text-Modus las nur "detail" und starb mit KeyError, sobald ein
+            # R8-Verstoss dabei war.
+            detail = issue.get("detail") or issue.get("message") or ""
+            tool_name = issue.get("tool") or "-"
+            print(f"  [{issue['rule']}] {tool_name:30} {detail}")
         if len(all_issues) > 60:
             print(f"  ... und {len(all_issues) - 60} weitere (--json fuer alles)")
 

@@ -121,6 +121,27 @@ def _glob_regex(glob: str) -> re.Pattern[str]:
     return re.compile("^" + prefix + "".join(out) + "$")
 
 
+def _glob_is_valid(glob: str) -> bool:
+    """True, wenn ``[``/``{`` im Glob geschlossen sind (R4-03).
+
+    ``[a-`` ist kein Filter, sondern ein Tippfehler: der Glob wurde bisher zum
+    Literal escaped und traf nie eine Datei — der Lauf meldete ``0 Treffer``
+    ohne Status. Unvollstaendige Globs werden jetzt ignoriert und als
+    ``invalid_glob`` gemeldet, statt die Trefferliste still zu leeren.
+    """
+    depth_sq = depth_br = 0
+    for char in glob:
+        if char == "[":
+            depth_sq += 1
+        elif char == "]":
+            depth_sq = max(0, depth_sq - 1)
+        elif char == "{":
+            depth_br += 1
+        elif char == "}":
+            depth_br = max(0, depth_br - 1)
+    return depth_sq == 0 and depth_br == 0
+
+
 def _glob_match(path: str, root: str, glob: str) -> bool:
     """True, wenn ``path`` (relativ zu ``root``) dem Glob entspricht."""
     if not glob:
@@ -274,6 +295,13 @@ def grep_batch(
         query = pattern.get("scan_query") or ""
         if not pattern_id or not query:
             continue
+        glob = pattern.get("scan_file_glob") or ""
+        if glob and not _glob_is_valid(glob):
+            # R4-03: kaputter Glob ist kein "nichts gefunden" — Filter
+            # ignorieren, Status melden, Treffer nicht verschlucken.
+            if status is not None:
+                status[pattern_id] = "invalid_glob"
+            pattern = {**pattern, "scan_file_glob": ""}
         if _ere_only(query):
             # R4-18: laeuft einzeln, die Zuordnung braucht kein `re`. Ein
             # re.compile("[[:space:]]") wuerde nur eine FutureWarning loggen.
