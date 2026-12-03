@@ -95,9 +95,15 @@ def _pattern_matches_frameworks(pat, fw_list: list) -> bool:
     return any(fw in fw_list for fw in pat.frameworks)
 
 
-def _add_auto_findings(session, scan_result: dict, core) -> list:
-    """Fügt automatische Findings zur Session hinzu."""
+def _add_auto_findings(session, scan_result: dict, core) -> tuple[list, int]:
+    """Fügt automatische Findings zur Session hinzu.
+
+    R4-13: gibt ``(ids, duplicates)`` zurück. Vorher zählte der Aufrufer die
+    *Versuche* — bei einem Re-Scan meldete der Handler „N Findings erfasst",
+    während der Store nichts anlegte.
+    """
     added = []
+    duplicates = 0
     for f_data in scan_result.get("auto_findings", []):
         f = core.Finding(
             title=f_data["title"],
@@ -105,23 +111,27 @@ def _add_auto_findings(session, scan_result: dict, core) -> list:
             category=f_data.get("category", "other"),
             file=f_data.get("file", ""),
             line=f_data.get("line", 0),
+            column=f_data.get("column", 0),
             evidence=f_data.get("evidence", ""),
             pattern_id=f_data.get("pattern_id", ""),
             description=f_data.get("description", ""),
             suggested_fix=f_data.get("suggested_fix", ""),
         )
-        fid = session.add_finding(f)
+        fid, created = session.add_finding_unique(f)
         added.append(fid)
+        if not created:
+            duplicates += 1
     if added:
         core.save_session(session)
-    return added
+    return added, duplicates
 
 
 def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
                         added_findings: list, scan_result: dict,
                         summary: str, fw_profile: dict | None,
-                        fw_list: list) -> dict:
+                        fw_list: list, duplicates: int = 0) -> dict:
     """Baut das Ergebnis-Dict für den Scan."""
+    created = max(0, len(added_findings) - duplicates)
     result = {
         "session_id": session_id,
         "patterns_requested": pattern_ids,
@@ -129,13 +139,17 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
             p.pattern_id if hasattr(p, 'pattern_id') else p.get('pattern_id')
             for p in resolved
         ],
-        "auto_findings_count": len(added_findings),
+        # R4-13: Bestand, nicht Versuche. Ein Re-Scan legt nichts an und darf
+        # nicht wie ein neuer Fund aussehen; die Dubletten stehen daneben.
+        "auto_findings_count": created,
+        "duplicates": duplicates,
         "auto_findings": scan_result["auto_findings"][:20],
         "manual_scan_instructions": scan_result["manual_instructions"],
         "summary": summary,
         "instruction": (
-            f"Automatische Scans: {len(added_findings)} Findings erfasst. "
-            f"Manuelle Scans: {len(scan_result['manual_instructions'])} offen.\n"
+            f"Automatische Scans: {created} Findings erfasst"
+            + (f" ({duplicates} Dubletten uebersprungen)" if duplicates else "")
+            + f". Manuelle Scans: {len(scan_result['manual_instructions'])} offen.\n"
             f"Nutze bug_hunt_list(session_id='{session_id}') für Details."
         ),
     }
@@ -199,8 +213,9 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
 
     # Auto-Findings
     added_findings = []
+    duplicates = 0
     if auto_add:
-        added_findings = _add_auto_findings(session, scan_result, core)
+        added_findings, duplicates = _add_auto_findings(session, scan_result, core)
 
     session.scan_count += 1
     core.save_session(session)
@@ -208,7 +223,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(
         session_id, pattern_ids, resolved, added_findings,
-        scan_result, summary, fw_profile, fw_list
+        scan_result, summary, fw_profile, fw_list, duplicates
     )
     return base._ok(result)
 

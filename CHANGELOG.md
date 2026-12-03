@@ -1,5 +1,38 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.22] — 2026-12-03
+
+### Falsche Daten in Persistenz und Fundstellen (R4-21, R4-22, R4-13)
+
+Drei Stellen erzeugten nicht nur fehlende, sondern **falsche** Angaben:
+
+**R4-21 — jede Session lag doppelt im Memory.** `persist()` schrieb bughunt und
+research per `store.add()` auf einen Dokument-Origin. `add()` dedupliziert nur
+ueber `(hash, origin)`: der Stand `open` (aus `on_session_finalize`) und der
+Stand `closed` (aus `bug_hunt_close`) standen danach als **zwei gueltige Zeilen**
+nebeneinander, und `search(scope='bughunt')` lieferte beide. Gemessen auf einer
+Temp-DB: `add` → 2 Zeilen `['open','closed']`, `replace_origins` → 1 Zeile.
+Alle drei Domaenen laufen jetzt ueber `replace_origins`; ein Origin ist wieder
+ein Dokument, kein Append-Log.
+
+**R4-22 — zwei Funde pro Zeile wurden zu einem.** `regex_scan` speicherte pro
+Treffer nur `file` und `line`. Der Dedupe-Schluessel in `add_finding_unique`
+schliesst ueber `file+line+pattern_id+Titel` — zwei Treffer desselben Musters
+auf einer Zeile (`assert a; assert b`) kollabierten zu einem Finding. Die
+Fundstelle traegt jetzt eine `column` (1-basiert), die vom Scan-Runner ueber
+`Finding` bis in den Schluessel durchlaeuft. Alte Findings ohne Spalte bleiben
+vergleichbar (`column` Default 0).
+
+**R4-13 — der Scan meldete Versuche als Bestand.** `_add_auto_findings` zaehlte
+jeden Aufruf von `add_finding`, auch wenn der Store den Eintrag als Dublette
+verwarf. Ein Re-Scan meldete „N Findings erfasst", waehrend die Session
+unveraendert blieb (gemessen: security-Scan 37 gemeldet / 36 gespeichert,
+`preset=all` 5264 / 5263). Die Funktion gibt jetzt `(ids, duplicates)` zurueck;
+`auto_findings_count` ist der **Bestand**, `duplicates` steht daneben, und die
+Instruction nennt beide.
+
+Tests: 2949 passed, 41 skipped (+8 in `tests/test_r4_fix_stufe1.py`).
+
 ## [0.6.21] — 2026-12-02
 
 ### Persistenz fällt im Gateway nicht mehr aus (R3-25)

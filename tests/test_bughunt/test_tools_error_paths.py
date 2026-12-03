@@ -1239,8 +1239,9 @@ class TestAddAutoFindings:
         from scout.bughunt.bughunt_core import BugHuntSession
         s = BugHuntSession(project="/test")
         sessions[s.session_id] = s.to_dict()
-        added = _add_auto_findings(s, {"auto_findings": [], "manual_instructions": []}, core)
+        added, duplicates = _add_auto_findings(s, {"auto_findings": [], "manual_instructions": []}, core)
         assert added == []
+        assert duplicates == 0
 
     def test_with_auto_findings(self, monkeypatch):
         """Auto-Findings werden hinzugefügt und Session gespeichert."""
@@ -1273,8 +1274,9 @@ class TestAddAutoFindings:
             ],
             "manual_instructions": ["Run code_search for pattern X"],
         }
-        added = _add_auto_findings(s, scan_result, core)
+        added, duplicates = _add_auto_findings(s, scan_result, core)
         assert len(added) == 2
+        assert duplicates == 0
         # Session muss gespeichert sein (weil added nicht leer)
         assert len(s.findings) == 2
 

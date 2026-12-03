@@ -64,13 +64,16 @@ class Finding:
                  category: str = "other", file: str = "", line: int = 0,
                  description: str = "", evidence: str = "",
                  pattern_id: str = "", suggested_fix: str = "",
-                 status: str = "open"):
+                 status: str = "open", column: int = 0):
         self.id = str(uuid.uuid4())[:8]
         self.title = title
         self.severity = severity
         self.category = category
         self.file = file
         self.line = line
+        # R4-22: die Spalte gehoert zur Fundstelle. Ohne sie kollabieren zwei
+        # Treffer desselben Musters auf einer Zeile im Dedupe-Schluessel.
+        self.column = column
         self.description = description
         self.evidence = evidence
         self.pattern_id = pattern_id
@@ -148,6 +151,8 @@ class BugHuntSession:
             for existing in self.findings:
                 if (existing.get("file") == finding.file
                         and existing.get("line") == finding.line
+                        # R4-22: gleiche Zeile, andere Spalte = anderer Fund.
+                        and int(existing.get("column", 0) or 0) == int(finding.column or 0)
                         and existing.get("pattern_id") == finding.pattern_id
                         and _title_key(existing.get("title", "")) == key
                         and existing.get("status") not in

@@ -433,6 +433,9 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                         "title": name,
                         "file": m["file"],
                         "line": m["line"],
+                        # R4-22: Spalte mitnehmen, sonst kollabieren zwei Funde
+                        # desselben Musters auf einer Zeile im Session-Store.
+                        "column": m.get("column", 0),
                         "evidence": m["match"],
                         "category": pattern.get("category", "other"),
                         "description": pattern.get("description", ""),

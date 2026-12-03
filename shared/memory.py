@@ -192,23 +192,21 @@ def persist(domain: str, payload: dict, *, store: Any = None) -> bool:
     content = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     origin = f"scout/{domain}/{_session_key(payload)}"
     try:
-        if domain == "analysis":
-            # A7-Rest: ein neuer Turn-Stand ERSETZT den alten (valid_until),
-            # statt eine zweite gueltige Fassung anzulegen. Sonst liefert
-            # search(scope='analysis') Zwischenstaende als konkurrierende
-            # Wahrheiten. Idempotent: identischer Inhalt schreibt nichts.
-            stats = store.replace_origins(
-                {origin: [{"content": content, "source": "memory", "scope": domain}]})
-            changed = sum(int(stats.get(k, 0) or 0)
-                          for k in ("added", "removed", "superseded", "reactivated"))
-            # Kein Delta heisst: der Stand IST bereits gespeichert. `False` hier
-            # haette on_session_end "Write fehlgeschlagen" loggen lassen und die
-            # Session fuer einen Retry offen gehalten, der nichts aendern kann.
-            written = changed or True
-        else:
-            written = store.add(content, source="memory", origin=origin, scope=domain)
+        # R4-21: ein Origin ist ein DOKUMENT (eine Session/ein Lauf), kein
+        # Append-Log. `add()` dedupliziert nur ueber (hash, origin) — ein
+        # geaenderter Stand auf demselben Origin legte eine ZWEITE gueltige
+        # Zeile an (gemessen: 'open' und 'closed' nebeneinander). Der Store
+        # verlangt fuer Dokument-Origins ausdruecklich replace_origins.
+        stats = store.replace_origins(
+            {origin: [{"content": content, "source": "memory", "scope": domain}]})
+        changed = sum(int(stats.get(k, 0) or 0)
+                      for k in ("added", "removed", "superseded", "reactivated"))
+        # Kein Delta heisst: der Stand IST bereits gespeichert. `False` hier
+        # haette on_session_end "Write fehlgeschlagen" loggen lassen und die
+        # Session fuer einen Retry offen gehalten, der nichts aendern kann.
+        written = changed or True
     except Exception as exc:  # noqa: BLE001 - Persistenz darf nichts kippen
-        _warn_once(f"add fuer {domain} fehlgeschlagen: {exc}")
+        _warn_once(f"write fuer {domain} fehlgeschlagen: {exc}")
         written = None
     finally:
         if own_store:

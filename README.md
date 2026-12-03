@@ -73,11 +73,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2982%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2996%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.21
+**Version:** 0.6.22
 
-**Tests:** 2982 tests
+**Tests:** 2996 tests
 
 **Tools (50):**
 
@@ -151,6 +151,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.22] — 2026-12-03
+
+### Falsche Daten in Persistenz und Fundstellen (R4-21, R4-22, R4-13)
+
+Drei Stellen erzeugten nicht nur fehlende, sondern **falsche** Angaben:
+
+**R4-21 — jede Session lag doppelt im Memory.** `persist()` schrieb bughunt und
+research per `store.add()` auf einen Dokument-Origin. `add()` dedupliziert nur
+ueber `(hash, origin)`: der Stand `open` (aus `on_session_finalize`) und der
+Stand `closed` (aus `bug_hunt_close`) standen danach als **zwei gueltige Zeilen**
+nebeneinander, und `search(scope='bughunt')` lieferte beide. Gemessen auf einer
+Temp-DB: `add` → 2 Zeilen `['open','closed']`, `replace_origins` → 1 Zeile.
+Alle drei Domaenen laufen jetzt ueber `replace_origins`; ein Origin ist wieder
+ein Dokument, kein Append-Log.
+
+**R4-22 — zwei Funde pro Zeile wurden zu einem.** `regex_scan` speicherte pro
+Treffer nur `file` und `line`. Der Dedupe-Schluessel in `add_finding_unique`
+schliesst ueber `file+line+pattern_id+Titel` — zwei Treffer desselben Musters
+auf einer Zeile (`assert a; assert b`) kollabierten zu einem Finding. Die
+Fundstelle traegt jetzt eine `column` (1-basiert), die vom Scan-Runner ueber
+
 ## [0.6.21] — 2026-12-02
 
 ### Persistenz fällt im Gateway nicht mehr aus (R3-25)
@@ -192,27 +213,6 @@ Klasse Fehlaussage wie C1–C14, nur im Dateifilter statt im Muster.
 
 **Neue Semantik** (`shared/grep_batch.py::_glob_regex`), dieselbe Regel wie
 `gitignore` und `grep --include`:
-
-## [0.6.19] — 2026-12-02
-
-### Nachtrag zum Release: Enum-Gate, Timing-Test, Doku
-
-Der Release-Review zu 0.6.18 war gruen, fand aber vier Stellen, die dieselbe
-Klasse Fehler wieder ermoeglichen:
-
-- **R8 im Contract-Lint.** Das `category`-Enum war in 0.6.18 handgepflegt und
-  nur zufaellig richtig. `scripts/lint_tool_contracts.py` prueft es jetzt gegen
-  `scout.bughunt.core.model.FINDING_CATEGORIES` und nennt bei Abweichung beide
-  Differenzmengen. Der Pre-Commit-Hook ruft den Linter ohnehin auf — ein
-  geratenes Enum blockiert damit den Commit.
-- **Timing-Test unter Coverage.** `test_large_volume_performance` und
-  `test_large_volume_filter_fast` messen 500 Patterns gegen eine feste Grenze;
-  unter `--cov` schlaegt das zu. Beide sind jetzt unter Coverage geskippt statt
-  die Grenze so weit zu heben, bis sie nichts mehr aussagt.
-- **Skill-Frontmatter** stand auf `version: 0.6.3`, waehrend das Plugin 0.6.18
-  war. Kein Gate prueft das Feld; jetzt 0.6.19.
-- **CHANGELOG 0.6.17** fuehrt seine Liste "Limitations (bewusst offen)" — alle
-  sieben Punkte sind mit 0.6.18 geschlossen. Der Header sagt das jetzt; nur die
 
 <!-- END README_AUTO -->
 

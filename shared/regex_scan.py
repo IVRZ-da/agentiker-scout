@@ -193,10 +193,15 @@ def regex_batch(
                 status.setdefault(pattern_id, "line_truncated")
             for match in matcher.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
+                # R4-22: Fundstelle braucht die Spalte. Ohne sie sind zwei
+                # Treffer desselben Musters auf einer Zeile fuer den
+                # Dedupe-Schluessel (file, line, pattern, Titel) identisch.
+                column = match.start() - (text.rfind("\n", 0, match.start()) + 1) + 1
                 evidence = " ".join(match.group(0).split())[:MAX_MATCH_CHARS]
                 results[pattern_id].append({
                     "file": str(path),
                     "line": line,
+                    "column": column,
                     "match": evidence,
                 })
                 if len(results[pattern_id]) >= max_matches:
