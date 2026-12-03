@@ -1,5 +1,52 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.32] — 2026-12-04
+
+### Runde 8, Welle 3 — 17 P4 (zwei davon als Entscheidung)
+
+**R8-C-07/08/10/11/12/13 — shared.** `regex_scan` meldet uebersprungene
+Dateien (`too_large`/`binary`/`unreadable`) im Status, statt sie zu
+verschweigen. Der Dedupe-Key in `grep_batch` nutzt `(st_dev, st_ino)` — ein
+Hardlink zaehlt nicht mehr doppelt. Treffer hinter einem Symlink nach aussen
+werden als `skipped_outside` gezaehlt statt still zu verschwinden. Das
+Usage-Log leitet den Ort zur Laufzeit aus `HERMES_HOME` ab, `LEGACY_ROOT` wird
+in allen Zweigen resolved (vorher blieb er bei relativem `HERMES_HOME`
+relativ), und `_op_of` normalisiert Kurz-/Langnamen und Schreibweise.
+**C-09 entschieden:** der gemeldete Pfad bleibt der Symlink-Alias (der Ort, an
+dem der Agent arbeitet); bei echtem Alias kommt `real_path` als Diagnose dazu.
+
+**R8-D-13/15/16/17/20 — research.** `_write_json` uebernimmt den Modus der
+Zieldatei (vorher 0600 → 0664 durch die tmp-Datei), neue Dateien bleiben 0600.
+Alte `.<ziel>.*.tmp`-Leichen derselben Familie werden beim Schreiben entfernt,
+wenn sie aelter als eine Stunde sind (SIGKILL hinterlaesst sonst eine halbe
+Datei). `NaN`/`Infinity` werden vor dem Schreiben zu `null` und
+`json.dumps(..., allow_nan=False)` als Sperre gesetzt — vorher entstand
+ungueltiges JSON, das Node nicht parsen kann. `_auto_synth_triggered` wird mit
+`reset_tracker` zurueckgesetzt. `_gap_messages` akzeptiert nur noch exakte
+Deckung — eine gedeckte laengere Schwester-Teilfrage loescht die Luecke der
+kuerzeren nicht mehr.
+**D-14 entschieden:** `_write_json` folgt einem Symlink (Schreiben ins echte
+Ziel, Link bleibt Link). Ein Symlink an dieser Stelle ist eine bewusste
+Admin-Entscheidung (Datenverzeichnis auf anderem Volume); Ersetzen erzeugte
+genau den belegten Datenverlust. Nur bei Schleife/Verzeichnisziel bleibt das
+alte Replace-Verhalten mit Log-Warnung.
+
+**R8-D-18/19/21 — analysis.** `analysis_diff.format` wirkt: `text` liefert
+zusaetzlich eine gerenderte Zeilenform, `json` die reine Struktur (die
+Strukturfelder bleiben in beiden Pfaden). `analysis_trend.intent` wird gegen
+die bekannten Intents geprueft; ein Tippfehler scheitert sichtbar statt still
+als Freitext im Store zu landen. `analysis_watch` weist eine unbekannte
+`action` ab und nennt die erlaubten (`create`, `list`, `remove`) — vorher
+erzeugte jede unbekannte Action einen Watch.
+
+**R8-A-05 — eine Fehlerform.** `namespaces._error` und die beiden
+`bughunt._err` tragen `message` mit demselben Text wie `error`. Vorher sahen
+Consumer, die `message` lesen, bei Handler-Fehlern einen leeren String.
+
+**Tests.** Neu: `tests/test_r8_shared_p4.py` (7), `tests/test_r8_research_p4.py`
+(6), `tests/test_r8_analysis_p4.py` (12). Ein Alt-Test schrieb die alte
+`_err`-Form fest und ist erweitert. Suite: 3292 passed, 41 skipped.
+
 ## [0.6.31] — 2026-12-04
 
 ### Runde 8, Welle 2 — 13 P3 (plus Testisolation und D-12-Rest)

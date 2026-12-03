@@ -248,4 +248,7 @@ class TestResponseHelpers:
 
         from scout.bughunt.tools.base import _err
 
-        assert json.loads(_err("kaputt")) == {"error": "kaputt", "status": "error"}
+        # A-05 (0.6.32): `message` traegt denselben Text wie `error` — vorher
+        # sah ein Consumer, der `message` liest, bei Handler-Fehlern nichts.
+        assert json.loads(_err("kaputt")) == {
+            "error": "kaputt", "message": "kaputt", "status": "error"}

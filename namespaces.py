@@ -416,7 +416,13 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
 
 
 def _error(message: str, domain: str) -> str:
-    return json.dumps({"status": "error", "namespace": domain, "error": message}, ensure_ascii=False)
+    # A-05: `fmt_err` traegt `message` UND `error`; ein Consumer, der nur
+    # `message` liest (so liefern es die Handler), sah bei jedem Vertragsfehler
+    # des Dispatchers einen leeren String. Beide Schluessel, gleicher Text.
+    return json.dumps(
+        {"status": "error", "namespace": domain, "message": message, "error": message},
+        ensure_ascii=False,
+    )
 
 
 #: kwargs, die der Host selbst injiziert. Sie gehoeren nie in das args-dict.

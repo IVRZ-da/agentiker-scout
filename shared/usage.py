@@ -3,8 +3,9 @@
 Ohne diese Zahlen ist „wird kaum benutzt" Bauchgefühl. Die Datei ist append-only,
 eine Zeile pro Aufruf, kein Locking nötig (Zeilen < 4 KiB, ``O_APPEND`` ist atomar).
 
-Pfad: ``~/.hermes/logs/plugin-usage.jsonl`` — umstellbar über ``PLUGIN_USAGE_LOG``
-(Tests schreiben in ein tmp-Verzeichnis). Auswertung::
+Pfad: ``<hermes-home>/logs/plugin-usage.jsonl`` — ``HERMES_HOME`` gewinnt
+(gleiches Muster wie :mod:`scout.shared.paths`), umstellbar über
+``PLUGIN_USAGE_LOG`` (Tests schreiben in ein tmp-Verzeichnis). Auswertung::
 
     python3 -c "import json,collections,sys; \\
       c=collections.Counter((json.loads(l)['tool'], json.loads(l)['op']) \\
@@ -20,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 LOG_ENV = "PLUGIN_USAGE_LOG"
-_DEFAULT_LOG = Path.home() / ".hermes" / "logs" / "plugin-usage.jsonl"
 
 # Dispatcher-Namen (Namespace-Modus) und deren Legacy-Präfixe (SCOUT_NAMESPACES=0).
 # Achtung: die Legacy-Namen heißen ``bug_hunt_*`` (mit Unterstrich), nicht ``bughunt_*``.
@@ -28,14 +28,47 @@ _DOMAINS = ("analysis", "bughunt", "research")
 _LEGACY_PREFIXES = ("analysis_", "bug_hunt_", "research_")
 
 
+def _default_log() -> Path:
+    """``<hermes-home>/logs/plugin-usage.jsonl``.
+
+    C-11: Vorher ein bei Import eingefrorenes ``~/.hermes``. Ein fremdes
+    ``HERMES_HOME`` (Profil, Test, Unterprozess) schrieb damit weiter in den
+    Default-Store — das Log war fuer das laufende Profil unsichtbar. Der
+    Pfad wird deshalb zur Laufzeit aus :mod:`scout.shared.paths` abgeleitet,
+    das ``HERMES_HOME`` bereits respektiert.
+    """
+    from scout.shared.paths import _hermes_home
+
+    return _hermes_home() / "logs" / "plugin-usage.jsonl"
+
+
 def log_path() -> Path:
     """Ziel-Datei; ``PLUGIN_USAGE_LOG`` gewinnt (Tests, Umzüge)."""
-    return Path(os.environ.get(LOG_ENV) or _DEFAULT_LOG)
+    raw = os.environ.get(LOG_ENV, "").strip()
+    return Path(raw) if raw else _default_log()
 
 
 def is_scout_tool(name: str) -> bool:
     """True für die drei Dispatcher und ihre 50 Legacy-Einzelnamen."""
     return name in _DOMAINS or name.startswith(_LEGACY_PREFIXES)
+
+
+def _normalize_op(op: str) -> str | None:
+    """Kurzname, klein geschrieben — wie der Namespace-Dispatcher ihn aufloest.
+
+    C-13: ``namespaces.build_handler`` akzeptiert ``by_full`` *und*
+    ``by_short``; ``bug_hunt_scan`` und ``scan`` landen auf demselben Handler.
+    Das Usage-Log zaehlte sie als zwei Ops und war damit fuer die Auswertung
+    unbrauchbar. Gross-/Kleinschreibung und Leerraum fallen hier ebenfalls weg
+    (``" BUG_HUNT_Scan "`` → ``"scan"``).
+    """
+    value = op.strip().lower()
+    if not value:
+        return None
+    for prefix in _LEGACY_PREFIXES:
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return value[len(prefix):]
+    return value
 
 
 def _op_of(kwargs: dict[str, Any]) -> str | None:
@@ -44,7 +77,7 @@ def _op_of(kwargs: dict[str, Any]) -> str | None:
     R5-06: Der Host uebergibt die Tool-Argumente als ``args``; die früheren
     Schlüssel ``arguments``/``tool_args`` kannte er nicht. Jede Messzeile hatte
     deshalb ``op: null``. ``args`` wird zuerst gelesen, die alten Namen bleiben
-    als Fallback für Fremd-Aufrufer.
+    als Fallback für Fremd-Aufrufer. Der Wert wird normalisiert (C-13).
     """
     args: Any = (kwargs.get("args") or kwargs.get("arguments")
                  or kwargs.get("tool_args") or {})
@@ -55,7 +88,7 @@ def _op_of(kwargs: dict[str, Any]) -> str | None:
             return None
     if isinstance(args, dict):
         op = args.get("op")
-        return op if isinstance(op, str) else None
+        return _normalize_op(op) if isinstance(op, str) else None
     return None
 
 

@@ -6,7 +6,11 @@ Plan-Follow-Integration als lose gekoppelte Module bereit.
 """
 
 import json
+import logging
+import math
 import os
+import stat
+import time
 import typing
 import uuid
 from datetime import datetime, timezone
@@ -15,6 +19,8 @@ from typing import Any
 
 from scout._fmt import fmt_err, fmt_ok
 from scout.shared import paths as _paths
+
+logger = logging.getLogger(__name__)
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = _paths.RESEARCH_DIR
@@ -56,8 +62,109 @@ def _read_json(path: Path) -> dict:
     return {}
 
 
+#: R8-D-15: Tempdateien, die aelter sind, gelten als Leiche eines gekillten
+#: Writers. Bewusst grosszuegig — die Tempdatei eines parallel laufenden
+#: Writers darf nie weggeraeumt werden.
+STALE_TMP_MAX_AGE_SECONDS = 3600
+
+
+def _resolve_write_target(path: Path) -> Path:
+    """Zielpfad fuer ``os.replace`` — R8-D-14: Symlink-Ziel statt Link.
+
+    ``os.replace(tmp, path)`` tauscht den *Verzeichniseintrag* ``path``. Ist das
+    ein Symlink (``results/x.json -> /data/x.json``), zeigt der Link danach auf
+    einen neuen Inode im results-Verzeichnis, waehrend das eigentliche Ziel
+    seinen alten Inhalt behaelt — zwei Staende, die auseinanderlaufen, und ein
+    Leser ueber den Link sieht nicht, was ein Leser des Ziels sieht.
+
+    **Entscheidung (D-14): Follow.** Es wird in das aufgeloeste Ziel
+    geschrieben. Begruendung: ein Symlink an dieser Stelle ist eine bewusste
+    Administrations-Entscheidung (Datenverzeichnis auf ein anderes Volume),
+    kein Angriffsvektor — wer den Datenordner beschreiben kann, kann dort
+    ohnehin jede Datei anlegen oder ersetzen. Die Alternative ("bewusst
+    ersetzen") wuerde genau den vom Befund beschriebenen Datenverlust
+    erzeugen. Nicht gefolgt wird nur, wenn die Aufloesung fehlschlaegt
+    (Symlink-Schleife) oder auf ein Verzeichnis zeigt; dann bleibt es beim
+    bisherigen Replace-Verhalten, mit Warnung.
+    """
+    if not path.is_symlink():
+        return path
+    try:
+        target = path.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:  # Symlink-Schleife
+        logger.warning("_write_json: Symlink %s nicht aufloesbar (%s)", path, exc)
+        return path
+    if target == path or target.is_dir():
+        logger.warning("_write_json: Symlink %s zeigt nicht auf eine Datei — ersetze den Link", path)
+        return path
+    logger.debug("_write_json: schreibe in Symlink-Ziel %s (statt %s)", target, path)
+    return target
+
+
+def _cleanup_stale_tmp_files(target: Path, max_age: float = STALE_TMP_MAX_AGE_SECONDS) -> None:
+    """R8-D-15: verwaiste Tempdateien *derselben* Zieldatei aufraeumen.
+
+    Ein SIGKILL mitten im Write laesst ``.<name>.<pid>.<hex>.tmp`` liegen, weil
+    das ``finally`` dann nie laeuft; bisher raeumte das niemand auf. Der
+    naechste Write auf dieselbe Datei uebernimmt das.
+
+    Grenzen des Aufraeumens: nur das eigene Namensmuster
+    (``.<ziel>.*.tmp`` — nie fremde Dateien) und nur Dateien, die aelter als
+    ``max_age`` sind, damit die Tempdatei eines gerade laufenden parallelen
+    Writers unberuehrt bleibt. Leser brauchen den Sweep nicht: ``*.json``-Globs
+    sehen ``.<name>.*.tmp`` nicht.
+    """
+    try:
+        candidates = list(target.parent.glob(f".{target.name}.*.tmp"))
+    except OSError:  # pragma: no cover - unlesbares Verzeichnis
+        return
+    cutoff = time.time() - max_age
+    for candidate in candidates:
+        try:
+            if candidate.stat().st_mtime >= cutoff:
+                continue
+            candidate.unlink()
+            logger.debug("_write_json: verwaiste Tempdatei entfernt: %s", candidate)
+        except OSError:  # pragma: no cover - Wettlauf mit anderem Aufraeumer
+            continue
+
+
+def _preserve_mode(tmp: Path, target: Path) -> None:
+    """R8-D-13: Rechte der Zieldatei uebernehmen, sonst 0600.
+
+    ``os.replace`` tauscht den Inode: die neue Datei haette ``0666 & ~umask``
+    (typisch ``0664``) und eine per ``chmod 600`` geschuetzte Ergebnisdatei
+    waere nach dem naechsten Write gruppenlesbar. Vorhandene Rechte werden
+    deshalb explizit auf die Tempdatei gesetzt; neue Dateien bekommen 0600.
+    Das ``chmod`` passiert vor dem Rename, also ist die *sichtbare* Datei nie
+    breiter als vorher (die Tempdatei selbst existiert nur Millisekunden unter
+    einem nicht vorhersagbaren Namen und wird im ``finally`` entfernt).
+    """
+    try:
+        mode = stat.S_IMODE(target.stat().st_mode)
+    except OSError:
+        mode = 0o600
+    os.chmod(tmp, mode)
+
+
+def _json_safe(value: Any) -> Any:
+    """R8-D-16: ``NaN``/``Infinity`` sind kein gueltiges JSON (RFC 8259).
+
+    ``json.dumps`` schreibt sie per Default als ``NaN``/``Infinity``; Python
+    liest das wieder, jeder andere Parser (Node, jq, Browser) bricht ab. Statt
+    die Datei kaputtzuschreiben, wird der Wert ``None`` (JSON ``null``).
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def _write_json(path: Path, data: dict) -> None:
-    """JSON atomar schreiben (R5-21).
+    """JSON atomar schreiben (R5-21), ohne Rechte zu verbreitern (R8-D-13).
 
     ``path.write_text`` truncatet die Zieldatei und schreibt dann. Ein
     paralleler Leser (search, status, Hooks) sah in diesem Fenster eine leere
@@ -69,16 +176,34 @@ def _write_json(path: Path, data: dict) -> None:
     Dateien. ``research_hooks`` benutzt ihn ebenfalls (R7-22): dort stand noch
     ``TRACKER_PATH.write_text`` und lieferte 6967 leere/kaputte Reads bei 4000
     Writes.
+
+    Runde 8 haengt vier Eigenschaften an denselben Weg:
+
+    * D-14: ein Symlink wird nicht ersetzt, sondern sein Ziel beschrieben.
+    * D-15: verwaiste ``.<name>.*.tmp`` derselben Datei werden aufgeraeumt.
+    * D-13: die Rechte der Zieldatei bleiben erhalten (neue Dateien: 0600).
+    * D-16: ``NaN``/``Infinity`` erreichen die Datei nicht (``allow_nan=False``
+      als letzte Sperre, nachdem ``_json_safe`` sie ersetzt hat).
     """
-    payload = json.dumps(data, indent=2, ensure_ascii=False)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    target = _resolve_write_target(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _cleanup_stale_tmp_files(target)
+    try:
+        payload = json.dumps(
+            _json_safe(data), indent=2, ensure_ascii=False, allow_nan=False
+        )
+    except (TypeError, ValueError) as exc:
+        # D-16: lieber ein klarer Fehler als eine Datei, die kein Parser liest.
+        raise ValueError(
+            f"_write_json({target.name}): Daten nicht als JSON schreibbar: {exc}"
+        ) from exc
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, path)
+        _preserve_mode(tmp, target)
+        os.replace(tmp, target)
     finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
 
 
 def _as_item_list(value: Any) -> list:

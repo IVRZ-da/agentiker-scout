@@ -60,18 +60,23 @@ def _hermes_home() -> Path:
     Unterprozesse). Vorher fragte die Funktion nur ``hermes_constants``; im
     Standalone-Betrieb fiel sie auf ``~/.hermes`` zurueck und ``HERMES_HOME``
     war wirkungslos — derselbe Fehler wie in code_intel (Bughunt F12).
+
+    C-12: Der Rueckgabewert wird immer aufgeloest. Vorher blieb ein relatives
+    ``HERMES_HOME`` relativ: ``LEGACY_ROOT`` zeigte dann abhaengig vom cwd
+    woanders hin, waehrend ``DATA_ROOT`` (``resolve_data_root``) schon absolut
+    war. Beide Wurzeln muessen denselben Bezug haben.
     """
     raw = os.environ.get("HERMES_HOME", "").strip()
     if raw:
-        return Path(raw).expanduser()
+        return Path(raw).expanduser().resolve()
     try:  # noqa: PLC0415 - Host-Modul, im Standalone-Betrieb nicht vorhanden
         from hermes_constants import get_hermes_home
     except Exception:  # noqa: BLE001 - kein Host = Default
-        return Path.home() / ".hermes"
+        return (Path.home() / ".hermes").resolve()
     try:
-        return Path(get_hermes_home())
+        return Path(get_hermes_home()).expanduser().resolve()
     except Exception:  # noqa: BLE001
-        return Path.home() / ".hermes"
+        return (Path.home() / ".hermes").resolve()
 
 
 #: Beim Import aufgeloest (wie DATA_ROOT). Tests, die einen anderen Legacy-Store

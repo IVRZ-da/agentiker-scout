@@ -256,22 +256,31 @@ def _gap_messages(plan: "ResearchPlan", findings: list[Finding],
     — seine Attribution aber auch, und eine beantwortete Frage galt als Luecke.
     ``covered_queries`` haelt fest, fuer welche Teilfragen es eine Passage gab,
     unabhaengig davon, ob der Text im Ergebnis noch existiert.
+
+    R8-D-20: Die Deckung ist exakt (nach ``strip().lower()``). Vorher galt auch
+    ``key in covered_query`` — und weil alle Teilfragen die Hauptfrage als
+    Praefix tragen, deckte eine gedeckte *laengere* Schwester-Teilfrage die
+    kuerzere mit ab, fuer die es keine Passage gab. Die Substring-Regel war fuer
+    "Teilfrage steckt in der Fundstellen-Query" gedacht; Fundstellen tragen aber
+    exakt die Teilfrage, ueber die sie gefunden wurden (siehe
+    ``extract_findings``/``covered_queries``), eine Praefix-Deckung gibt es
+    fachlich nicht. Preis: im Zweifel eine Luecke mehr (zweite Runde).
     """
-    covered = [
+    covered: set[str] = {
         str(getattr(finding, "query", "") or "").strip().lower()
         for finding in findings
-    ]
-    covered = [query for query in covered if query]
-    covered.extend(str(query).strip().lower() for query in (covered_queries or ()))
+    }
+    covered.update(str(query).strip().lower() for query in (covered_queries or ()))
+    covered.discard("")
     gaps: list[str] = []
     for sub_query in plan.sub_queries:
         key = sub_query.strip().lower()
         if not key:
             continue
-        # Nur Gleichheit oder "Teilfrage steckt in der Fundstellen-Query".
-        # NICHT umgekehrt: die Hauptfrage ist Substring fast jeder Teilfrage —
-        # `query in key` haette jede Luecke als gedeckt ausgegeben.
-        if any(key == query or key in query for query in covered):
+        # Nur echte Deckung. NICHT ``key in query``: die Hauptfrage ist
+        # Substring fast jeder Teilfrage, und Schwester-Teilfragen sind
+        # Praefixe voneinander (R8-D-20).
+        if key in covered:
             continue
         gaps.append(f"keine Fundstelle fuer Teilfrage: {sub_query}")
     return gaps

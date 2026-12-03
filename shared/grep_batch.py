@@ -475,14 +475,17 @@ def grep_batch(
 
     ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``,
     ``"unreadable"``, ``"invalid_glob"``, ``"partial"``,
-    ``"glob_rejected_all:<n>"`` und — fuer PCRE-Muster (C-04) —
-    ``"invalid_pattern"``/``"slow_pattern"``. ``"partial"`` (C-01/C-02, 0.6.30)
+    ``"glob_rejected_all:<n>"``, ``"skipped_outside:<n>"`` und — fuer PCRE-Muster
+    (C-04) — ``"invalid_pattern"``/``"slow_pattern"``. ``"partial"`` (C-01/C-02, 0.6.30)
     heisst: grep hat Treffer geliefert (oder keine), aber mindestens ein Pfad im
     Baum war nicht lesbar — die Liste ist ein Teilergebnis, keine vollstaendige
     Antwort. Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
     Letzteres ist das Netz gegen stilles Nichts-Finden: grep hat ``n`` Zeilen
     geliefert, der Glob-Filter hat alle verworfen. Eine leere Liste ist damit
     eindeutig "nichts gefunden", nicht "durch den Filter gefallen".
+    ``"skipped_outside:<n>"`` (C-10) ist dasselbe Netz fuer Treffer, deren
+    Symlink-Ziel ausserhalb der Projektwurzel liegt: sie werden verworfen,
+    aber gezaehlt.
 
     **Vertrag fuer ``invalid_glob`` (R5-10):** Ist der Glob unbrauchbar (z.B.
     ``"[a-"``), bleibt der eigene Statuswert ``invalid_glob`` — aber der Lauf
@@ -497,6 +500,7 @@ def grep_batch(
     usable: list[dict] = []
     compiled: dict[str, re.Pattern | None] = {}
     rejected: dict[str, int] = {}
+    outside: dict[str, int] = {}
     pcre: list[dict] = []
 
     for pattern in patterns:
@@ -601,12 +605,13 @@ def grep_batch(
     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
     # R7-05: ein interner Symlink liefert jeden Treffer zweimal (Original- und
     # Linkpfad); dedupliziert wird ueber den aufgeloesten Pfad.
-    seen: set[tuple[str, str, int, str]] = set()
+    seen: set[tuple[str, object, int, str]] = set()
 
     def _assign_single(lines: list[str], pattern: dict, root: str) -> None:
         """Einzellauf-Zeilen zuordnen — ohne ``re``-Nachfilter (R4-18)."""
         _assign(lines, [pattern], compiled, results, globs, root,
-                None if single_file else rejected, check_regex=False, seen=seen)
+                None if single_file else rejected, check_regex=False, seen=seen,
+                outside=outside)
 
     def _run_single(pattern: dict, flags: tuple, root: str) -> None:
         """Ein Pattern allein fahren; die Zeilen gehoeren ihm (R4-18)."""
@@ -684,7 +689,8 @@ def grep_batch(
                 # bughunt_scanrunner (R4-19) unerreichbar.
                 if lines:
                     _assign(lines, chunk, compiled, results, globs, glob_root,
-                            None if single_file else rejected, seen=seen)
+                            None if single_file else rejected, seen=seen,
+                            outside=outside)
                 continue
             if lines is None:
                 # Ein Pattern im Chunk ist fuer grep ungueltig: einzeln nachfassen,
@@ -694,7 +700,8 @@ def grep_batch(
                 continue
 
             _assign(lines, chunk, compiled, results, globs, glob_root,
-                    None if single_file else rejected, seen=seen)
+                    None if single_file else rejected, seen=seen,
+                    outside=outside)
 
     # R4-18: die ERE-Sonderfaelle, jeweils allein.
     for pattern in singles:
@@ -707,8 +714,30 @@ def grep_batch(
         for pid, n in rejected.items():
             if n and not results.get(pid):
                 status.setdefault(pid, f"glob_rejected_all:{n}")
+        # C-10: Treffer hinter einem Symlink nach draussen wurden verworfen.
+        # Wie beim Glob-Netz nur melden, wenn die Liste sonst leer waere —
+        # ein einzelner vendored Link soll keinen Dauerstatus erzeugen.
+        for pid, n in outside.items():
+            if n and not results.get(pid):
+                status.setdefault(pid, f"skipped_outside:{n}")
 
     return results
+
+
+def _file_identity(path: str, real: str) -> object:
+    """Dedupe-Schluessel einer Trefferdatei — Inode, nicht Pfad.
+
+    C-08: ``realpath`` deckt Symlinks ab, aber zwei **Hardlinks** auf dieselbe
+    Inode haben verschiedene Pfade. ``grep -R`` liefert beide, der Treffer
+    zaehlte doppelt. ``(st_dev, st_ino)`` identifiziert die Datei unabhaengig
+    vom Namen. Faellt ``stat`` aus (Datei zwischen Lauf und Auswertung
+    verschwunden), bleibt der aufgeloeste Pfad als Schluessel.
+    """
+    try:
+        st = os.stat(path)
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return real or path
 
 
 def _assign(
@@ -720,7 +749,8 @@ def _assign(
     project_root: str = "",
     rejected: dict[str, int] | None = None,
     check_regex: bool = True,
-    seen: set[tuple[str, str, int, str]] | None = None,
+    seen: set[tuple[str, object, int, str]] | None = None,
+    outside: dict[str, int] | None = None,
 ) -> None:
     """Ordnet grep-Ausgabezeilen den Patterns zu, die darauf passen.
 
@@ -735,7 +765,13 @@ def _assign(
     R7-05: ``-R`` folgt Symlinks. Ein Link auf einen Baum ausserhalb der
     Projektwurzel liefert Fremdtreffer, ein interner Link jeden Treffer
     doppelt. Deshalb: Ziel muss (aufgeloest) unter ``project_root`` liegen,
-    und ``seen`` enthaelt je ``(pattern_id, realpath, zeile, inhalt)``.
+    und ``seen`` enthaelt je ``(pattern_id, datei-identitaet, zeile, inhalt)``.
+
+    C-08: Datei-Identitaet ist ``(st_dev, st_ino)``, damit auch Hardlinks nur
+    einmal zaehlen. C-10: Treffer ausserhalb werden in ``outside`` gezaehlt,
+    statt still zu verschwinden. C-09: bei einem Alias-Pfad (Symlink im Baum)
+    bleibt ``file`` der vom Aufrufer nutzbare Linkpfad; ``real_path`` kommt
+    zusaetzlich mit, wenn er sich unterscheidet.
     """
     globs = globs or {}
     root_real = os.path.realpath(project_root) if project_root else ""
@@ -745,7 +781,18 @@ def _assign(
             continue
         raw = parsed.get("_raw", parsed["match"])
         real = os.path.realpath(parsed["file"]) if root_real else ""
-        if root_real and real != root_real and not real.startswith(root_real + os.sep):
+        outside_root = bool(root_real) and real != root_real and not real.startswith(root_real + os.sep)
+        if outside_root:
+            # C-10: der Treffer wird weiterhin verworfen (R7-05), aber je
+            # passendem Pattern gezaehlt. Vor der Glob-Pruefung, damit er
+            # nicht zusaetzlich als `glob_rejected_all` auftaucht.
+            for pattern in chunk:
+                pid = pattern["pattern_id"]
+                matcher = compiled.get(pid)
+                if check_regex and (matcher is None or not matcher.search(raw)):
+                    continue
+                if outside is not None:
+                    outside[pid] = outside.get(pid, 0) + 1
             continue
         for pattern in chunk:
             pid = pattern["pattern_id"]
@@ -763,10 +810,19 @@ def _assign(
                 continue
             # Eigenes dict je Pattern: kein gemeinsames Objekt, das ein
             # Aufrufer spaeter mutiert.
-            key = (pid, real, parsed["line"], parsed["match"])
+            key = (pid, _file_identity(parsed["file"], real), parsed["line"], parsed["match"])
             if seen is not None:
                 if key in seen:
                     continue
                 seen.add(key)
-            results[pid].append({"file": parsed["file"], "line": parsed["line"],
-                                 "match": parsed["match"]})
+            hit = {"file": parsed["file"], "line": parsed["line"],
+                   "match": parsed["match"]}
+            # C-09: nur bei einem echten Alias (Symlink im Baum) kommt der
+            # kanonische Pfad dazu. ``abspath`` normalisiert die relative
+            # grep-Ausgabe, ohne Symlinks aufzuloesen — sonst traege jeder
+            # Treffer eines relativ uebergebenen Roots ein ``real_path``.
+            if real and real != os.path.abspath(parsed["file"]):
+                # Der Alias ist der nutzbare Ort; der kanonische Pfad hilft
+                # beim Nachvollziehen, welches Ziel dahinter liegt.
+                hit["real_path"] = real
+            results[pid].append(hit)

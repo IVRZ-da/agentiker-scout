@@ -28,6 +28,13 @@ _tool_call_tracker = {
     "research_saved": False,
 }
 
+#: Nur diese Schluessel gehoeren auf die Platte (R8-D-17).
+#: ``_auto_synth_triggered`` ist Laufzeit-Status der laufenden Session: der Wert
+#: ueberlebte bisher jeden ``reset_tracker`` (er stand in der Datei und wurde
+#: beim naechsten Start wieder geladen) und meldete fuer die *naechste*
+#: Recherche "Auto-Synthese ausgeloest", obwohl dort nichts passiert war.
+PERSISTED_TRACKER_KEYS = ("firecrawl_calls", "research_started", "research_saved")
+
 
 def _atomic_write_json(path: Path, data: dict) -> None:
     """Atomar schreiben — gemeinsamer Helper aus ``tools/base.py`` (R7-22).
@@ -43,9 +50,19 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 
 
 def _save_tracker():
-    """Speichert den Tracker auf Disk für Session-übergreifende Persistenz."""
+    """Speichert den Tracker auf Disk für Session-übergreifende Persistenz.
+
+    Nur ``PERSISTED_TRACKER_KEYS`` (R8-D-17): Laufzeit-Flags wie
+    ``_auto_synth_triggered`` gehoeren nicht in eine Datei, die beim naechsten
+    Import wieder eingelesen wird.
+    """
     try:
-        _atomic_write_json(TRACKER_PATH, _tool_call_tracker)
+        payload = {
+            key: _tool_call_tracker[key]
+            for key in PERSISTED_TRACKER_KEYS
+            if key in _tool_call_tracker
+        }
+        _atomic_write_json(TRACKER_PATH, payload)
     except (OSError, ImportError) as e:
         logger.debug("Tracker save failed: %s", e)
 
@@ -55,7 +72,14 @@ def _load_tracker():
     if TRACKER_PATH.exists():
         try:
             data = json.loads(TRACKER_PATH.read_text())
-            _tool_call_tracker.update(data)
+            if isinstance(data, dict):
+                # R8-D-17: Alt-Dateien enthalten ``_auto_synth_triggered``.
+                # Was nicht persistiert wird, wird auch nicht geladen.
+                _tool_call_tracker.update({
+                    key: value
+                    for key, value in data.items()
+                    if key in PERSISTED_TRACKER_KEYS
+                })
         except (json.JSONDecodeError, OSError) as e:
             logger.debug("Tracker load failed: %s", e)
 
@@ -342,6 +366,9 @@ def reset_tracker(research_id: str | None = None) -> None:
     _tool_call_tracker["firecrawl_calls"] = []
     _tool_call_tracker["research_started"] = research_id
     _tool_call_tracker["research_saved"] = False
+    # R8-D-17: der Auto-Synthese-Hinweis gehoert zur *beendeten* Recherche. Blieb
+    # er stehen, zeigte ``on_pre_llm_call`` ihn auch fuer die naechste an.
+    _tool_call_tracker.pop("_auto_synth_triggered", None)
     _save_tracker()
 
 

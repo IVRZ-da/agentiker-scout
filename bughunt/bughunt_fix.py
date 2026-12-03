@@ -198,5 +198,10 @@ def _ok(data: dict) -> str:
 
 
 def _err(msg: str) -> str:
-    """Error response."""
-    return json.dumps({"error": msg, "status": "error"}, ensure_ascii=False)
+    """Error response.
+
+    A-05 (0.6.32): `message` traegt denselben Text wie `error` — ein Consumer,
+    der `message` liest, sah bei Handler-Fehlern bisher einen leeren String.
+    """
+    return json.dumps({"error": msg, "message": msg, "status": "error"},
+                      ensure_ascii=False)

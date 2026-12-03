@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3308%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3333%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.31
+**Version:** 0.6.32
 
-**Tests:** 3308 tests
+**Tests:** 3333 tests
 
 **Tools (50):**
 
@@ -155,6 +155,22 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.32] — 2026-12-04
+
+### Runde 8, Welle 3 — 17 P4 (zwei davon als Entscheidung)
+
+**R8-C-07/08/10/11/12/13 — shared.** `regex_scan` meldet uebersprungene
+Dateien (`too_large`/`binary`/`unreadable`) im Status, statt sie zu
+verschweigen. Der Dedupe-Key in `grep_batch` nutzt `(st_dev, st_ino)` — ein
+Hardlink zaehlt nicht mehr doppelt. Treffer hinter einem Symlink nach aussen
+werden als `skipped_outside` gezaehlt statt still zu verschwinden. Das
+Usage-Log leitet den Ort zur Laufzeit aus `HERMES_HOME` ab, `LEGACY_ROOT` wird
+in allen Zweigen resolved (vorher blieb er bei relativem `HERMES_HOME`
+relativ), und `_op_of` normalisiert Kurz-/Langnamen und Schreibweise.
+**C-09 entschieden:** der gemeldete Pfad bleibt der Symlink-Alias (der Ort, an
+dem der Agent arbeitet); bei echtem Alias kommt `real_path` als Diagnose dazu.
+
+
 ## [0.6.31] — 2026-12-04
 
 ### Runde 8, Welle 2 — 13 P3 (plus Testisolation und D-12-Rest)
@@ -192,27 +208,6 @@ immer als Host-Injektion — die Praefix-Heuristik `local-` entfaellt, sonst
 scheiterte `history` in Subagent-Sessions an einer fremden ID; wer eine
 bestimmte Hunt-Session meint, setzt sie im args-dict. Der „Erlaubt"-Text
 nennt die tatsaechliche Pruefmenge.
-
-
-## [0.6.29] — 2026-12-03
-
-### Runde 7 — 29 Befunde (2 P1, 4 P2, 20 P3, 3 P4)
-
-**R7-01/02 — Fix-Prompt.** Der Verifizierungsbefehl fuer .py-Dateien war seit
-dem R5-03-Quoting unbrauchbar: der Pfad stand ohne Anfuehrungszeichen im
-Python-Ausdruck (`compile(open(/pfad/x.py)...)` → SyntaxError, exit 1). Er wird
-jetzt mit `repr` eingesetzt, `_shell_arg` quotet nur die Shell-Ebene; drei Tests
-fuehren die Zeile wirklich aus (auch mit `'` und Leerzeichen im Namen). Relative
-`file`-Pfade werden gegen `project_root` aufgeloest statt gegen das CWD — vorher
-galt jedes von Hand erfasste Finding als „ausserhalb des Projekts".
-
-**R7-03/04 — Dispatcher-Vertrag.** Die Unbekannt-Pruefung lief gegen die Props
-des ZIEL-Ops, waehrend das ausgelieferte Schema die Union aller Ops bewirbt:
-1460 von 1648 (88,6 %) der beworbenen (op,param)-Paare wurden abgewiesen, obwohl
-der Host-Validator sie durchliess. Geprueft wird jetzt gegen die Union (Tippfehler
-wie `severty` bleiben Fehler, Enum-Werte weiter je Ziel-Op). kwargs-Aufrufe
-uebernehmen Pflichtfelder — vorher waren 41 Ops in dieser Form unerreichbar;
-Host-Injektionen (`parent_agent`, `session_id=local-*`) bleiben ausgeschlossen.
 
 
 <!-- END README_AUTO -->

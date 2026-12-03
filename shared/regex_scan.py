@@ -62,18 +62,25 @@ def compile_flags(scan_flags: str | None) -> int:
     return flags
 
 
-def _read_text(path: Path) -> str | None:
-    """Datei als Text lesen; ``None`` bei Binaerinhalt, zu gross oder IO-Fehler."""
+def _read_text(path: Path) -> tuple[str | None, str]:
+    """Datei als Text lesen → ``(text, grund)``.
+
+    ``grund`` ist ``""`` bei Erfolg, sonst ``"too_large"`` (ueber
+    ``MAX_FILE_BYTES``), ``"binary"`` (NUL in den ersten 8 KiB) oder
+    ``"unreadable"`` (IO-Fehler). C-07: Vorher warf der Aufrufer alle drei
+    Faelle als ``None`` weg — der Scan meldete fuer einen Baum mit
+    uebersprungenen Dateien trotzdem Vollstaendigkeit.
+    """
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
-            return None
+            return None, "too_large"
         raw = path.read_bytes()
     except OSError as exc:
         logger.debug("regex_scan: %s nicht lesbar (%s)", path, exc)
-        return None
+        return None, "unreadable"
     if b"\x00" in raw[:8192]:
-        return None
-    return raw.decode("utf-8", errors="replace")
+        return None, "binary"
+    return raw.decode("utf-8", errors="replace"), ""
 
 
 def regex_batch(
@@ -97,7 +104,7 @@ def regex_batch(
 
     ``status`` (optional, out): ``pattern_id → "timeout"|"missing_path"|
     "unreadable"|"slow_pattern"|"line_truncated"|"invalid_pattern"|
-    "max_matches"``.
+    "max_matches"|"skipped:<grund>=<n>"``.
     C8: ohne Deadline lief ein backtracking-intensives Muster unbegrenzt, und
     ein Abbruch war von "nichts gefunden" nicht zu unterscheiden.
     R5-45: ein Muster, das ``re`` nicht kompiliert, wird nie ausgefuehrt —
@@ -105,6 +112,9 @@ def regex_batch(
     C-06: ``max_matches`` heisst "die Liste ist gekappt" — der Aufrufer darf
     sie nicht als vollstaendige Antwort lesen (grep liefert in derselben Lage
     alle Treffer).
+    C-07: ``skipped:too_large=2+unreadable=1`` heisst, dass Dateien nicht
+    gelesen wurden — der Lauf ist ein Teilergebnis. Mehrere Gruende werden mit
+    ``+`` verbunden, die Zahl ist die Anzahl der Dateien.
     """
     results: dict[str, list[dict]] = {}
     usable: list[tuple[dict, re.Pattern]] = []
@@ -176,12 +186,23 @@ def regex_batch(
     timed_out = False
 
     files = [Path(project_root)] if single_file else iter_source_files(project_root)
+    # C-07: Grund je Pattern zaehlen. Ein zu grosses Fremdformat, das der
+    # Datei-Glob des Patterns gar nicht umfasst, ist fuer dieses Pattern keine
+    # Luecke — sonst meldet jeder Lauf "unvollstaendig".
+    skipped: dict[str, dict[str, int]] = {}
     for path in files:
         if time.monotonic() > deadline:
             timed_out = True
             break
-        text = _read_text(path)
+        text, skip_reason = _read_text(path)
         if text is None:
+            if skip_reason:
+                for pattern, _ in usable:
+                    pid = pattern["pattern_id"]
+                    path_glob = globs[pid]
+                    if path_glob is None or path_glob(path):
+                        per_pattern = skipped.setdefault(pid, {})
+                        per_pattern[skip_reason] = per_pattern.get(skip_reason, 0) + 1
             continue
         # C8: Zeilen kappen, bevor ein Muster darauf laeuft (1-MB-Zeilen).
         truncated = False
@@ -244,6 +265,15 @@ def regex_batch(
                 # ist die genauere Auskunft — nicht ueberschreiben.
                 if len(results.get(pid) or []) < max_matches:
                     status.setdefault(pid, "timeout")
+
+    # C-07: uebersprungene Dateien sind eine Luecke in der Abdeckung, kein
+    # Nullbefund. Der Status nennt Grund und Anzahl (``skipped:too_large=1``);
+    # ein praeziserer bestehender Status (timeout/max_matches/...) bleibt
+    # stehen — er beschreibt dieselbe Unvollstaendigkeit genauer.
+    if skipped and status is not None:
+        for pid, reasons in skipped.items():
+            detail = "+".join(f"{reason}={count}" for reason, count in sorted(reasons.items()))
+            status.setdefault(pid, f"skipped:{detail}")
 
     return results
 

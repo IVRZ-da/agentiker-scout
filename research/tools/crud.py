@@ -5,6 +5,7 @@ tools/crud.py — CRUD-Operationen: research_start, research_save, research_dele
 import ipaddress
 import json
 import logging
+import math
 import re
 import socket
 import urllib.error
@@ -336,16 +337,23 @@ def _as_relevance(value, default: float = 0.5) -> float:
     ``float(s.get("relevance", 0.5))`` warf bei ``relevance: null`` TypeError
     und bei ``"hoch"`` ValueError — der ganze ``research_save`` brach ab, die
     Recherche war verloren. Nicht-Numerisches faellt auf den Default zurueck.
+
+    R8-D-16: ``"nan"``, ``"inf"`` und ``float("nan")`` sind numerisch, aber kein
+    gueltiger JSON-Wert — sie wurden als ``NaN``/``Infinity`` in die
+    Ergebnisdatei geschrieben und jeder Nicht-Python-Parser brach daran ab.
+    ``math.isfinite`` schickt sie auf denselben Default-Pfad.
     """
     if isinstance(value, bool):
         return default
     if isinstance(value, (int, float)):
-        return float(value)
+        relevance = float(value)
+        return relevance if math.isfinite(relevance) else default
     if isinstance(value, str):
         try:
-            return float(value.strip())
+            relevance = float(value.strip())
         except ValueError:
             return default
+        return relevance if math.isfinite(relevance) else default
     return default
 
 
@@ -421,7 +429,14 @@ def research_save(args: dict, **kwargs) -> str:
         "created_at": plan.get("created_at", ""),
         "saved_at": _now(),
     }
-    _write_json(result_path, result)
+    # R8-D-16: ``_write_json`` schreibt kein ungueltiges JSON mehr; wenn das
+    # Schreiben trotzdem scheitert, muss es als Fehlerantwort ankommen statt als
+    # Traceback (der Plan bleibt dann liegen, damit ein Retry moeglich ist).
+    try:
+        _write_json(result_path, result)
+    except (OSError, ValueError) as exc:
+        logger.error("research_save: Ergebnis nicht schreibbar: %s", exc)
+        return _err(f"Ergebnis konnte nicht gespeichert werden: {exc}")
 
     # Cleanup plan file
     if plan_path.exists():

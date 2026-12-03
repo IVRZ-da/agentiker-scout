@@ -56,12 +56,46 @@ def _diff_dicts(dict_a: Dict, dict_b: Dict, prefix: str = "") -> List[Dict[str, 
     return changes
 
 
+def _render_diff_text(result: Dict[str, Any]) -> str:
+    """Menschenlesbare Zeilenform eines Diff-Ergebnisses (D-18).
+
+    ``format=text`` war wirkungslos: beide Enum-Werte lieferten dieselbe
+    Struktur. Statt das Feld zu entfernen, rendert der Textpfad die
+    Aenderungen als Zeilen — die Struktur bleibt daneben erhalten, damit
+    bestehende Leser von ``changes``/``summary`` nicht brechen.
+    """
+    marks = {"added": "+", "removed": "-", "changed": "~", "unchanged": "="}
+    summary = result.get("summary") or {}
+    lines = [f"analysis_diff: {result.get('scope', '')}".rstrip()]
+    lines.append(
+        "  {} differences: {} changed, {} added, {} removed, {} unchanged".format(
+            summary.get("total_differences", 0),
+            summary.get("changed", 0),
+            summary.get("added", 0),
+            summary.get("removed", 0),
+            summary.get("unchanged", 0),
+        )
+    )
+    for change in result.get("changes", []):
+        status = change.get("status")
+        key = change.get("key")
+        if status == "changed":
+            lines.append(f"  ~ {key}: {change.get('before')!r} -> {change.get('after')!r}")
+        else:
+            lines.append(f"  {marks.get(status, '?')} {key}: {change.get('value')!r}")
+    return "\n".join(lines)
+
+
 def analysis_diff_tool(args: dict, **kwargs) -> str:
     """Vergleicht zwei Analyse-Ergebnisse und zeigt Unterschiede."""
     report_a = args.get("report_a", {})
     report_b = args.get("report_b", {})
     scope = args.get("scope", "")
-    fmt = args.get("format", "text")
+    # D-18: Das Enum wirkt jetzt. Unbekannte/fehlende Werte fallen auf den
+    # Default zurueck, den auch das Schema bewirbt.
+    fmt = str(args.get("format") or "text").strip().lower()
+    if fmt not in ("text", "json"):
+        fmt = "text"
 
     if not report_a or not report_b:
         return fmt_err("Both report_a and report_b are required")
@@ -148,6 +182,13 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
         diff_result["summary"]["removed"],
     )
 
+    # D-18: format wirkt — text bekommt zusaetzlich die Zeilenform, json
+    # bleibt reine Struktur (kein gespiegeltes Textfeld).
+    if fmt == "text":
+        diff_result["text"] = _render_diff_text(diff_result)
+    else:
+        diff_result.pop("text", None)
+
     return fmt_ok(diff_result)
 
 
@@ -156,10 +197,42 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
 # ---------------------------------------------------------------------------
 
 
+_TREND_INTENTS: tuple[str, ...] = ("", "code", "architecture", "deadcode", "report")
+
+
+def _hit_matches_intent(hit: Any, intent: str) -> bool:
+    """True, wenn ein Memory-Treffer zum Intent passt (D-19).
+
+    Die Suche ist Volltext; Treffer tragen den Intent nicht immer als Feld.
+    Deklariert ein Treffer seinen Intent, wird hart gefiltert. Fehlt die
+    Angabe, bleibt der Treffer erhalten — ein Textfilter darf Historie nicht
+    stillschweigend wegwerfen.
+    """
+    if not intent:
+        return True
+    if isinstance(hit, dict):
+        declared = str(hit.get("intent", "") or "").strip()
+        if declared:
+            return declared == intent
+        body = str(hit.get("content", "")).lower()
+    else:
+        body = str(hit).lower()
+    return f"intent={intent}" in body
+
+
 def analysis_trend_tool(args: dict, **kwargs) -> str:
     """Trend-Analyse über die Analyse-Historie im fts5-memory."""
     scope = args.get("scope", "")
-    intent = args.get("intent", "")
+    # D-19: intent kommt aus dem Schema-Enum. Unbekannte Werte werden
+    # ABGELEHNT (nicht auf "unknown" normalisiert): ein Tippfehler soll
+    # sichtbar scheitern, statt still eine leere/"falsche" Historie zu
+    # liefern. Die Fehlermeldung nennt die erlaubten Werte.
+    intent = str(args.get("intent", "") or "").strip()
+    if intent not in _TREND_INTENTS:
+        return fmt_err(
+            f"Unbekannter intent {intent!r}. Erlaubt: "
+            + ", ".join(repr(v) for v in _TREND_INTENTS)
+        )
     days = min(args.get("days", 30), 365)
 
     report: Dict[str, Any] = {
@@ -183,6 +256,10 @@ def analysis_trend_tool(args: dict, **kwargs) -> str:
 
         hits = search_memory(" ".join(query_parts), scope="analysis", limit=10)
 
+        # D-19: der validierte Intent wirkt auch auf die Trefferliste.
+        if hits and intent:
+            hits = [h for h in hits if _hit_matches_intent(h, intent)]
+
         if hits:
             report["raw_history"] = " | ".join(
                 str(h.get("content", ""))[:120] for h in hits)[:500]
@@ -205,13 +282,25 @@ def analysis_trend_tool(args: dict, **kwargs) -> str:
 # ---------------------------------------------------------------------------
 
 
+_WATCH_ACTIONS: tuple[str, ...] = ("create", "list", "remove")
+
+
 def analysis_watch_tool(args: dict, **kwargs) -> str:
     """Erstellt oder verwaltet Analyse-Cron-Jobs."""
     path = args.get("path", "")
     frequency = args.get("frequency", "daily")
     depth = min(args.get("depth", 2), 5)
-    action = args.get("action", "create")
+    action = str(args.get("action") or "create").strip()
     name = args.get("name", "")
+
+    # D-21: vorher fiel JEDE unbekannte action in den create-Zweig und legte
+    # einen Watch an (bzw. scheiterte an "Path is empty"). Jetzt ist der
+    # Fehler explizit und nennt die erlaubten Werte.
+    if action not in _WATCH_ACTIONS:
+        return fmt_err(
+            f"Unbekannte action {action!r}. Erlaubt: "
+            + ", ".join(repr(a) for a in _WATCH_ACTIONS)
+        )
 
     # `list` und `remove` arbeiten ohne Pfad — die Pfad-Validierung lief vorher
     # zuerst und liess beide Aktionen mit "Path is empty" scheitern.
