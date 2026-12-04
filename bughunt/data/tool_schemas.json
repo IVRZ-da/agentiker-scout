@@ -115,7 +115,7 @@
     "handler_name": "bug_hunt_list",
     "schema": {
       "name": "bug_hunt_list",
-      "description": "List findings of a session, optionally filtered by severity, status, category or file. Returns matching findings (id, title, severity, status, file, line) plus a count. Use it to review what is recorded before adding duplicates, or to pick finding_ids for triage. Next: bughunt(op='triage') or bughunt(op='report').",
+      "description": "List findings of a session, optionally filtered by severity, status, category or file. Returns matching findings (id, title, severity, status, file, line) plus a count. A damaged session file is not hidden: the answer carries loadable: false and the reason from session_load_error, so it can be removed with bughunt(op='delete'). Use it to review what is recorded before adding duplicates, or to pick finding_ids for triage. Next: bughunt(op='triage') or bughunt(op='report').",
       "parameters": {
         "type": "object",
         "properties": {
@@ -188,6 +188,27 @@
           "summary": {
             "type": "string",
             "description": "Optional close summary."
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    }
+  },
+  {
+    "name": "bug_hunt_delete",
+    "handler_module": "scout.bughunt.bughunt_tools",
+    "handler_name": "bug_hunt_delete",
+    "schema": {
+      "name": "bug_hunt_delete",
+      "description": "Delete a bug-hunt session file — also an unreadable/damaged one that load_session() cannot open and save_session() refuses to overwrite. Returns {deleted: true, session_id, reason} on success, {deleted: false, error} when the id is missing, unknown or outside the session directory. Use it to clear the dead end bughunt(op='list') reports: list names the reason, delete removes the file, start a fresh session. Nothing is deleted without a session_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "Session ID whose file is deleted — also an unreadable one."
           }
         },
         "required": [

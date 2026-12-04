@@ -9,6 +9,20 @@ from . import base  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
+def _session_load_reason(session_id: str) -> str:
+    """Grund, warum eine *existierende* Session nicht ladbar ist ("" = keiner).
+
+    R1 (0.6.33): auch von ``bug_hunt_list``/``bug_hunt_delete`` genutzt, damit
+    eine unlesbare Datei sichtbar bleibt, statt als "nicht gefunden" zu gelten.
+    """
+    try:
+        from scout.bughunt.core.persistence import session_load_error
+        return session_load_error(session_id) or ""
+    except Exception:  # pragma: no cover — Core-Fassade ohne den Helfer
+        logger.debug("session_load_error nicht verfuegbar", exc_info=True)
+        return ""
+
+
 def _load_session(core, session_id: str) -> tuple[Any, str]:
     """Session laden oder ``(None, Fehlerantwort)``.
 
@@ -20,17 +34,12 @@ def _load_session(core, session_id: str) -> tuple[Any, str]:
     session = core.load_session(session_id)
     if session is not None:
         return session, ""
-    reason = None
-    try:
-        from scout.bughunt.core.persistence import session_load_error
-        reason = session_load_error(session_id)
-    except Exception:  # pragma: no cover — Core-Fassade ohne den Helfer
-        logger.debug("session_load_error nicht verfuegbar", exc_info=True)
+    reason = _session_load_reason(session_id)
     if reason:
         return None, base._err(
             f"Session {session_id} unlesbar: {reason}. Die Datei bleibt erhalten "
             "— Speichern bricht ab statt sie zu ueberschreiben. Reparieren oder "
-            "delete_session() und neu anlegen."
+            "mit bughunt(op='delete', session_id=...) entfernen und neu anlegen."
         )
     return None, base._err(f"Session {session_id} nicht gefunden")
 
@@ -172,9 +181,28 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
     session_id = args.get("session_id", "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    session, error = _load_session(core, session_id)
-    if error:
-        return error
+    session = core.load_session(session_id)
+    if session is None:
+        reason = _session_load_reason(session_id)
+        if not reason:
+            return base._err(f"Session {session_id} nicht gefunden")
+        # R1 (0.6.33): eine unlesbare Datei nicht unterschlagen. Sie steht mit
+        # loadable=false und dem Grund aus session_load_error in der Antwort und
+        # ist ueber bughunt(op='delete') raeumbar. status bleibt "error" — hier
+        # gibt es keine Findings zu holen.
+        message = (
+            f"Session {session_id} unlesbar: {reason}. Die Datei bleibt erhalten "
+            "— Speichern bricht ab statt sie zu ueberschreiben. Mit "
+            "bughunt(op='delete', session_id=...) entfernen und neu anlegen."
+        )
+        return json.dumps({
+            "session_id": session_id,
+            "loadable": False,
+            "reason": reason,
+            "findings": [], "count": 0, "total": 0,
+            "counts_by_severity": {}, "counts_by_severity_all": {},
+            "error": message, "message": message, "status": "error",
+        }, ensure_ascii=False)
     findings = session.get_findings(
         severity=args.get("severity"), status=args.get("status"),
         category=args.get("category"), file=args.get("file"),
@@ -201,11 +229,50 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
         counts_all[sev] = counts_all.get(sev, 0) + 1
         if f.get("status") not in CLOSED_FINDING_STATUSES:
             counts[sev] += 1
-    return base._ok({"session_id": session_id, "findings": findings,
+    return base._ok({"session_id": session_id, "loadable": True,
+                "findings": findings,
                 "count": len(findings), "total": len(session.findings),
                 "open_count": sum(counts.values()),
                 "counts_by_severity": counts,
                 "counts_by_severity_all": counts_all})
+
+
+def bug_hunt_delete(args: dict, **kwargs) -> str:
+    """Delete a session file — also one that no longer loads (R1).
+
+    ``save_session`` refuses to overwrite an unreadable file and ``_load_session``
+    only points at ``delete_session()``; this op is that missing caller.
+    """
+    base._get_core()  # Store-Init (SCOUT_DATA_DIR) vor dem Pfadcheck
+    session_id = str(args.get("session_id") or "").strip()
+    if not session_id:
+        return json.dumps({
+            "deleted": False, "session_id": "",
+            "error": "session_id ist erforderlich — ohne ID wird nichts geloescht.",
+            "message": "session_id ist erforderlich — ohne ID wird nichts geloescht.",
+            "status": "error",
+        }, ensure_ascii=False)
+    reason = _session_load_reason(session_id)
+    from scout.bughunt.core.persistence import delete_session_with_reason
+    deleted, refusal = delete_session_with_reason(session_id)
+
+    if not deleted:
+        # Die Ablehnung (Pfad ausserhalb des Stores, ungueltige ID) darf nicht
+        # als "gibt es nicht" verschwinden — sie ist ein Sicherheitsbefund.
+        if refusal:
+            error = f"Loeschen abgelehnt: {refusal}"
+        else:
+            error = f"Session {session_id} nicht gefunden — nichts geloescht."
+        return json.dumps({
+            "deleted": False, "session_id": session_id,
+            "error": error, "message": error, "status": "error",
+        }, ensure_ascii=False)
+
+    # R1: der Grund nennt, *was* da lag — bei einer kaputten Datei ist das der
+    # Grund, aus dem list sie als unladbar meldete.
+    detail = f"unlesbare Session-Datei entfernt: {reason}" if reason \
+        else "Session-Datei geloescht"
+    return base._ok({"deleted": True, "session_id": session_id, "reason": detail})
 
 
 def bug_hunt_close(args: dict, **kwargs) -> str:

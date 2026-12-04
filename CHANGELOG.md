@@ -1,5 +1,61 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.33] — 2026-12-04
+
+### Welle 4 — die fünf Review-Restrisiken, plus vier Must-fix aus dem Review
+
+**R1 — eine kaputte Session ist keine Sackgasse mehr.** Neu
+`bughunt(op="delete")`: loescht die Session-Datei, auch eine unlesbare. Ohne
+`session_id` oder bei einem Pfad ausserhalb des Session-Verzeichnisses (auch
+ueber einen Symlink) wird abgelehnt, und die Ablehnung steht als `error` und
+`message` in der Antwort. `bug_hunt_list` meldet die Datei vorher mit
+`loadable:false` und dem Grund; `history` zeigt unlesbare Dateien jetzt
+ebenfalls (`loadable:false`, `reason`) statt sie zu verschweigen — vorher war
+die ID nur ueber das Dateisystem zu finden.
+
+**R2 — eine Fehler-Entscheidung.** `shared/result.is_error_result` vereinigt
+die beiden Hook-Versionen mit der Praezedenz `ok`(bool) → `record_status` →
+`status` → `error`-Feld. Drei bewusste Verhaltensaenderungen: ein
+dict-Ergebnis mit Fehlerstatus galt im bughunt-Hook bisher immer als Erfolg
+(er parste nur Strings), `ok=false` schlaegt ein `status=ok`, und
+`not_found` gilt als Fehler. Kein Live-Pfad liefert die letzten beiden fuer
+`research_save`.
+
+**R3 — Teilerfolg hat eine Form.** `fmt_partial(msg, data)` →
+`{status:"partial", ok:true, message, reason, …}`. `shared/memory.py` nutzt
+sie; der halbe Persistenz-Lauf war vorher unsichtbar.
+
+**R4 — Luecken deterministisch.** `grep_batch` prueft die Eingabepfade vorab
+(`os.scandir`/`os.access`) statt grep-stderr zu interpretieren; stderr bleibt
+Notnagel. Ein toter Symlink bleibt statuslos, ein Lauf, der gar nicht
+stattfand (rc=2 ohne stdout), meldet weiter `error` und nicht `partial`.
+
+### Review der Wellen 3+4 (Verdict war `block`, alle vier behoben)
+
+* **M1** `analysis_trend(intent=…)` verwarf jeden JSON-Treffer: der Filter
+  suchte `intent=code` im Text, der Content ist JSON. Jetzt wird der Content
+  geparst (plus Regex-Fallback), „nicht deklariert" bleibt erhalten — der
+  gemessene Fall (2 Treffer, mit Filter 0 plus Luegen-Warnung) ist ein Test.
+* **M2** Ein Pattern, dessen Glob die unlesbare Datei nicht treffen kann,
+  bekam `partial`, weil die Pruefung ueber die Vereinigung der Chunk-Globs
+  lief. Jetzt entscheidet die Glob des Patterns; der konservative
+  Chunk-Status bleibt nur, wenn grep etwas meldet, das die Vorab-Pruefung
+  nicht sieht.
+* **M3** `analysis_watch action=list|remove` war unerreichbar (`path` stand
+  in `required`); `path` ist jetzt optional, `action` required. Der
+  Welle-3-Fix war toter Code.
+* **M4** Die Vorab-Pruefung lief je Glob-Gruppe (~1,1 s fuer 11 Gruppen auf
+  `/home/jo/dev`); der Walk laeuft jetzt einmal je `grep_batch`-Aufruf.
+
+**Nits mitgenommen:** `_TREND_INTENTS` kannte `db`, `performance`, `security`,
+`bug`, `web` nicht, obwohl der Code sie selbst schreibt.
+
+**Tests.** Neu: `tests/test_r8_session_ops.py` (11),
+`tests/test_r8_partial_status.py` (6), `tests/test_r8_result_predicate.py`
+(38 Faelle), `tests/test_r8_welle4_review.py` (14). Registry auf 51 Tools
+(`bug_hunt_delete`), Zahlen in fuenf Zusicherungen und im Usage-Docstring
+nachgezogen. Suite: 3400 passed, 41 skipped.
+
 ## [0.6.32] — 2026-12-04
 
 ### Runde 8, Welle 3 — 17 P4 (zwei davon als Entscheidung)

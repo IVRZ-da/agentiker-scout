@@ -464,6 +464,30 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         return None
 
 
+def delete_session_with_reason(session_id: str) -> tuple[bool, Optional[str]]:
+    """Session loeschen und den Grund einer Ablehnung mitliefern.
+
+    ``delete_session`` meldet "Pfad ausserhalb des Stores" und "Datei fehlt"
+    beide als ``False`` — ein Aufrufer, der das als "nichts zu loeschen"
+    deutet, verschluckt die Sicherheitsablehnung. Rueckgabe ist deshalb
+    ``(deleted, ablehnung)``: ``ablehnung`` ist gesetzt, wenn die ID ungueltig
+    ist, das Ziel das Session-Verzeichnis verlaesst oder das Unlink scheitert.
+    """
+    try:
+        path = _session_path(session_id)
+    except ValueError as exc:
+        logger.warning("delete_session abgelehnt: %s", exc)
+        return False, str(exc)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False, None
+    except OSError as exc:
+        logger.warning("delete_session fehlgeschlagen: %s", exc)
+        return False, f"Datei nicht loeschbar: {exc}"
+    return True, None
+
+
 def delete_session(session_id: str) -> bool:
     """Session von Disk loeschen.
 
@@ -471,20 +495,16 @@ def delete_session(session_id: str) -> bool:
     ein anderer Prozess sie haelt, entkoppelt Inode und Namen — ein spaeterer
     Schreiber sperrt dann einen neuen Inode und laeuft parallel zum Halter.
     """
-    try:
-        path = _session_path(session_id)
-    except ValueError as e:
-        logger.warning("delete_session abgelehnt: %s", e)
-        return False
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return False
-    return True
+    deleted, _ = delete_session_with_reason(session_id)
+    return deleted
 
 
-def list_sessions() -> list[dict]:
-    """Alle Sessions auflisten (neueste zuerst)."""
+def list_sessions(include_broken: bool = False) -> list[dict]:
+    """Alle Sessions auflisten (neueste zuerst).
+
+    ``include_broken`` meldet unlesbare Dateien mit ``loadable: False`` und
+    ``reason`` statt sie zu ueberspringen (Default bleibt ueberspringen).
+    """
     _ensure_dirs()
     sessions = []
     for f in sorted(SESSIONS_DIR.glob("*.json"), reverse=True):
@@ -504,9 +524,26 @@ def list_sessions() -> list[dict]:
                 "findings_count": len(valid_findings),
                 "started_at": data.get("started_at", ""),
                 "closed_at": data.get("closed_at", ""),
+                "loadable": True,
             })
         except Exception as e:
             logger.warning("Failed to load session %s: %s", f.name, e)
+            # Review-Nit (0.6.33): eine unlesbare Datei still zu ueberspringen
+            # machte sie unauffindbar — `op=delete` war nur mit bereits
+            # bekannter ID erreichbar. Auf Wunsch (``include_broken``) wird
+            # sie mit Grund gemeldet; der Default bleibt „ueberspringen".
+            if include_broken:
+                sessions.append({
+                    "session_id": f.stem,
+                    "project": "",
+                    "scope": "",
+                    "status": "unreadable",
+                    "findings_count": 0,
+                    "started_at": "",
+                    "closed_at": "",
+                    "loadable": False,
+                    "reason": str(e),
+                })
             continue
     return sessions
 

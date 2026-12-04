@@ -49,7 +49,7 @@ def log_path() -> Path:
 
 
 def is_scout_tool(name: str) -> bool:
-    """True für die drei Dispatcher und ihre 50 Legacy-Einzelnamen."""
+    """True für die drei Dispatcher und ihre 51 Legacy-Einzelnamen."""
     return name in _DOMAINS or name.startswith(_LEGACY_PREFIXES)
 
 

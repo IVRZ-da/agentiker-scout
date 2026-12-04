@@ -657,7 +657,7 @@
         }
       },
       "required": [
-        "path"
+        "action"
       ]
     }
   },

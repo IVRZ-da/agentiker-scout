@@ -265,6 +265,33 @@ def persist(domain: str, payload: dict, *, store: Any = None) -> bool:
     return written is not None
 
 
+def persist_outcome(written: dict[str, bool]) -> str:
+    """Ausgang einer Session-Persistenz als gemeinsame Form (R3, 0.6.33).
+
+    ``on_session_end`` schrieb den Ausgang bisher nur als Debug-Log; ein
+    halber Lauf (eine Domain geschrieben, eine gescheitert) war von aussen
+    nicht zu sehen und hatte ueber die vier Stellen hinweg keine gemeinsame
+    Gestalt. ``fmt_partial`` ist diese Gestalt — ``status``/``ok``/``message``
+    bleiben unveraendert lesbar, ``reason`` und ``written``/``failed`` kommen
+    dazu.
+
+    Rueckgabe ``""``, wenn keine Domain geschrieben wurde: dann gibt es
+    keinen Teilerfolg zu melden (ein leerer Session-Lauf ist kein Fehler).
+    """
+    from scout import _fmt
+
+    ok = [domain for domain in DOMAINS if written.get(domain)]
+    failed = [domain for domain in DOMAINS if not written.get(domain)]
+    if not ok:
+        return ""
+    if failed:
+        return _fmt.fmt_partial(
+            f"Persistenz teilweise: {len(ok)}/{len(DOMAINS)} Domains geschrieben",
+            {"written": ok, "failed": failed},
+        )
+    return _fmt.fmt_ok({"written": ok}, f"{len(ok)} Domains persistiert")
+
+
 def search_memory(query: str, scope: str = "", limit: int = 6) -> list[dict]:
     """Volltextsuche im Store (leere Liste, wenn kein Backend verfuegbar)."""
     if backend() == "off":
@@ -493,6 +520,9 @@ def on_session_end(**kwargs: Any) -> None:
                 logger.debug("scout.memory: persist(%s) fehlgeschlagen: %s", domain, exc)
     finally:
         _close_store(store)
+    outcome = persist_outcome(written)
+    if outcome:
+        logger.debug("scout.memory: %s", outcome)
     analysis_written = written.get("analysis", False)
     # D-03: Es gibt keinen Retry — ``on_session_finalize`` feuert genau einmal.
     # Blieb die Session nach einem fehlgeschlagenen Write ``active``, uebersprang

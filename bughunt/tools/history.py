@@ -18,11 +18,26 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
     if session_id:
         session = core.load_session(session_id)
         if not session:
+            try:
+                from scout.bughunt.core.persistence import session_load_error
+
+                reason = session_load_error(session_id)
+            except Exception:
+                reason = None
+            if reason:
+                return base._err(f"Session {session_id} unlesbar: {reason}")
             return base._err(f"Session {session_id} nicht gefunden")
         return base._ok({"session": session.to_dict(), "source": "local"})
     project = args.get("project", "").strip()
     limit = min(args.get("limit", 10), 50)
-    sessions = core.list_sessions()
+    # Review-Nit (0.6.33): unlesbare Dateien mit Grund melden, damit
+    # `bughunt(op='delete')` erreichbar ist, ohne die ID zu kennen. Der
+    # Fallback haelt Test-Fakes und aeltere Core-Staende am Leben, deren
+    # ``list_sessions`` das Keyword nicht kennt.
+    try:
+        sessions = core.list_sessions(include_broken=True)
+    except TypeError:
+        sessions = core.list_sessions()
     if project:
         sessions = [s for s in sessions if project.lower() in s.get("project", "").lower()]
 

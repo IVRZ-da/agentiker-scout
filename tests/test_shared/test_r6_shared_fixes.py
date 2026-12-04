@@ -79,7 +79,7 @@ def test_legacy_count_in_docstring_matches_registry():
     data = json.loads(registry.read_text(encoding="utf-8"))
     total = sum(len(entries) for entries in data.values())
 
-    assert total == 50
+    assert total == 51
     assert str(total) in (usage.is_scout_tool.__doc__ or "")
 
 

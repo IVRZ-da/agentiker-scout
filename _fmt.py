@@ -41,6 +41,32 @@ def fmt_err(message: str, details: dict[str, Any] | None = None) -> str:
         result["details"] = details
     return json.dumps(result, ensure_ascii=False, default=str)
 
+def fmt_partial(message: str, data: dict[str, Any] | None = None) -> str:
+    """Teilerfolg in einer gemeinsamen Form (R3, 0.6.33).
+
+    Vorher drückte jede Stelle einen Teilerfolg anders aus: bughunt-Scan
+    ``status="skipped:..."``, Analyse-Report ohne Feld, recherche
+    ``status="partial"``, Memory-Persist nur ein Debug-Log. Hier gibt es
+    **eine** Huelle.
+
+    Die bestehenden Schluessel ``status``/``ok``/``message`` bleiben erhalten
+    (heutige Leser brechen nicht) — ``ok`` ist ``True``, weil das Werkzeug
+    gelaufen ist; der Teilerfolg steht in ``status``. ``reason`` ist neu und
+    traegt denselben Text wie ``message``: ein Leser, der nur den Grund will,
+    muss nicht die Meldung parsen. ``data`` wird zuletzt gemischt, damit
+    Aufrufer Zusatzfelder (``written``/``failed``, ``gaps`` …) anhaengen
+    koennen, ohne die Huelle nachzubauen.
+    """
+    result: dict[str, Any] = {
+        "status": "partial",
+        "ok": True,
+        "message": message,
+        "reason": message,
+    }
+    if isinstance(data, dict):
+        result.update(data)
+    return json.dumps(result, ensure_ascii=False, default=str)
+
 def fmt_warn(message: str, details: dict[str, Any] | None = None) -> str:
     """Warning response with yellow status."""
     result: dict[str, Any] = {"status": "warning", "message": message}

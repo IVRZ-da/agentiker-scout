@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from scout.shared import paths as _paths
+from scout.shared.result import is_error_result
 
 PLUGIN_DIR = Path(__file__).parent
 RESULTS_DIR = _paths.RESULTS_DIR
@@ -218,36 +219,6 @@ def _is_research_save_call(tool_name: str, kwargs: dict) -> bool:
     return name in _RESEARCH_DISPATCHERS and op in _SAVE_OPS
 
 
-def _is_error_result(result) -> bool:
-    """True nur fuer echte Fehlerantworten (D-01).
-
-    Der Hook schloss bisher allein aus Tool-Name und ``op`` auf Erfolg; das
-    Result wurde gelesen und verworfen. Ein mit ``{"error": ...}`` beendeter
-    Save setzte damit ``research_saved=True`` und die ``partial``-Sicherung am
-    Session-Ende fiel aus. Gleiche Semantik wie
-    ``bughunt_hooks._is_error_result``: bekannter Status entscheidet, sonst das
-    ``error``-Feld; nicht parsebare Results gelten als Erfolg (Legacy-Hosts
-    liefern teils freie Strings).
-    """
-    if isinstance(result, dict):
-        data = result
-    elif isinstance(result, str) and result.strip():
-        try:
-            data = json.loads(result)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            return False
-    else:
-        return False
-    if not isinstance(data, dict):
-        return False
-    status = str(data.get("status", "")).strip().lower()
-    if status in ("error", "failed", "failure"):
-        return True
-    if status in ("ok", "success", "completed", "done"):
-        return False
-    return bool(data.get("error"))
-
-
 def on_post_tool_call(**kwargs) -> None:
     """
     Nach jedem Tool-Call: Trackt Firecrawl-Tools für Research-Fortschritt.
@@ -264,7 +235,7 @@ def on_post_tool_call(**kwargs) -> None:
         # D-01: Nur ein erfolgreicher Save gilt als gespeichert. Bei Fehler
         # bleibt der Tracker stehen, damit ``on_session_end`` die
         # partial-Sicherung schreibt (der Hook ist die letzte Instanz davor).
-        if _is_error_result(result):
+        if is_error_result(result):
             logger.debug(
                 "research_save fehlgeschlagen — partial-Sicherung bleibt offen: %r",
                 result,

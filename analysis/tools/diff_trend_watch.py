@@ -6,8 +6,10 @@ Enthält Diff-Vergleichs-, Trend-Analyse- und Watch-Tools.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 from typing import Any, Dict, List
 
 from scout._fmt import fmt_err, fmt_ok
@@ -197,11 +199,47 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
 # ---------------------------------------------------------------------------
 
 
-_TREND_INTENTS: tuple[str, ...] = ("", "code", "architecture", "deadcode", "report")
+_TREND_INTENTS: tuple[str, ...] = (
+    "", "code", "architecture", "deadcode", "report",
+    # M4-Review (0.6.33): diese Werte schreibt der Code selbst
+    # (analysis_core.py, intent_helpers.py). Sie fehlten hier und wurden von
+    # der neuen harten Ablehnung zementiert.
+    "db", "performance", "security", "bug", "web",
+)
+
+
+def _declared_intent(hit: Any) -> str:
+    """Intent, den ein Memory-Treffer selbst deklariert ("" = keiner).
+
+    M1 (0.6.33): Der gespeicherte Content ist JSON (``{"intent": "code", …}``)
+    oder ein Freitext mit ``intent=code``. Der alte Filter prueft nur
+    ``intent=code`` im Text und verwarf damit JEDEN JSON-Treffer — die
+    gefilterte Historie war leer, obwohl Treffer existierten.
+    """
+    if isinstance(hit, dict):
+        declared = str(hit.get("intent", "") or "").strip()
+        if declared:
+            return declared
+        body = hit.get("content", "")
+    else:
+        body = hit
+    if not isinstance(body, str):
+        body = str(body or "")
+    try:
+        parsed = json.loads(body)
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict):
+        declared = str(parsed.get("intent", "") or "").strip()
+        if declared:
+            return declared
+    match = (re.search(r'"intent"\s*:\s*"([^"]+)"', body)
+             or re.search(r"\bintent\s*[=:]\s*([A-Za-z_][\w.-]*)", body))
+    return match.group(1).strip() if match else ""
 
 
 def _hit_matches_intent(hit: Any, intent: str) -> bool:
-    """True, wenn ein Memory-Treffer zum Intent passt (D-19).
+    """True, wenn ein Memory-Treffer zum Intent passt (D-19, M1).
 
     Die Suche ist Volltext; Treffer tragen den Intent nicht immer als Feld.
     Deklariert ein Treffer seinen Intent, wird hart gefiltert. Fehlt die
@@ -210,14 +248,8 @@ def _hit_matches_intent(hit: Any, intent: str) -> bool:
     """
     if not intent:
         return True
-    if isinstance(hit, dict):
-        declared = str(hit.get("intent", "") or "").strip()
-        if declared:
-            return declared == intent
-        body = str(hit.get("content", "")).lower()
-    else:
-        body = str(hit).lower()
-    return f"intent={intent}" in body
+    declared = _declared_intent(hit)
+    return True if not declared else declared == intent
 
 
 def analysis_trend_tool(args: dict, **kwargs) -> str:

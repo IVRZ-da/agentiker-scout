@@ -13,6 +13,7 @@ from .tools.scan import (  # noqa: F401
 )
 from .tools.session import (  # noqa: F401
     bug_hunt_close,
+    bug_hunt_delete,
     bug_hunt_export,
     bug_hunt_finding,
     bug_hunt_list,

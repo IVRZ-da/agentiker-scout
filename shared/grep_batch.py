@@ -332,6 +332,79 @@ def _unreadable_paths(stderr: str) -> list[str]:
     return found
 
 
+_SCAN_UNREADABLE_CACHE: dict[str, list[tuple[str, bool]]] = {}
+
+
+def _scan_unreadable(root: str) -> list[tuple[str, bool]]:
+    """Unlesbare Pfade unter ``root`` vor dem Lauf einsammeln (R4, 0.6.33).
+
+    ``_unreadable_paths`` liest stderr — das haengt am Textformat einer
+    bestimmten grep-Version und Sprache. Deterministisch ist die Vorab-Pruefung
+    der Eingabepfade: was hier nicht lesbar ist, ist eine bekannte Luecke,
+    unabhaengig davon, ob grep es meldet.
+
+    Rueckgabe: ``[(pfad, ist_verzeichnis), …]``. Ein Verzeichnis gilt als
+    Luecke, wenn ``os.scandir`` scheitert (Recht fehlt, E/A-Fehler) — seine
+    Inhalte sind dann unbekannt. Eine Datei gilt als Luecke, wenn
+    ``os.access(..., os.R_OK)`` ``False`` liefert. Symlinks werden **nicht**
+    verfolgt: ein haengender Link bleibt wie bisher statuslos (R7-07).
+
+    M4 (0.6.33): Der Walk laeuft **einmal je ``grep_batch``-Aufruf**, nicht
+    einmal je Glob-Gruppe. Auf ``/home/jo/dev`` kostete die Wiederholung bei
+    11 echten Glob-Gruppen ~1,1 s pro Scan. Der Cache wird von
+    :func:`clear_scan_cache` am Anfang jedes Aufrufs geleert.
+    """
+    cached = _SCAN_UNREADABLE_CACHE.get(root)
+    if cached is not None:
+        return cached
+    gaps: list[tuple[str, bool]] = []
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            if current != root:
+                gaps.append((current, True))
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    if not os.access(entry.path, os.R_OK):
+                        gaps.append((entry.path, False))
+            except OSError:
+                gaps.append((entry.path, False))
+    _SCAN_UNREADABLE_CACHE[root] = gaps
+    return gaps
+
+
+def clear_scan_cache() -> None:
+    """Walk-Ergebnis der Vorab-Pruefung verwerfen (Beginn eines neuen Laufs)."""
+    _SCAN_UNREADABLE_CACHE.clear()
+
+
+def _unreadable_targets(root: str, globs: tuple[str, ...]) -> list[str]:
+    """Pfade aus :func:`_scan_unreadable`, die ein Lauf mit ``globs`` trifft.
+
+    ``grep --include`` wendet den Filter **vor** dem Oeffnen an: eine
+    unlesbare Datei mit nicht passender Endung war fuer grep nie ein Fehler.
+    Die Vorab-Pruefung darf deshalb nicht breiter sein als der Lauf, sonst
+    entstuende ein Dauer-``partial`` fuer jede fremde, gesperrte Datei.
+    Verzeichnisse zaehlen immer — ihr Inhalt ist unbekannt.
+    """
+    compact = tuple(g for g in globs if g)
+    out: list[str] = []
+    for path, is_dir in _scan_unreadable(root):
+        if is_dir or not compact:
+            out.append(path)
+            continue
+        if any(_glob_match(path, root, glob) for glob in compact):
+            out.append(path)
+    return out
+
+
 def _null_flag_index(cmd: list[str]) -> int:
     """Index des grep-Flags, das ``Z`` enthaelt (``-RnIEHZ``), sonst ``-1``.
 
@@ -476,10 +549,15 @@ def grep_batch(
     ``status`` (optional, out): ``pattern_id → "timeout"|"error"|"missing_path"``,
     ``"unreadable"``, ``"invalid_glob"``, ``"partial"``,
     ``"glob_rejected_all:<n>"``, ``"skipped_outside:<n>"`` und — fuer PCRE-Muster
-    (C-04) — ``"invalid_pattern"``/``"slow_pattern"``. ``"partial"`` (C-01/C-02, 0.6.30)
-    heisst: grep hat Treffer geliefert (oder keine), aber mindestens ein Pfad im
-    Baum war nicht lesbar — die Liste ist ein Teilergebnis, keine vollstaendige
-    Antwort. Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
+    (C-04) — ``"invalid_pattern"``/``"slow_pattern"``. ``"partial"`` (C-01/C-02,
+    0.6.30; primaer seit 0.6.33) heisst: grep hat Treffer geliefert (oder keine),
+    aber mindestens ein Pfad im Baum war nicht lesbar — die Liste ist ein
+    Teilergebnis, keine vollstaendige Antwort. Die Primaerquelle dafuer ist die
+    Vorab-Pruefung der Eingabepfade (:func:`_unreadable_targets`, ``os.access``/
+    ``os.scandir``), nicht der stderr-Text einer bestimmten grep-Version;
+    ``_unreadable_paths`` bleibt als Notnagel fuer Faelle, die die Vorab-Pruefung
+    nicht sieht (z.B. Rechteaenderung zwischen Pruefung und Lauf).
+    Der Aufrufer muss daraus "UNVOLLSTAENDIG" machen, nicht "sauber".
     Letzteres ist das Netz gegen stilles Nichts-Finden: grep hat ``n`` Zeilen
     geliefert, der Glob-Filter hat alle verworfen. Eine leere Liste ist damit
     eindeutig "nichts gefunden", nicht "durch den Filter gefallen".
@@ -591,6 +669,8 @@ def grep_batch(
     singles = [p for p in usable if _ere_only(p["scan_query"])]
 
     # Gruppen: gleiche --include-Flags teilen sich einen grep-Lauf
+    # M4 (0.6.33): ein Walk je Aufruf, nicht je Glob-Gruppe.
+    clear_scan_cache()
     by_glob: dict[tuple[str, ...], list[dict]] = {}
     globs = {p["pattern_id"]: (p.get("scan_file_glob") or "") for p in usable}
     for pattern in chunkable:
@@ -607,6 +687,30 @@ def grep_batch(
     # Linkpfad); dedupliziert wird ueber den aufgeloesten Pfad.
     seen: set[tuple[str, object, int, str]] = set()
 
+    # R4 (0.6.33): Primaerquelle fuer "partial" sind die Eingabepfade, nicht
+    # der stderr-Text von grep. Der Walk laeuft einmal pro Lauf, ausgewertet
+    # wird je Glob-Satz — eine unlesbare Datei mit fremder Endung war fuer
+    # ``--include`` nie ein Fehler und darf keinen Dauerstatus erzeugen.
+    _gap_cache: dict[tuple[str, ...], bool] = {}
+
+    def _has_gap(globs: tuple[str, ...]) -> bool:
+        if single_file:
+            return False
+        key = tuple(sorted({glob for glob in globs if glob}))
+        if key not in _gap_cache:
+            _gap_cache[key] = bool(_unreadable_targets(glob_root, key))
+        return _gap_cache[key]
+
+    def _gap_for(pattern: dict) -> bool:
+        """M2 (0.6.33): Luecke **dieses** Patterns, nicht des ganzen Chunks.
+
+        Der Chunk teilt sich die ``--include``-Flags; die ``scan_file_glob``
+        der Patterns koennen trotzdem verschieden sein. Ein Pattern, dessen
+        Glob die unlesbare Datei nicht treffen kann, darf keinen Dauer-partial
+        bekommen.
+        """
+        return _has_gap((pattern.get("scan_file_glob") or "",))
+
     def _assign_single(lines: list[str], pattern: dict, root: str) -> None:
         """Einzellauf-Zeilen zuordnen — ohne ``re``-Nachfilter (R4-18)."""
         _assign(lines, [pattern], compiled, results, globs, root,
@@ -619,6 +723,11 @@ def grep_batch(
         cmd = ["grep", "-RnIEHZ", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
         lines, reason = _run_grep(cmd, timeout, [query])
+        # Die Vorab-Pruefung gilt nur fuer einen Lauf, der stattfand. Kam keine
+        # Zeile zurueck (Muster ungueltig, rc=2 ohne stdout), ist das kein
+        # Teilergebnis — der Fallback unten meldet dann "error".
+        if lines is not None and not reason and _gap_for(pattern):
+            reason = "partial"
         if reason in ("timeout", "error", "partial"):
             if status is not None:
                 status[pattern["pattern_id"]] = reason
@@ -634,6 +743,8 @@ def grep_batch(
             fixed = ["grep", "-RnIFHZ", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
             lines, reason = _run_grep(fixed, timeout, fixed_string=True)
+            if not reason and _has_gap((pattern.get("scan_file_glob") or "",)):
+                reason = "partial"
             if reason in ("timeout", "error", "partial"):
                 if status is not None:
                     status[pattern["pattern_id"]] = reason
@@ -676,14 +787,31 @@ def grep_batch(
             logger.debug("grep batch: %d Patterns", len(chunk))
 
             lines, reason = _run_grep(cmd, timeout, [p["scan_query"] for p in chunk])
-            if reason in ("timeout", "error", "partial"):
+            # M2 (0.6.33): die Luecke gilt je Pattern, nicht fuer den ganzen
+            # Chunk — ein Pattern mit fremdem Glob kann die unlesbare Datei
+            # nicht treffen und darf keinen Dauer-partial bekommen. Die
+            # Vorab-Pruefung ist die Primaerquelle; meldet grep zusaetzlich
+            # einen Fehler, den sie nicht sieht (z. B. Rechte-Aenderung
+            # waehrend des Laufs), bleibt der konservative Chunk-Status.
+            gap_ids = ({p["pattern_id"] for p in chunk if _gap_for(p)}
+                       if lines is not None else set())
+            if reason in ("timeout", "error"):
                 # C4: Timeout/Fehler ist kein "nichts gefunden" — nach oben melden.
-                # C-01: "partial" ebenso; die Treffer des Chunks bleiben gueltig.
-                logger.debug("grep batch %s (chunk %d, %d Zeilen)",
-                             reason, len(chunk), len(lines or ()))
                 for pattern in chunk:
                     if status is not None:
                         status[pattern["pattern_id"]] = reason
+            else:
+                # C-01: "partial" ebenso; die Treffer des Chunks bleiben gueltig.
+                affected = gap_ids or (
+                    {p["pattern_id"] for p in chunk} if reason == "partial" else set()
+                )
+                for pattern_id in affected:
+                    if status is not None:
+                        status[pattern_id] = "partial"
+                gap_ids = affected
+            if reason in ("timeout", "error", "partial") or gap_ids:
+                logger.debug("grep batch %s (chunk %d, %d Zeilen)",
+                             reason or "partial", len(chunk), len(lines or ()))
                 # R5-08: was grep vor dem Abbruch geschrieben hat, ist gueltig.
                 # Ohne diese Zuordnung war der Teiltreffer-Zweig in
                 # bughunt_scanrunner (R4-19) unerreichbar.

@@ -17,6 +17,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any, List, Optional
 
+from scout.shared.result import is_error_result as _is_error_result
+
 logger = logging.getLogger(__name__)
 
 # ---- Cache for pre_llm_call ----
@@ -249,54 +251,6 @@ def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
         if op:
             return f"{prefix}{op}"
     return tool_name
-
-
-#: Zustaende, die einen Fehler bedeuten (A-04/B-08). ``not_found`` zaehlt dazu:
-#: eine nicht gefundene Recherche ist kein brauchbares Ergebnis.
-_ERROR_STATES = frozenset({"error", "failed", "failure", "not_found"})
-_OK_STATES = frozenset({"ok", "success", "completed", "done"})
-
-
-def _is_error_result(result: Any) -> bool:
-    """True nur fuer echte Fehlerantworten (R5-35, A-04/B-08).
-
-    Vorher reichte das Wort ``error`` in den ersten 200 Zeichen — ein Finding
-    mit dem Feld ``error_handling`` oder ein Titel mit "Error" galt damit als
-    Fehler und wurde still verworfen.
-
-    A-04/B-08: ``status`` ist bei ``research_*`` der *Datenstatus* des Records
-    (``failed``, ``not_found``, ``completed``). Frueher las diese Funktion ihn
-    als Werkzeug-Verdikt — ein gespeicherter Record mit ``status="failed"``
-    galt als Werkzeugfehler, ``not_found`` als Erfolg. Das Werkzeug-Verdikt
-    traegt jetzt ``fmt_research_status`` in ``ok``; ``status``/``record_status``
-    bleiben als Datenstatus lesbar (Legacy-Antworten ohne ``ok``).
-    """
-    if not isinstance(result, str) or not result.strip():
-        return False
-    try:
-        data = json.loads(result)
-    except (json.JSONDecodeError, TypeError, ValueError):
-        return False
-    if isinstance(data, dict):
-        verdict = data.get("ok")
-        if isinstance(verdict, bool):
-            # A-04/B-08: explizites Werkzeug-Verdikt gewinnt gegen Datenstatus.
-            # R8-04-Nit: nur echtes bool zaehlt — `{"ok": 0, "status": "error"}`
-            # war sonst ein Erfolg.
-            return not verdict
-        for field in ("record_status", "status"):
-            state = str(data.get(field, "")).strip().lower()
-            if state in _ERROR_STATES:
-                return True
-            if state in _OK_STATES:
-                # R7-12: status=ok + error-Feld ist kein Fehler. Ein Security-Scan
-                # mit "error": "partial failure" meldete sonst Fehler, obwohl das
-                # Ergebnis brauchbar war — der Hook verwarf es.
-                return False
-        # R7-12: ohne bekannten Status entscheidet das error-Feld (Legacy-
-        # Antworten wie {"error": "kaputt"} bleiben Fehler).
-        return bool(data.get("error"))
-    return False
 
 
 def _same_project(session_project: str, path: str) -> bool:

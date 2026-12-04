@@ -1,7 +1,7 @@
 # 🔍 agentiker-scout — Hermes Plugin
 
 > Unified analysis, bug-hunt, and web-research plugin with shared pattern pipeline.
-> 50 tools across 3 domains — code analysis, vulnerability scanning, and autonomous web research.
+> 51 tools across 3 domains — code analysis, vulnerability scanning, and autonomous web research.
 
 ## 📋 Table of Contents
 
@@ -77,13 +77,13 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3333%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3441%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.32
+**Version:** 0.6.33
 
-**Tests:** 3333 tests
+**Tests:** 3441 tests
 
-**Tools (50):**
+**Tools (51):**
 
 
 ### Analysis — Code & Architecture (20 Tools)
@@ -112,7 +112,7 @@ bug_hunt_pattern(action="list_categories")
 | `analysis_watch` | Set up recurring analysis watch (cron job) with change reporting. |
 
 
-### Bug-Hunt — Vulnerability Scanning (13 Tools)
+### Bug-Hunt — Vulnerability Scanning (14 Tools)
 
 | Tool | Description |
 |------|-------------|
@@ -120,6 +120,7 @@ bug_hunt_pattern(action="list_categories")
 | `bug_hunt_finding` | Record one bug finding inside an existing session. |
 | `bug_hunt_list` | List findings of a session, optionally filtered by severity, status, category or file. |
 | `bug_hunt_close` | Close a bug-hunt session with a summary and persist the final state (status, summary, counts) to the fts5 memory. |
+| `bug_hunt_delete` | Delete a bug-hunt session file — also an unreadable/damaged one that load_session() cannot open and save_session() refuses to overwrite. |
 | `bug_hunt_scan` | Run the automated pattern scan against a project and create findings from matches. |
 | `bug_hunt_triage` | Classify findings: set a workflow status (triaged, false_positive, fixed, . |
 | `bug_hunt_verify` | Mark findings as verified after you reproduced or confirmed them. |
@@ -154,6 +155,20 @@ bug_hunt_pattern(action="list_categories")
 | `research_verify` | Check every source URL of a stored research and flag findings without a URL. |
 
 ### Recent Changelog
+
+## [0.6.33] — 2026-12-04
+
+### Welle 4 — die fünf Review-Restrisiken, plus vier Must-fix aus dem Review
+
+**R1 — eine kaputte Session ist keine Sackgasse mehr.** Neu
+`bughunt(op="delete")`: loescht die Session-Datei, auch eine unlesbare. Ohne
+`session_id` oder bei einem Pfad ausserhalb des Session-Verzeichnisses (auch
+ueber einen Symlink) wird abgelehnt, und die Ablehnung steht als `error` und
+`message` in der Antwort. `bug_hunt_list` meldet die Datei vorher mit
+`loadable:false` und dem Grund; `history` zeigt unlesbare Dateien jetzt
+ebenfalls (`loadable:false`, `reason`) statt sie zu verschweigen — vorher war
+die ID nur ueber das Dateisystem zu finden.
+
 
 ## [0.6.32] — 2026-12-04
 
@@ -190,24 +205,6 @@ zur Ein-Element-Liste statt zeichenweise zerlegt (`"a, b"` wird gesplittet,
 Nicht-Strings werden `[]`). `findings` als Dict wird zur Ein-Element-Liste, ein
 blanker/muellhafter Wert landet in `warnings`/`dropped` der Antwort — vorher
 meldete der Handler `completed` mit `findings_count: 0` und ohne Hinweis.
-
-
-## [0.6.30] — 2026-12-03
-
-### Runde 8, Welle 1 — 12 P2 (plus vier kleine Nachbarn)
-
-**R8-01/02/03 — Dispatcher-Vertrag.** Die Union-Pruefung aus R7-03 liess
-jeden Parameter zu, den irgendein Op kennt: 1452 fremde `(op,param)`-Paare
-kamen still durch, `bug_hunt_finding(path="…")` speicherte `file=""` und
-meldete `created: true`. Jetzt wird gegen das ZIEL-Op geprueft; ein fremder
-Parameter nennt seinen Besitzer-Op (`'path' gehoert zu op=scan`), Unbekanntes
-bleibt Fehler, `response_format` ist als Framework-Parameter ausgenommen.
-Die bewerbene Schema-Flaeche bleibt unveraendert (1668 Paare, davon 1452
-abgewiesen, 189 eigene akzeptiert, 0 stille Annahmen). `session_id` gilt
-immer als Host-Injektion — die Praefix-Heuristik `local-` entfaellt, sonst
-scheiterte `history` in Subagent-Sessions an einer fremden ID; wer eine
-bestimmte Hunt-Session meint, setzt sie im args-dict. Der „Erlaubt"-Text
-nennt die tatsaechliche Pruefmenge.
 
 
 <!-- END README_AUTO -->
