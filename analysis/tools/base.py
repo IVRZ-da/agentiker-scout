@@ -387,7 +387,14 @@ def _parallel_dispatch(
             logger.warning("parallel tool call %s failed: %s", name, e)
 
     # R9-11: ein Totalausfall darf nicht als "4 von 4 Sektionen" durchgehen.
-    completed = [key for key in results if not key.endswith("_error")]
+    # R11-10: "ausgefallen" ist nicht nur der _error-Kanal. Ein Handler kann
+    # eine Sektion auch als {"status": "error"} unter ihrem normalen Key
+    # zurueckgeben (arch_deadcode/perf_sec tun genau das), und ein None ist
+    # ebenfalls kein Ergebnis. Beide Faelle zaehlen als nicht erledigt.
+    completed = [
+        key for key, value in results.items()
+        if not key.endswith("_error") and not _section_failed(value)
+    ]
     if calls and not completed:
         first = next((v for k, v in results.items() if k.endswith("_error")), "")
         results["dispatch_error"] = (
@@ -395,6 +402,39 @@ def _parallel_dispatch(
         logger.warning("parallel dispatch: total failure — %s", first)
 
     return results
+
+
+#: Statuswerte, mit denen ein Handler eine Sektion als ausgefallen markiert.
+_FAILED_STATUS = frozenset({"error", "failed", "timeout"})
+
+
+def _section_failed(value: Any) -> bool:
+    """True, wenn eine Sektion kein verwertbares Ergebnis geliefert hat.
+
+    Das Plugin markiert Ausfaelle auf zwei Wegen: der ``_error``-Key (von
+    ``_parallel_dispatch``) und ``{"status": "error"}`` unter dem normalen Key
+    (von den Analyse-Handlern selbst). ``sections_completed`` kannte nur den
+    ersten Kanal und meldete tote Sektionen als erledigt (R11-10/S3-01).
+    """
+    if value is None:
+        return True
+    if isinstance(value, dict):
+        status = value.get("status")
+        if isinstance(status, str) and status.strip().lower() in _FAILED_STATUS:
+            return True
+    return False
+
+
+def _count_completed(sections: dict[str, Any]) -> int:
+    """Zaehlt Sektionen, die weder Fehlerkanal noch Fehlerstatus tragen."""
+    if not isinstance(sections, dict):
+        return 0
+    return sum(
+        1 for key, value in sections.items()
+        if not str(key).endswith("_error")
+        and key != "dispatch_error"
+        and not _section_failed(value)
+    )
 
 
 # ---------------------------------------------------------------------------

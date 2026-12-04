@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.36-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3531%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.37-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3551%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.36
+**Version:** 0.6.37
 
-**Tests:** 3531 tests
+**Tests:** 3551 tests
 
 **Tools (51):**
 
@@ -156,6 +156,26 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.37] — 2026-12-04
+
+### Welle 1 — Analyse-Verträge (R11-01/02/03/10, S3-01/05/06)
+
+**R11-01 (P2) — `architecture.dependency_graph` fiel immer aus.**
+`analysis_architecture` reichte sein `format` ungefiltert an
+`code_dependency_graph`, das nur `mermaid|tree|json` kennt. Der Default `text`
+erzeugte bei *jedem* Aufruf einen Vertragsfehler. Jetzt wird `text` auf `json`
+abgebildet, explizite Graph-Formate bleiben erhalten.
+
+**R11-02 (P2) — `performance.complexity` war für Verzeichnisse tot.**
+`code_complexity` verlangt `directory=true`; der Parameter fehlte im Aufruf und
+im Schema. Er wird jetzt automatisch gesetzt, wenn der Pfad ein Verzeichnis ist.
+
+**R11-03 (P2) — `security.errors` rief `search_by_error` ohne Pflichtparameter.**
+Die Sektion konnte nie Befunde liefern. Sie braucht jetzt `error=<text>`; ohne
+Angabe erscheint sie als `skipped` im Report statt als Vertragsfehler.
+`error` steht als Schema-Property zur Verfügung.
+
+
 ## [0.6.36] — 2026-12-04
 
 ### Welle 4 — Session-Zustand, Robustheit, Kleinbefunde (R9-14 … R9-40)
@@ -190,24 +210,6 @@ attribute 'keys'`; jeder Diff zwischen zwei echten Reports scheiterte. Neu:
 `_diff_any` dispatcht auf Dict, Liste oder Skalar, `_diff_lists` paart
 Eintraege ueber `id`/`name`/`path` (ein eingefuegter Befund verschiebt nicht
 alles danach).
-
-
-## [0.6.34] — 2026-12-04
-
-### Welle 1 — Scan-Robustheit (R9-01, R9-19, R9-20, R9-21)
-
-**R9-01 — ein kaputter Glob killt den Lauf nicht mehr.** `_glob_is_valid`
-pruefte nur die Klammer-Bilanz; `[]` und `[z-a]` sind bilanzlos gueltig und
-warfen erst in `_glob_regex` ein `re.error`. Der lief aus `regex_batch`,
-`grep_batch` und damit aus `batch_grep_scans` heraus. Jetzt uebersetzt die
-Validierung den Glob selbst, `_glob_match` faengt `re.error` als Notnetz, und
-ein ungueltiger Glob wird wie bisher behandelt: Filter faellt weg, Status
-`invalid_glob`, Treffer bleiben.
-
-**R9-19 — `invalid_glob` bleibt `invalid_glob`.** Neue Rangfolge
-`_STATUS_PRECEDENCE` + `_set_status`: `partial`/`timeout` ueberschreiben den
-Glob-Status nicht mehr (Vertrag R5-10). `regex_batch` kennt den Status jetzt
-auch, statt bei `[a-` stumm 0 Treffer zu melden.
 
 
 <!-- END README_AUTO -->

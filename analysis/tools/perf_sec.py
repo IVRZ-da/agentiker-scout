@@ -19,6 +19,7 @@ from typing import Any, Dict
 
 from .base import (
     _call_tool,
+    _count_completed,
     _parallel_dispatch,
     _persist_analysis,
     _validate_and_resolve_path,
@@ -84,8 +85,14 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     report: Dict[str, Any] = {"path": path, "sections": {}, "summary": {}}
 
     try:
+        # R11-02: code_complexity verlangt bei einem Verzeichnis
+        # ``directory=true``; ohne das Flag fiel die Sektion bei jedem
+        # Verzeichnis-Lauf mit einem Vertragsfehler aus.
+        complexity_kwargs: Dict[str, Any] = {"path": path}
+        if os.path.isdir(path):
+            complexity_kwargs["directory"] = True
         perf_calls = [
-            {"key": "complexity", "name": "code_complexity", "kwargs": {"path": path}},
+            {"key": "complexity", "name": "code_complexity", "kwargs": complexity_kwargs},
             {"key": "hot_paths", "name": "code_hot_paths", "kwargs": {"path": path, "top_n": 10}},
             {"key": "metrics", "name": "code_metrics", "kwargs": {"path": path}},
         ]
@@ -114,9 +121,7 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
             if isinstance(top, list) and top:
                 report["findings"] = {"hot_path_count": len(top), "hotspots": hotspots}
 
-        report["summary"]["sections_completed"] = len([
-            s for s in report["sections"].keys() if not s.endswith("_error")
-        ])
+        report["summary"]["sections_completed"] = _count_completed(report["sections"])
         # R9-11: Totalausfall sichtbar machen.
         report["summary"]["degraded"] = report["summary"]["sections_completed"] == 0
     except Exception as e:
@@ -165,13 +170,25 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
 
     try:
         if "errors" in kinds or "all" in kinds:
-            err_result = _call_tool("code_search_by_error", path=path)
-            if err_result:
-                items, errs = _split_findings(err_result)
-                if items:
-                    report["findings"]["orphaned_errors"] = items
-                    report["summary"]["errors_scanned"] = len(items)
-                errors.extend(errs)
+            # R11-03: ``search_by_error`` braucht einen Fehlertext. Ohne
+            # ``error``-Argument wurde der Tool-Name ohne Pflichtparameter
+            # aufgerufen — die Sektion konnte nie Befunde liefern. Jetzt wird
+            # sie uebersprungen *und* das im Report ausgewiesen.
+            error_text = str(args.get("error") or "").strip()
+            if not error_text:
+                errors.append({
+                    "error": "errors-Sektion uebersprungen: Parameter 'error' fehlt "
+                             "(z.B. error='ImportError')",
+                    "skipped": True,
+                })
+            else:
+                err_result = _call_tool("code_search_by_error", path=path, error=error_text)
+                if err_result:
+                    items, errs = _split_findings(err_result)
+                    if items:
+                        report["findings"]["orphaned_errors"] = items
+                        report["summary"]["errors_scanned"] = len(items)
+                    errors.extend(errs)
 
         if "vulnerabilities" in kinds or "all" in kinds:
             try:

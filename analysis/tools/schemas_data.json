@@ -1,7 +1,7 @@
 {
   "ANALYSIS_ARCHITECTURE_SCHEMA": {
     "name": "analysis_architecture",
-    "description": "Map a project: workspace structure, dependency graph, hot paths, import cycles, complexity hotspots. Returns apps/packages, top dependencies, cycle list and the most-imported files. Use it before a refactor or to explain a codebase. Next: analysis_inspect on the top-ranked files.",
+    "description": "Map a project: workspace structure, dependency graph, hot paths, import cycles. Returns apps/packages, top dependencies and cycle list.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -33,7 +33,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -69,7 +69,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to file or directory to scan."
+          "description": "Path to file or directory."
         },
         "kinds": {
           "type": "array",
@@ -90,7 +90,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in the local memory (fts5, default: true).",
+          "description": "Persist to local memory (default: true).",
           "default": true
         },
         "max_files": {
@@ -110,7 +110,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -126,7 +126,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute file or directory path."
+          "description": "Path to file or directory."
         },
         "detail_level": {
           "type": "string",
@@ -151,7 +151,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to git repository."
+          "description": "Path to file or directory."
         },
         "base": {
           "type": "string",
@@ -175,7 +175,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -276,7 +276,7 @@
   },
   "ANALYSIS_INSPECT_SCHEMA": {
     "name": "analysis_inspect",
-    "description": "One-shot deep dive into a file or directory: symbols, definitions, references, call hierarchy and diagnostics, weighted by depth 1-5. Returns per-layer results plus a summary. Use it as the default entry point when you need to understand unfamiliar code. Next: analysis_architecture for a bird's-eye view.",
+    "description": "One-shot deep dive into a file or directory: symbols, references, call hierarchy, diagnostics. Returns per-layer results, depth 1-5 steers them.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -297,7 +297,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in the local memory (fts5, default: true).",
+          "description": "Persist to local memory (default: true).",
           "default": true
         },
         "response_format": {
@@ -307,7 +307,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -323,7 +323,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to the project or directory to scan."
+          "description": "Path to file or directory."
         },
         "scan_language": {
           "type": "string",
@@ -360,7 +360,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in the local memory (fts5, default: true).",
+          "description": "Persist to local memory (default: true).",
           "default": true
         },
         "response_format": {
@@ -370,7 +370,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -401,7 +401,7 @@
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist in the local memory (fts5, default: true).",
+          "description": "Persist to local memory (default: true).",
           "default": true
         }
       },
@@ -419,7 +419,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to git repository."
+          "description": "Path to file or directory."
         },
         "base": {
           "type": "string",
@@ -448,7 +448,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -464,7 +464,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to project directory."
+          "description": "Path to file or directory."
         },
         "categories": {
           "type": "array",
@@ -481,13 +481,13 @@
   },
   "ANALYSIS_SECURITY_SCHEMA": {
     "name": "analysis_security",
-    "description": "Security pass: runs the security pattern catalogue and error-handling checks over a path. Returns findings with severity, file, line and the pattern that matched. Use it before a release or when reviewing untrusted-input handling. Next: analysis_review for diff context.",
+    "description": "Security pass: pattern catalogue plus error-handling checks over a path. Returns findings with severity, file, line and matched pattern.",
     "parameters": {
       "type": "object",
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to file or directory to scan."
+          "description": "Path to file or directory."
         },
         "kinds": {
           "type": "array",
@@ -499,14 +499,14 @@
               "all"
             ]
           },
-          "description": "What kinds of issues to scan for (default: ['all']).",
+          "description": "What kinds of issues to scan for.",
           "default": [
             "all"
           ]
         },
         "persist": {
           "type": "boolean",
-          "description": "Persist results in the local memory (fts5, default: true).",
+          "description": "Persist to local memory (default: true).",
           "default": true
         },
         "response_format": {
@@ -516,7 +516,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [
@@ -532,7 +532,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to file or directory."
+          "description": "Path to file or directory."
         },
         "symbol": {
           "type": "string",
@@ -596,7 +596,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "Absolute path to project root."
+          "description": "Path to file or directory."
         },
         "format": {
           "type": "string",
@@ -625,7 +625,7 @@
             "detailed"
           ],
           "default": "detailed",
-          "description": "concise returns core fields only (~1/3 of the tokens); detailed returns everything."
+          "description": "concise: core fields only; detailed: everything."
         }
       },
       "required": [

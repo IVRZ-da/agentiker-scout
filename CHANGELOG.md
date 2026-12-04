@@ -1,5 +1,52 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.37] — 2026-12-04
+
+### Welle 1 — Analyse-Verträge (R11-01/02/03/10, S3-01/05/06)
+
+**R11-01 (P2) — `architecture.dependency_graph` fiel immer aus.**
+`analysis_architecture` reichte sein `format` ungefiltert an
+`code_dependency_graph`, das nur `mermaid|tree|json` kennt. Der Default `text`
+erzeugte bei *jedem* Aufruf einen Vertragsfehler. Jetzt wird `text` auf `json`
+abgebildet, explizite Graph-Formate bleiben erhalten.
+
+**R11-02 (P2) — `performance.complexity` war für Verzeichnisse tot.**
+`code_complexity` verlangt `directory=true`; der Parameter fehlte im Aufruf und
+im Schema. Er wird jetzt automatisch gesetzt, wenn der Pfad ein Verzeichnis ist.
+
+**R11-03 (P2) — `security.errors` rief `search_by_error` ohne Pflichtparameter.**
+Die Sektion konnte nie Befunde liefern. Sie braucht jetzt `error=<text>`; ohne
+Angabe erscheint sie als `skipped` im Report statt als Vertragsfehler.
+`error` steht als Schema-Property zur Verfügung.
+
+**R11-10 / S3-01 (P2) — tote Sektionen zählten als erledigt.**
+`sections_completed` kannte nur den `_error`-Key. Handler markieren Ausfälle
+aber auch als `{"status": "error"}` unter dem normalen Key, und `None` galt als
+Ergebnis. Neu: `_section_failed()`/`_count_completed()` in
+`analysis/tools/base.py`, beide Kanäle und `None` zählen als nicht erledigt.
+
+**S3-05 (P2) — `analysis_framework` lieferte 59.817 Zeichen.**
+Die `instruction` wiederholte die Summary (13,7 KB), das Profil enthielt 275
+Evidenz-Einträge. `instruction` entfällt, Evidenz wird auf 10 Beispiele
+gekürzt (`evidence_total` nennt die Gesamtzahl).
+
+**S3-06 (P2) — `response_format=concise` wurde für 12 von 20 Ops ignoriert.**
+Der Wrapper griff nur, wenn das *eigene* Schema den Parameter bewarb; die
+Namespace-Dispatcher bieten ihn für alle Ops an. Jetzt verdichtet jeder
+explizite `concise`-Aufruf, unabhängig vom Schema.
+
+**R11-05/06 — rote Suite und leere JavaScript-Patterns.**
+`test_javascript_has_patterns` las den globalen Store unter `~/.hermes/patterns`
+(nicht isolierbar, auf normalen Hosts rot). Er nutzt jetzt einen Fixture-Store;
+`javascript` erbt zusätzlich die `ts/tsx`-Globs, weil der Shared-Store
+ausschließlich solche Patterns enthält.
+
+**Nebenbei:** Tools ohne Schema werden explizit übersprungen, statt zufällig
+über einen AttributeError im Wrapper.
+
+Teststand: 3510 passed, 41 skipped (vorher 1 failed).
+
+
 ## [0.6.36] — 2026-12-04
 
 ### Welle 4 — Session-Zustand, Robustheit, Kleinbefunde (R9-14 … R9-40)

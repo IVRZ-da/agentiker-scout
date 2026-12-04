@@ -74,8 +74,35 @@ def test_list_counts_follow_filter(fake_session):
     assert out["counts_by_severity"]["P2"] == 1
 
 
-def test_javascript_has_patterns():
-    assert len(patterns.get_patterns_for_analysis("javascript")) > 0
+def test_javascript_has_patterns(tmp_path, monkeypatch):
+    """``javascript`` muss Patterns sehen — mit Fixture-Store, nicht $HOME.
+
+    R11-05: der Test las den globalen Store unter ``~/.hermes/patterns``.
+    Dort liegen 315 ts/tsx-Patterns und 0 js-Patterns, also war der Test auf
+    jedem normalen Host rot und nur zufaellig gruen. Jetzt deterministisch.
+    """
+    store = tmp_path / "shared_patterns.json"
+    store.write_text(json.dumps([
+        {"pattern_id": "P001", "name": "JS-X", "scan_file_glob": "**/*.js"},
+        {"pattern_id": "P002", "name": "PY-X", "scan_file_glob": "**/*.py"},
+    ]), encoding="utf-8")
+    monkeypatch.setattr(patterns, "PATTERNS_DIR", tmp_path)
+    monkeypatch.setattr(patterns, "SHARED_PATTERNS_FILE", store)
+
+    assert [p["pattern_id"] for p in patterns.get_patterns_for_analysis("javascript")] == ["P001"]
+    assert [p["pattern_id"] for p in patterns.get_patterns_for_analysis("python")] == ["P002"]
+
+
+def test_javascript_inherits_ts_globs(monkeypatch, tmp_path):
+    """R11-06: JS/TS-Familie — ein ts/tsx-Pattern gilt auch fuer javascript."""
+    store = tmp_path / "shared_patterns.json"
+    store.write_text(json.dumps([
+        {"pattern_id": "P001", "name": "TS-X", "scan_file_glob": "**/*.{ts,tsx}"},
+    ]), encoding="utf-8")
+    monkeypatch.setattr(patterns, "PATTERNS_DIR", tmp_path)
+    monkeypatch.setattr(patterns, "SHARED_PATTERNS_FILE", store)
+
+    assert len(patterns.get_patterns_for_analysis("javascript")) == 1
 
 
 def test_load_session_rejects_wrong_shape(tmp_path, monkeypatch):

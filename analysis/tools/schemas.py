@@ -47,6 +47,17 @@ for _schema_key, _param in (
     except (KeyError, TypeError):  # pragma: no cover
         logger.warning("%s.%s fehlt — Union-Typ nicht gesetzt", _schema_key, _param)
 
+# R11-03: analysis_security bedient die errors-Sektion ueber search_by_error,
+# das einen Fehlertext verlangt. Ohne Schema-Property wies der Dispatcher den
+# Parameter als op-fremd ab — die Sektion war damit unerreichbar.
+try:
+    _SCHEMAS["ANALYSIS_SECURITY_SCHEMA"]["parameters"]["properties"]["error"] = {
+        "type": "string",
+        "description": "Fehlertext, z.B. 'ImportError'",
+    }
+except (KeyError, TypeError):  # pragma: no cover
+    logger.warning("ANALYSIS_SECURITY_SCHEMA fehlt — error-Parameter nicht ergaenzt")
+
 # ── Module-Level-Re-Export ──────────────────────────────────────
 # Alle 25 Schemas werden auf Modulebene bereitgestellt, damit
 # 'from .tools.schemas import ANALYSIS_*_SCHEMA' weiterhin funktioniert.

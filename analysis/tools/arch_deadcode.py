@@ -20,6 +20,7 @@ from scout._fmt import fmt_err, fmt_ok
 from .base import (
     _call_tool,
     _call_tool_direct,
+    _count_completed,
     _parallel_dispatch,
     _persist_analysis,
     _try_create_bughunt_finding,
@@ -51,8 +52,13 @@ def _json_safe_integration(value: Any) -> Any:
 def analysis_architecture_tool(args: dict, **kwargs) -> str:
     """Architektur-Analyse mit cycle_detector + dependency_graph."""
     path = args.get("path", "")
-    fmt = args.get("format", "text")
+    fmt = str(args.get("format") or "text").strip().lower()
     depth = min(args.get("depth", 2), 3)
+    # R11-01: ``code_dependency_graph`` kennt nur mermaid|tree|json. Das
+    # analysis-Schema (und der Default) sagt "text" — ungefiltert
+    # durchgereicht fiel die Sektion bei *jedem* Aufruf mit einem
+    # Vertragsfehler aus. "text" heisst hier: Ziel-Tool soll JSON liefern.
+    graph_format = fmt if fmt in ("mermaid", "tree", "json") else "json"
 
     # Path-Validierung
     path_error, resolved_path = _validate_and_resolve_path(path)
@@ -75,7 +81,7 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
     # Alle Sections parallel dispatchen
     arch_calls = [
         {"key": "workspace", "name": "code_workspace_summary", "kwargs": {"path": path}},
-        {"key": "dependency_graph", "name": "code_dependency_graph", "kwargs": {"path": path, "format": fmt}},
+        {"key": "dependency_graph", "name": "code_dependency_graph", "kwargs": {"path": path, "format": graph_format}},
         {"key": "hot_paths", "name": "code_hot_paths", "kwargs": {"path": path, "top_n": 10}},
     ]
     if depth >= 2:
@@ -85,7 +91,7 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
 
     report["sections"] = _parallel_dispatch(arch_calls)
 
-    report["summary"]["sections_completed"] = len([s for s in report["sections"].keys() if not s.endswith("_error")])
+    report["summary"]["sections_completed"] = _count_completed(report["sections"])
     # R9-11: 0 von 4 ist kein Erfolg ohne Befunde.
     report["summary"]["degraded"] = report["summary"]["sections_completed"] == 0
 

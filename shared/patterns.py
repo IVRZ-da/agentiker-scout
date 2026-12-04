@@ -106,10 +106,12 @@ def get_patterns_for_analysis(scan_language: str = "") -> list[dict]:
 
     lang_map = {
         "python": {"py"},
-        # R4-20: JavaScript ist eine eigene Sprache, kein TS-Anhaengsel. Ohne
-        # den Eintrag war `valid_exts` leer und ein `scan_language="javascript"`
-        # (das graph_patterns selbst ableitet) lieferte 0 Patterns.
-        "javascript": {"js", "jsx", "mjs", "cjs"},
+        # R4-20: JavaScript ist eine eigene Sprache, kein TS-Anhaengsel.
+        # R11-06: der Shared-Store enthaelt ausschliesslich
+        # ``**/*.{ts,tsx}``-Globs; mit nur {js,jsx,mjs,cjs} lieferte
+        # ``javascript`` auf jedem Host 0 Patterns. JS/TS teilen die
+        # Web-Sprachfamilie, deshalb erbt javascript die ts/tsx-Globs.
+        "javascript": {"js", "jsx", "mjs", "cjs", "ts", "tsx"},
         "typescript": {"ts", "tsx", "js", "jsx"},
         "go": {"go"},
         "rust": {"rs"},

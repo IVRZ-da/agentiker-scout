@@ -83,6 +83,14 @@ def _register_tools(ctx: PluginContext) -> None:
                              tool.handler_module, tool.handler_name, tool.name)
                 continue
 
+            # R11-06-Nachbar: ein Tool ohne Schema (None) liess sich frueher nur
+            # zufaellig aussortieren, weil der response_format-Wrapper beim
+            # Lesen des Schemas warf. Jetzt explizit — sonst crasht der
+            # Dispatcher spaeter in ToolDef.description.
+            if not isinstance(getattr(tool, "schema", None), dict) or not tool.schema:
+                logger.warning("Tool %s ohne Schema uebersprungen", tool.name)
+                continue
+
             resolved[tool.name] = _wrap_response_format(handler, tool.schema)
             TOOL_DESCRIPTIONS[tool.name] = tool.description
             TOOL_SCHEMAS[tool.name] = tool.schema
@@ -119,11 +127,13 @@ def _register_tools(ctx: PluginContext) -> None:
 def _wrap_response_format(handler, schema: dict):
     """Wendet ``response_format="concise"`` zentral auf das Handler-Ergebnis an.
 
-    Nur wenn das Schema den Parameter anbietet — sonst waere die Verdichtung
-    eine stille Verhaltensaenderung an Tools, die sie nicht versprechen.
+    R11/S3-06: Frueher wurde nur gewrappt, wenn das *eigene* Schema den
+    Parameter bewerbte. Die Namespace-Dispatcher (analysis) bieten ihn aber
+    fuer alle Ops an — bei 12 von 20 Ops wurde er damit stillschweigend
+    angenommen und ignoriert. Entscheidend ist jetzt der Aufruf: wer
+    ``concise`` explizit schickt, bekommt verdichtete Ausgabe.
     """
-    props = ((schema.get("parameters") or {}).get("properties") or {})
-    if "response_format" not in props or handler is None:
+    if handler is None:
         return handler
 
     from scout._fmt import condense_json, wants_concise
@@ -153,6 +163,9 @@ def _register_domain_tools(
         handler = _resolve_handler(handler_mod, handler_name)
         if handler is None:
             logger.debug("Handler %s.%s nicht gefunden", handler_mod, handler_name)
+            continue
+        if not isinstance(schema, dict) or not schema:
+            logger.warning("Tool %s ohne Schema uebersprungen", name)
             continue
 
         handler = _wrap_response_format(handler, schema)

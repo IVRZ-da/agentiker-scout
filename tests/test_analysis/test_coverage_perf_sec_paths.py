@@ -148,7 +148,9 @@ class TestSecurityScanIntegration:
             ),
         ):
             data = json.loads(
-                analysis_security_tool({"path": str(project), "kinds": ["errors"]})
+                analysis_security_tool(
+                    {"path": str(project), "kinds": ["errors"], "error": "ImportError"}
+                )
             )
 
         assert data["summary"]["errors_scanned"] == 2
@@ -167,7 +169,9 @@ class TestSecurityScanIntegration:
             ),
         ):
             data = json.loads(
-                analysis_security_tool({"path": str(project), "kinds": ["errors"]})
+                analysis_security_tool(
+                    {"path": str(project), "kinds": ["errors"], "error": "ImportError"}
+                )
             )
 
         assert data["findings"]["orphaned_errors"] == [{"file": "a.py"}]
@@ -334,7 +338,9 @@ class TestSecurityScanIntegration:
             ),
         ):
             data = json.loads(
-                analysis_security_tool({"path": str(project), "kinds": ["errors"]})
+                analysis_security_tool(
+                    {"path": str(project), "kinds": ["errors"], "error": "ImportError"}
+                )
             )
 
         # D-10: unerwarteter Typ ist kein Fund, wird aber als Fehler
