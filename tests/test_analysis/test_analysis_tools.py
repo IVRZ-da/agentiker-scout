@@ -626,7 +626,9 @@ class TestAnalysisDiff:
         a = {"tool": "analysis_deadcode", "findings": {"unused_imports": ["os", "sys"]}}
         b = {"tool": "analysis_deadcode", "findings": {"unused_imports": ["os"]}}
         result = json.loads(tools.analysis_diff_tool({"report_a": a, "report_b": b}))
-        assert result["summary"]["changed"] >= 1
+        # R9-06: Listen werden elementweise verglichen — "sys" ist entfernt,
+        # nicht die ganze Liste "changed".
+        assert result["summary"]["removed"] + result["summary"]["changed"] >= 1
 
     def test_added_key_detected(self):
         a = {"tool": "analysis_inspect", "path": "/test.py"}
@@ -1841,8 +1843,11 @@ class TestBaseCoverageGaps:
             results = tools_base._parallel_dispatch([
                 {"key": "x", "name": "string_tool", "kwargs": {}},
             ])
-            assert "x" in results
-            assert results["x"] == "plain non-json string"
+            # R9-11: Text ist kein verwertbares Ergebnis — als Fehler melden,
+            # nicht als Sektion ablegen (sonst sah der Aufrufer "ok" mit
+            # lauter leeren Abschnitten).
+            assert "x" not in results
+            assert "x_error" in results
         finally:
             registry.dispatch = orig
 

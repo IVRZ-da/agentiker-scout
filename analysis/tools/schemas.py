@@ -10,6 +10,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from .intents import TREND_INTENTS
+
 logger = logging.getLogger("scout.schemas")
 
 _SCHEMAS: dict[str, Any] = {}
@@ -19,6 +21,31 @@ if _json_path.exists():
         _SCHEMAS = json.loads(_json_path.read_text(encoding="utf-8"))
     except Exception as e:
         logger.warning("schemas_data.json konnte nicht geladen werden: %s", e)
+
+# R9-05: Das Enum des Trend-Filters kommt aus dem Code, nicht aus der JSON.
+# Die JSON bewarb vier Intents, der Handler schrieb zehn (db/performance/
+# security/bug/web entstanden in analysis_core) — der Dispatcher wies die
+# selbst erzeugten Werte ab. Mit dieser Zuweisung kann das Schema nicht mehr
+# hinter dem Code zurueckbleiben.
+try:
+    _SCHEMAS["ANALYSIS_TREND_SCHEMA"]["parameters"]["properties"]["intent"]["enum"] = list(
+        TREND_INTENTS
+    )
+except (KeyError, TypeError):  # pragma: no cover - nur bei kaputter JSON
+    logger.warning("ANALYSIS_TREND_SCHEMA fehlt — Enum bleibt aus der JSON")
+
+# R9-07: Reports duerfen als dict *oder* als JSON-String kommen. Der Handler
+# parst Strings seit R8-D-12; die Typ-Pruefung des Dispatchers wies sie vorher
+# ab, bevor der Fix greifen konnte.
+for _schema_key, _param in (
+    ("ANALYSIS_DIFF_SCHEMA", "report_a"),
+    ("ANALYSIS_DIFF_SCHEMA", "report_b"),
+    ("ANALYSIS_GRAPH_SCHEMA", "report"),
+):
+    try:
+        _SCHEMAS[_schema_key]["parameters"]["properties"][_param]["type"] = ["object", "string"]
+    except (KeyError, TypeError):  # pragma: no cover
+        logger.warning("%s.%s fehlt — Union-Typ nicht gesetzt", _schema_key, _param)
 
 # ── Module-Level-Re-Export ──────────────────────────────────────
 # Alle 25 Schemas werden auf Modulebene bereitgestellt, damit

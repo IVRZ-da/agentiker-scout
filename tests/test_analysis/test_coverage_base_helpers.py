@@ -319,28 +319,49 @@ class TestTryCreatePlanFollowPlan:
 
 
 class TestTryCreateBughuntFinding:
-    def test_returns_none_without_plugin(self) -> None:
+    """R9-09: neue Vertraege — Ergebnis ist immer ein Dict mit ``ok``."""
+
+    def test_reports_missing_plugin(self) -> None:
         with patch("scout.shared.registry.registry.get_entry", return_value=None):
-            assert _try_create_bughunt_finding("high", "Zyklen", {"path": "/tmp"}) is None
+            result = _try_create_bughunt_finding(
+                "high", "Zyklen", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is False
+        assert "nicht geladen" in result["message"]
+
+    def test_missing_session_is_reported(self) -> None:
+        entry = _entry(lambda args: {"status": "created"})
+        with (
+            patch("scout.shared.registry.registry.get_entry", return_value=entry),
+            patch.object(base_mod, "_resolve_bughunt_session", return_value=""),
+        ):
+            result = _try_create_bughunt_finding("high", "Zyklen", {"path": "/tmp"})
+        assert result["ok"] is False
+        assert "Session" in result["message"]
 
     def test_json_string_result_is_parsed(self) -> None:
         entry = _entry(lambda args: json.dumps({"status": "created", "id": "bh_1"}))
         with patch("scout.shared.registry.registry.get_entry", return_value=entry):
-            result = _try_create_bughunt_finding("high", "Zyklen", {"path": "/tmp"})
-        assert result == {"status": "created", "id": "bh_1"}
+            result = _try_create_bughunt_finding(
+                "high", "Zyklen", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is True
+        assert result["finding"] == {"status": "created", "id": "bh_1"}
+        assert result["session_id"] == "s1"
 
-    def test_plain_string_result_falls_back_to_flag(self) -> None:
+    def test_plain_string_result_is_kept(self) -> None:
         entry = _entry(lambda args: "ok")
         with patch("scout.shared.registry.registry.get_entry", return_value=entry):
-            result = _try_create_bughunt_finding("medium", "Dead Code", {"path": "/tmp"})
-        assert result == {"finding_created": True}
+            result = _try_create_bughunt_finding(
+                "medium", "Dead Code", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is True
+        assert result["finding"] == {"raw": "ok"}
 
     def test_dict_result_is_passed_through(self) -> None:
         entry = _entry(lambda args: {"id": "bh_2"})
         with patch("scout.shared.registry.registry.get_entry", return_value=entry):
-            assert _try_create_bughunt_finding("low", "x", {"path": "/tmp"}) == {
-                "id": "bh_2"
-            }
+            result = _try_create_bughunt_finding(
+                "low", "x", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is True
+        assert result["finding"] == {"id": "bh_2"}
 
     def test_details_are_mapped_into_payload(self) -> None:
         captured: dict = {}
@@ -362,7 +383,8 @@ class TestTryCreateBughuntFinding:
         ):
             _try_create_bughunt_finding("high", "Titel", details)
 
-        assert captured["severity"] == "high"
+        # R9-09: Analysis-Severity wird auf das Bug-Hunt-Vokabular abgebildet.
+        assert captured["severity"] == "P1"
         assert captured["title"] == "Titel"
         assert captured["session_id"] == "s1"
         assert captured["file"] == "a.py"
@@ -375,36 +397,48 @@ class TestTryCreateBughuntFinding:
 
         def handler(args):
             captured.update(args)
-            return None
+            return {"ok": True}
 
         with patch(
             "scout.shared.registry.registry.get_entry", return_value=_entry(handler)
         ):
-            assert _try_create_bughunt_finding("low", "T", {"path": "/tmp"}) is None
+            _try_create_bughunt_finding("low", "T", {"path": "/tmp", "session_id": "s1"})
 
-        assert captured["session_id"] == ""
         assert captured["line"] == 0
+        assert captured["file"] == "/tmp"
+        # R9-09: Beschreibung und Evidenz bleiben nicht leer.
+        assert captured["description"]
+        assert captured["evidence"]
 
-    def test_handler_exception_returns_none(self) -> None:
+    def test_rejection_is_not_swallowed(self) -> None:
+        entry = _entry(lambda args: json.dumps(
+            {"status": "error", "error": "severity ungueltig"}))
+        with patch("scout.shared.registry.registry.get_entry", return_value=entry):
+            result = _try_create_bughunt_finding(
+                "medium", "T", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is False
+        assert "severity" in result["message"]
+
+    def test_handler_exception_is_reported(self) -> None:
         def broken(args):
             raise RuntimeError("bughunt kaputt")
 
-        with (
-            patch(
-                "scout.shared.registry.registry.get_entry",
-                return_value=_entry(broken),
-            ),
-            patch.object(base_mod.logger, "debug") as log,
+        with patch(
+            "scout.shared.registry.registry.get_entry", return_value=_entry(broken)
         ):
-            assert _try_create_bughunt_finding("medium", "T", {"path": "/tmp"}) is None
-        assert log.called
+            result = _try_create_bughunt_finding(
+                "medium", "T", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is False
+        assert "bughunt kaputt" in result["message"]
 
-    def test_get_entry_exception_returns_none(self) -> None:
+    def test_get_entry_exception_is_reported(self) -> None:
         with patch(
             "scout.shared.registry.registry.get_entry",
             side_effect=ImportError("kein bughunt"),
         ):
-            assert _try_create_bughunt_finding("medium", "T", {"path": "/tmp"}) is None
+            result = _try_create_bughunt_finding(
+                "medium", "T", {"path": "/tmp", "session_id": "s1"})
+        assert result["ok"] is False
 
 
 @pytest.mark.parametrize(

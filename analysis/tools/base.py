@@ -346,31 +346,38 @@ def _parallel_dispatch(
     Returns:
         Dict mit keys → Ergebnisse (inkl. "key_error" bei Fehlern).
     """
-    try:
-        from scout.shared.registry import registry
-    except ImportError:
-        logger.warning("tools.registry nicht verfügbar — _parallel_dispatch fällt aus")
-        return {}
-
     results: Dict[str, Any] = {}
     futures = {}
 
     for call in calls:
         key = call["key"]
         name = call["name"]
-        kwargs = call.get("kwargs", {})
-        future = _parallel_executor.submit(registry.dispatch, name, kwargs)
+        kwargs = dict(call.get("kwargs") or {})
+        # R9-11: ueber ``_call_tool`` gehen, nicht direkt ueber
+        # ``registry.dispatch``. Nur dort wird ``format="json"`` gesendet (und
+        # bei Bedarf zurueckgefallen), Alias-Namen werden aufgeloest und der
+        # Panel-String geparst. Ohne das kam der rich-Panel-Text zurueck, der
+        # Aufrufer sah ``isinstance(x, dict)`` scheitern und meldete "ok" mit
+        # lauter leeren Sektionen.
+        future = _parallel_executor.submit(_call_tool, name, timeout, **kwargs)
         futures[future] = (key, name)
 
     for future in futures:
         key, name = futures[future]
         try:
-            result = future.result(timeout=timeout)
+            # _call_tool bringt sein eigenes Timeout mit; der Puffer deckt nur
+            # dessen Nachbearbeitung ab.
+            result = future.result(timeout=timeout + 10)
+            if isinstance(result, dict) and result.get("error"):
+                results[f"{key}_error"] = str(result["error"])
+                logger.warning("parallel tool call %s failed: %s", name, result["error"])
+                continue
             if isinstance(result, str):
-                try:
-                    result = json.loads(result)
-                except (json.JSONDecodeError, TypeError) as e:
-                    logger.debug("parallel dispatch json parse skipped: %s", e)
+                # Kein JSON, kein verwertbares Ergebnis (Panel/Text).
+                results[f"{key}_error"] = (
+                    f"kein JSON-Ergebnis ({len(result)} Zeichen Text)")
+                logger.warning("parallel tool call %s lieferte Text statt JSON", name)
+                continue
             results[key] = result
         except FuturesTimeout:
             results[f"{key}_error"] = f"timeout after {timeout}s"
@@ -378,6 +385,14 @@ def _parallel_dispatch(
         except Exception as e:
             results[f"{key}_error"] = str(e)
             logger.warning("parallel tool call %s failed: %s", name, e)
+
+    # R9-11: ein Totalausfall darf nicht als "4 von 4 Sektionen" durchgehen.
+    completed = [key for key in results if not key.endswith("_error")]
+    if calls and not completed:
+        first = next((v for k, v in results.items() if k.endswith("_error")), "")
+        results["dispatch_error"] = (
+            f"alle {len(calls)} Tool-Calls fehlgeschlagen ({first})")
+        logger.warning("parallel dispatch: total failure — %s", first)
 
     return results
 
@@ -537,36 +552,120 @@ def _try_create_plan_follow_plan(tool_name: str, path: str) -> dict | None:
         return None
 
 
-def _try_create_bughunt_finding(severity: str, title: str, details: dict) -> dict | None:
-    """Erzeugt ein Bug-Hunt Finding via Registry (lose Kopplung).
+_BUHUNT_SEVERITY_MAP = {
+    "critical": "P0",
+    "high": "P1",
+    "medium": "P2",
+    "low": "P3",
+    "info": "INFO",
+}
 
-    Nur wenn das bughunt Plugin geladen ist.
+
+def _to_bughunt_severity(severity: str) -> str:
+    """Analysis-Vokabular auf das Bug-Hunt-Vokabular abbilden (R9-09).
+
+    ``bug_hunt_finding`` kennt nur P0..P3/INFO; ``severity="high"`` wurde
+    abgelehnt und die Fehlerantwort verworfen.
+    """
+    text = str(severity or "").strip()
+    upper = text.upper()
+    if upper in {"P0", "P1", "P2", "P3", "INFO"}:
+        return upper
+    return _BUHUNT_SEVERITY_MAP.get(text.lower(), "P2")
+
+
+def _resolve_bughunt_session(project_path: str = "") -> str:
+    """Offene Bug-Hunt-Session fuer dieses Projekt finden (R9-09).
+
+    Ohne ``session_id`` antwortete ``bug_hunt_finding`` mit
+    ``session_id ist erforderlich``. Gewaehlt wird die neueste *offene*
+    Session; bei gesetztem Projektpfad nur eine, deren Projekt dazu passt —
+    sonst landeten Analysis-Befunde in der Session eines fremden Projekts.
+    """
+    try:
+        from scout.bughunt.core import persistence
+
+        sessions = persistence.list_sessions()
+    except Exception as e:  # pragma: no cover - bughunt nicht installiert
+        logger.debug("bughunt session lookup failed: %s", e)
+        return ""
+
+    target = os.path.realpath(project_path) if project_path else ""
+    for entry in sessions:  # neueste zuerst (R9-03)
+        if entry.get("status") != "open":
+            continue
+        project = str(entry.get("project") or "")
+        if not target or not project:
+            return str(entry.get("session_id") or "")
+        try:
+            if os.path.realpath(project) == target:
+                return str(entry.get("session_id") or "")
+        except OSError:  # pragma: no cover - kaputter Pfad
+            continue
+    return ""
+
+
+def _bughunt_description(details: dict) -> str:
+    """Kurzbeschreibung aus den Analyse-Details, wenn keine mitkommt (R9-09)."""
+    parts = [f"{k}={v}" for k, v in details.items()
+             if k not in ("tool", "session_id", "path", "file", "line")]
+    tool = details.get("tool") or "analysis"
+    return f"{tool}: " + ", ".join(parts) if parts else str(tool)
+
+
+def _try_create_bughunt_finding(severity: str, title: str, details: dict) -> dict:
+    """Legt ein Bug-Hunt Finding via Registry an (lose Kopplung).
+
+    R9-09: vier Fehler auf einmal — ``severity="high"`` war im Ziel-Schema
+    nicht erlaubt, ``session_id`` fehlte, ``file/line/description/evidence``
+    blieben leer, und die Fehlerantwort wurde nur als ``debug`` geloggt. Ein
+    Aufruf endete deshalb still mit einem Finding, das nie existierte. Jetzt
+    wird die Severity abgebildet, die Session aufgeloest, die Felder gefuellt
+    und jede Ablehnung als ``ok: False`` zurueckgegeben, damit der Aufrufer
+    sie in den Report schreiben kann.
     """
     try:
         from scout.shared.registry import registry
 
         entry = registry.get_entry("bug_hunt_finding")
         if entry is None:
-            return None
+            return {"ok": False, "message": "bughunt nicht geladen"}
 
-        result = entry.handler({
-            "severity": severity,
+        project = str(details.get("path") or "")
+        session_id = str(details.get("session_id") or "") or _resolve_bughunt_session(project)
+        if not session_id:
+            return {
+                "ok": False,
+                "message": "keine offene Bug-Hunt-Session (zuerst bug_hunt(op='start'))",
+            }
+
+        payload = {
+            "severity": _to_bughunt_severity(severity),
             "title": title,
-            "session_id": details.get("session_id", ""),
-            "file": details.get("file", ""),
-            "line": details.get("line", 0),
-            "description": details.get("description", ""),
-            "evidence": details.get("evidence", ""),
-        })
+            "session_id": session_id,
+            "file": str(details.get("file") or project),
+            "line": int(details.get("line") or 0),
+            "description": str(details.get("description") or _bughunt_description(details)),
+            "evidence": str(details.get("evidence") or json.dumps(
+                details, ensure_ascii=False, sort_keys=True, default=str)),
+        }
+        result = entry.handler(payload)
+        parsed: Any = result
         if isinstance(result, str):
             try:
-                return json.loads(result)
+                parsed = json.loads(result)
             except (json.JSONDecodeError, TypeError):
-                return {"finding_created": True}
-        return result
+                parsed = {"raw": result}
+        if isinstance(parsed, dict) and (
+            parsed.get("error") or str(parsed.get("status", "")).lower() == "error"
+        ):
+            reason = str(parsed.get("error") or parsed.get("message") or parsed)
+            logger.warning("bughunt finding abgelehnt: %s", reason)
+            return {"ok": False, "session_id": session_id, "message": reason}
+        return {"ok": True, "session_id": session_id, "finding": parsed}
     except Exception as e:
-        logger.debug("bughunt integration failed: %s", e)
-        return None
+        logger.warning("bughunt integration failed: %s", e)
+        return {"ok": False, "message": str(e)}
 
 
 # ---------------------------------------------------------------------------

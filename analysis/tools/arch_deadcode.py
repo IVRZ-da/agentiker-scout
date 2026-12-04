@@ -31,6 +31,18 @@ from .base import (
 logger = logging.getLogger("analysis")
 
 
+def _json_safe_integration(value: Any) -> Any:
+    """Bruecken-Ergebnis JSON-tauglich machen.
+
+    ``report["integrations"]`` landet im Tool-Output (``fmt_ok`` ->
+    ``json.dumps``). Ein Nicht-Dict (None, Mock, Ausnahmetext) haette den
+    gesamten Report unschreibbar gemacht.
+    """
+    if value is None or isinstance(value, (dict, list, str, int, float, bool)):
+        return value
+    return {"ok": False, "message": str(value)}
+
+
 # ---------------------------------------------------------------------------
 # analysis_architecture Tool
 # ---------------------------------------------------------------------------
@@ -74,6 +86,8 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
     report["sections"] = _parallel_dispatch(arch_calls)
 
     report["summary"]["sections_completed"] = len([s for s in report["sections"].keys() if not s.endswith("_error")])
+    # R9-11: 0 von 4 ist kein Erfolg ohne Befunde.
+    report["summary"]["degraded"] = report["summary"]["sections_completed"] == 0
 
     # Persistieren
     try:
@@ -95,12 +109,21 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
         cycles_list = cycles_section.get("cycles", cycles_section.get("data", []))
         if isinstance(cycles_list, list):
             cycles_count = len(cycles_list)
+    bridge = None
     if cycles_count > 0:
-        _try_create_bughunt_finding(
+        bridge = _try_create_bughunt_finding(
             severity="high",
             title=f"Architektur-Zyklen: {cycles_count} zirkuläre Abhängigkeiten in {path}",
-            details={"tool": "analysis_architecture", "path": path, "cycles": cycles_count},
+            details={
+                "tool": "analysis_architecture",
+                "path": path,
+                "cycles": cycles_count,
+                "description": f"{cycles_count} zirkulaere Abhaengigkeiten in {path}",
+            },
         )
+    # R9-09: die Bruecke ist sichtbar. Vorher verschwand eine Ablehnung im
+    # debug-Log, und niemand erfuhr, dass kein Finding entstanden ist.
+    report.setdefault("integrations", {})["bughunt"] = _json_safe_integration(bridge)
 
     return fmt_ok(report)
 
@@ -208,12 +231,20 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
     _try_create_plan_follow_plan("analysis_deadcode", path)
 
     # Bug-Hunt Finding bei Dead-Code-Fund (lose Kopplung)
+    bridge = None
     if total_unused > 0:
-        _try_create_bughunt_finding(
+        bridge = _try_create_bughunt_finding(
             severity="medium",
             title=f"Dead Code: {total_unused} ungenutzte Elemente in {path}",
-            details={"tool": "analysis_deadcode", "path": path, "total_unused": total_unused},
+            details={
+                "tool": "analysis_deadcode",
+                "path": path,
+                "total_unused": total_unused,
+                "description": f"{total_unused} ungenutzte Elemente in {path}",
+            },
         )
+    # R9-09: Resultat der Bruecke steht im Report (auch das Scheitern).
+    report.setdefault("integrations", {})["bughunt"] = _json_safe_integration(bridge)
 
     return fmt_ok(report)
 

@@ -245,13 +245,15 @@ class TestParallelDispatch:
             results = _parallel_dispatch(calls)
             assert results.get("k1") == {"parsed": True}
 
-    def test_registry_import_fail_returns_empty(self, monkeypatch) -> None:
-        """Wenn die Plugin-Registry nicht importierbar ist, leeres Dict."""
+    def test_registry_import_fail_is_an_error(self, monkeypatch) -> None:
+        """Nicht importierbare Registry: Fehler markieren, nicht still leer (R9-11)."""
         import sys
 
         monkeypatch.setitem(sys.modules, "scout.shared.registry", None)
         result = _parallel_dispatch([{"key": "k", "name": "t", "kwargs": {}}])
-        assert result == {}
+        assert "k" not in result
+        assert "k_error" in result
+        assert "dispatch_error" in result
 
 
 # ── _clear_symbol_line_cache / _find_symbol_line ─────────────────────

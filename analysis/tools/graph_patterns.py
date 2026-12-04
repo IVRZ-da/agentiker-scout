@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, Dict
 
 from scout._fmt import fmt_err, fmt_ok
@@ -22,54 +23,191 @@ logger = logging.getLogger("analysis")
 # ---------------------------------------------------------------------------
 
 
+_SAFE_NODE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+_NODE_UNSAFE = re.compile(r"[^0-9A-Za-z_]+")
+
+
+def _node_id(name: Any) -> str:
+    """Mermaid-Knoten-ID: nur ``[A-Za-z0-9_]``.
+
+    R9-08: ``a_-``/``b`` und ``a_- --> b`` entstanden, weil Pfade wie
+    ``src/a.py`` unveraendert als Knotenname in den Graphen wanderten und
+    Mermaid sie an ``.``/``/`` zerlegte. Die ID wird jetzt bereinigt, der
+    Originalname steht als Label daneben.
+    """
+    text = _NODE_UNSAFE.sub("_", str(name).strip()).strip("_")
+    return text or "n"
+
+
+def _node_label(name: Any) -> str:
+    return str(name).replace('"', "'")
+
+
+def _edge_line(a: Any, b: Any) -> str:
+    # Ein bereits sicherer Name bleibt blank (a --> b); nur Pfade/Sonderzeichen
+    # bekommen eine bereinigte ID mit Original-Label.
+    def side(name: Any) -> str:
+        text = str(name)
+        node = _node_id(text)
+        return node if _SAFE_NODE.match(text) else f'{node}["{_node_label(text)}"]'
+
+    return f"  {side(a)} --> {side(b)}"
+
+
+def _existing_mermaid(data: Any) -> str | None:
+    """Fertiges Mermaid durchreichen statt als Klartext neu zu parsen (R9-08).
+
+    ``code_dependency_graph`` liefert ``mermaid`` bereits fertig. Der alte
+    Code las den String als "a -> b"-Text und erzeugte kaputte Knoten.
+    """
+    if isinstance(data, str):
+        text = data.strip()
+        if not text:
+            return None
+        if text.startswith("```"):
+            return text
+        if text.startswith(("flowchart", "graph ", "graph(")):
+            return f"```mermaid\n{text}\n```"
+        return None
+    if isinstance(data, dict):
+        for key in ("mermaid", "mermaid_source", "graph"):
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                return _existing_mermaid(value)
+    return None
+
+
+def _extract_edges(data: Any) -> list[tuple[Any, Any]]:
+    """Kanten aus den realen code_intel-Formen lesen (R9-08).
+
+    Unterstuetzt ``{"edges": [{"from","to"}]}``, ``{"edges": [[a,b]]}``,
+    Listen von Paaren sowie das alte Textformat ``"a -> b"`` (Graph-of-Things).
+    ``source``/``target`` und ``src``/``dst`` sind gleichwertig, weil die
+    Tools beide Schreibweisen liefern.
+    """
+    edges: list[tuple[Any, Any]] = []
+
+    if isinstance(data, str):
+        for line in data.strip().split("\n"):
+            if "->" not in line:
+                continue
+            parts = [part.strip() for part in line.split("->")]
+            parts = [part for part in parts if part]
+            if len(parts) >= 2:
+                edges.append((parts[0].replace(" ", "_"), parts[-1].replace(" ", "_")))
+        return edges
+
+    raw = data
+    if isinstance(data, dict):
+        raw = data.get("edges") or data.get("dependencies") or []
+        if not raw:
+            # Altform: {"modules": [["a","b"]]} — Werte sind Paar-Listen.
+            for value in data.values():
+                if not isinstance(value, (list, tuple)):
+                    continue
+                for item in value:
+                    if isinstance(item, (list, tuple)) and len(item) >= 2:
+                        edges.append((item[0], item[-1]))
+            return edges
+    if not isinstance(raw, (list, tuple)):
+        return edges
+    for item in raw:
+        if isinstance(item, dict):
+            a = item.get("from", item.get("source", item.get("src")))
+            b = item.get("to", item.get("target", item.get("dst")))
+            if a is not None and b is not None:
+                edges.append((a, b))
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            edges.append((item[0], item[-1]))
+    return edges
+
+
+def _extract_loose_nodes(data: Any) -> list[Any]:
+    """Einzelknoten ohne Kante — Altform ``{"modules": ["a", "b"]}``."""
+    if not isinstance(data, dict):
+        return []
+    nodes: list[Any] = []
+    for value in data.values():
+        if not isinstance(value, (list, tuple)):
+            continue
+        for item in value:
+            if isinstance(item, str):
+                nodes.append(item)
+    return nodes
+
+
+def _extract_cycles(data: Any) -> list[list[Any]]:
+    """Zyklen aus ``{"cycles": [{"cycle": [...]}]}`` und Listenformen (R9-08)."""
+    cycles: list[list[Any]] = []
+    raw = data
+    if isinstance(data, dict):
+        raw = data.get("cycles")
+        if not isinstance(raw, list):
+            raw = data.get("data")
+    if not isinstance(raw, (list, tuple)):
+        return cycles
+    for item in raw:
+        if isinstance(item, dict):
+            nodes = item.get("cycle") or item.get("nodes") or []
+            if isinstance(nodes, list) and len(nodes) >= 2:
+                cycles.append(list(nodes))
+                continue
+            seq: list[Any] = []
+            for edge in item.get("edges") or []:
+                if isinstance(edge, dict):
+                    a = edge.get("from", edge.get("source"))
+                    b = edge.get("to", edge.get("target"))
+                    if not seq and a is not None:
+                        seq.append(a)
+                    if b is not None:
+                        seq.append(b)
+            if len(seq) >= 2:
+                cycles.append(seq)
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            cycles.append(list(item))
+    return cycles
+
+
 def _mermaid_from_dependency(data: Any) -> str:
     """Generiert einen Mermaid-Flowchart aus Dependency-Daten."""
+    existing = _existing_mermaid(data)
+    if existing:
+        return existing
+
+    edges = _extract_edges(data)
+    nodes = _extract_loose_nodes(data)
+    if not edges and not nodes:
+        return "```mermaid\nflowchart LR\n  no_data[No dependency data to graph]\n```"
     lines = ["```mermaid", "flowchart LR"]
-
-    if isinstance(data, dict):
-        # Versuche Graph-Einträge zu extrahieren
-        for key, value in data.items():
-            if isinstance(value, (list, tuple)):
-                for item in value:
-                    if isinstance(item, (list, tuple)):
-                        a, b = item[0], item[-1]
-                        lines.append(f"  {a} --> {b}")
-                    elif isinstance(item, str):
-                        lines.append(f"  {item}")
-    elif isinstance(data, str):
-        # Plain text — Graph-of-Things format
-        for line in data.strip().split("\n"):
-            line = line.strip()
-            if "->" in line:
-                parts = line.split("->")
-                a = parts[0].strip().replace(" ", "_")
-                b = parts[-1].strip().replace(" ", "_")
-                lines.append(f"  {a} --> {b}")
-
+    lines.extend(f"  {_node_id(node)}" for node in nodes)
+    lines.extend(_edge_line(a, b) for a, b in edges)
     lines.append("```")
-    return "\n".join(lines) if len(lines) > 3 else "```mermaid\nflowchart LR\n  no_data[No dependency data to graph]\n```"
+    return "\n".join(lines)
 
 
 def _mermaid_from_cycles(data: Any) -> str:
     """Generiert Mermaid-Diagramm aus Cycle-Daten."""
+    existing = _existing_mermaid(data)
+    if existing:
+        return existing
+
+    cycles = _extract_cycles(data)
+    if not cycles:
+        return "```mermaid\nflowchart LR\n  no_cycles[No cycles detected]\n```"
+
     lines = ["```mermaid", "flowchart LR"]
-
-    if isinstance(data, dict):
-        cycles = data.get("cycles", data.get("data", []))
-        if isinstance(cycles, list):
-            for i, cycle in enumerate(cycles[:5]):
-                if isinstance(cycle, (list, tuple)) and len(cycle) >= 2:
-                    style = f"style C{i} fill:#ffcccc,stroke:#ff0000"
-                    cycle_label = f"subgraph C{i} [Cycle {i+1}]"
-                    lines.append(cycle_label)
-                    for j in range(len(cycle) - 1):
-                        lines.append(f"  {cycle[j]}_{i} --> {cycle[j+1]}_{i}")
-                    lines.append(f"  {cycle[-1]}_{i} --> {cycle[0]}_{i}")
-                    lines.append("end")
-                    lines.append(style)
-
+    for i, cycle in enumerate(cycles[:5]):
+        lines.append(f"  subgraph C{i}[Cycle {i + 1}]")
+        for node in cycle:
+            lines.append(f'  {_node_id(node)}_{i}["{_node_label(node)}"]')
+        for j in range(len(cycle) - 1):
+            lines.append(f"  {_node_id(cycle[j])}_{i} --> {_node_id(cycle[j + 1])}_{i}")
+        lines.append(f"  {_node_id(cycle[-1])}_{i} --> {_node_id(cycle[0])}_{i}")
+        lines.append("  end")
+        lines.append(f"  style C{i} fill:#ffcccc,stroke:#ff0000")
     lines.append("```")
-    return "\n".join(lines) if len(lines) > 3 else "```mermaid\nflowchart LR\n  no_cycles[No cycles detected]\n```"
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +276,11 @@ def analysis_graph_tool(args: dict, **kwargs) -> str:
             report.get("dependency_graph") or
             {}
         )
+        # R9-08: ``code_dependency_graph`` liefert die Kanten direkt im
+        # Ergebnis (``edges``/``mermaid``), nicht unter ``dependency_graph``.
+        # Ohne diesen Zweig blieb jeder echte Graph ungezeichnet.
+        if not dep_data and any(k in report for k in ("edges", "mermaid", "dependencies")):
+            dep_data = report
         result["graph"] = _mermaid_from_dependency(dep_data)
         result["note"] = "Mermaid flowchart of module dependencies."
 

@@ -81,6 +81,22 @@ def short_name(tool_name: str) -> str:
     return tool_name
 
 
+_TYPE_CHECKS = {
+    "string": lambda v: isinstance(v, str),
+    "integer": lambda v: not isinstance(v, bool) and isinstance(v, int),
+    "number": lambda v: not isinstance(v, bool) and isinstance(v, (int, float)),
+    "boolean": lambda v: isinstance(v, bool),
+    "array": lambda v: isinstance(v, list),
+    "object": lambda v: isinstance(v, dict),
+}
+
+
+def _type_ok(declared: str, value: Any) -> bool:
+    """Passt ``value`` zum JSON-Schema-Typ ``declared``? Unbekannt = tolerant."""
+    check = _TYPE_CHECKS.get(declared)
+    return True if check is None else check(value)
+
+
 def _local_short(tool_name: str, domain: str) -> str:
     """Kurzname relativ zum *eigenen* Dispatcher-Domain.
 
@@ -244,7 +260,7 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
         "op": {
             "type": "string",
             "enum": sorted(by_short),
-            "description": "Operation (Kurzname, siehe Enum).",
+            "description": "Operation (short name).",
         },
         **parameters["properties"],
     }
@@ -310,18 +326,14 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
                 continue
             declared = (props.get(key) or {}).get("type")
             actual = type(value).__name__
-            bad = (
-                (declared == "string" and not isinstance(value, str))
-                or (declared == "integer" and (isinstance(value, bool)
-                                               or not isinstance(value, int)))
-                or (declared == "number" and (isinstance(value, bool)
-                                              or not isinstance(value, (int, float))))
-                or (declared == "boolean" and not isinstance(value, bool))
-                or (declared == "array" and not isinstance(value, list))
-                or (declared == "object" and not isinstance(value, dict))
-            )
-            if bad:
-                type_errors.append(f"{key} ({declared} erwartet, {actual} erhalten)")
+            # R9-07: ``type`` darf eine Union sein (["object","string"], weil
+            # merge gleichnamige Parameter mehrerer Ops zusammenlegt). Vorher
+            # verglich der Code nur gegen Einzelstrings — eine Union fiel
+            # damit durch Raster und wurde gar nicht geprueft.
+            declared_types = [declared] if isinstance(declared, str) else list(declared or [])
+            if declared_types and not any(_type_ok(t, value) for t in declared_types):
+                shown = "|".join(str(t) for t in declared_types)
+                type_errors.append(f"{key} ({shown} erwartet, {actual} erhalten)")
         if type_errors:
             return _error(
                 f"{_local_short(tool.name, domain)}: Typfehler: {', '.join(type_errors)}",

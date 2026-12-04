@@ -134,7 +134,7 @@
             "summary",
             "detailed"
           ],
-          "description": "'summary' (default) gibt Gesamt-Score, 'detailed' zeigt Breakdown.",
+          "description": "'summary' = Score, 'detailed' = Breakdown.",
           "default": "summary"
         }
       },
@@ -185,17 +185,23 @@
   },
   "ANALYSIS_DIFF_SCHEMA": {
     "name": "analysis_diff",
-    "description": "Compare two analysis reports and show what changed between them. Returns added, removed and worsened findings. Use it after a refactor to prove it did not regress. Next: analysis_report to write it up.",
+    "description": "Compare two analysis reports: added, removed and worsened findings. Use it after a refactor to prove it did not regress. Next: analysis_report.",
     "parameters": {
       "type": "object",
       "properties": {
         "report_a": {
-          "type": "object",
-          "description": "First analysis report dict."
+          "type": [
+            "object",
+            "string"
+          ],
+          "description": "First report: dict or JSON string."
         },
         "report_b": {
-          "type": "object",
-          "description": "Second analysis report dict."
+          "type": [
+            "object",
+            "string"
+          ],
+          "description": "Second report: dict or JSON string."
         },
         "scope": {
           "type": "string",
@@ -246,8 +252,11 @@
       "type": "object",
       "properties": {
         "report": {
-          "type": "object",
-          "description": "Analysis report (from analysis_inspect/architecture/deadcode)."
+          "type": [
+            "object",
+            "string"
+          ],
+          "description": "Report (dict or JSON string)."
         },
         "type": {
           "type": "string",
@@ -256,7 +265,7 @@
             "cycles",
             "summary"
           ],
-          "description": "Graph type: dependency, cycles, summary.",
+          "description": "Graph type.",
           "default": "dependency"
         }
       },
@@ -554,13 +563,18 @@
         "intent": {
           "type": "string",
           "enum": [
+            "",
             "code",
             "architecture",
             "deadcode",
             "report",
-            ""
+            "db",
+            "performance",
+            "security",
+            "bug",
+            "web"
           ],
-          "description": "Filter by analysis intent. Empty = all intents.",
+          "description": "Filter by intent. Empty = all.",
           "default": ""
         },
         "days": {

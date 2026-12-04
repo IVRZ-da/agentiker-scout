@@ -117,6 +117,8 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
         report["summary"]["sections_completed"] = len([
             s for s in report["sections"].keys() if not s.endswith("_error")
         ])
+        # R9-11: Totalausfall sichtbar machen.
+        report["summary"]["degraded"] = report["summary"]["sections_completed"] == 0
     except Exception as e:
         logger.warning("performance analysis error: %s", e)
         report["summary"]["error"] = str(e)

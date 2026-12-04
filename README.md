@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.34-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3470%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.35-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3500%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.34
+**Version:** 0.6.35
 
-**Tests:** 3470 tests
+**Tests:** 3500 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.35] — 2026-12-04
+
+### Welle 3 — Analyse-Vertraege und Detektor (R9-05 … R9-12)
+
+**R9-05 — `analysis_trend` bewirbt, was der Code schreibt.** Das Schema-Enum
+kannte vier Intents, der Handler erzeugte zehn (`db`, `performance`, `security`,
+`bug`, `web` entstanden in `analysis_core`). Der Dispatcher wies die eigenen
+Werte mit `Wertfehler` ab — die Historie war nicht filterbar. Die Liste liegt
+jetzt in `analysis/tools/intents.py`; `schemas.py` setzt das Enum beim Laden
+daraus und die JSON wurde nachgezogen.
+
+**R9-06 — `analysis_diff` verkraftet `findings` als Liste.** `_diff_dicts` rief
+`.keys()` auf dem Feld und starb mit `AttributeError: 'list' object has no
+attribute 'keys'`; jeder Diff zwischen zwei echten Reports scheiterte. Neu:
+`_diff_any` dispatcht auf Dict, Liste oder Skalar, `_diff_lists` paart
+Eintraege ueber `id`/`name`/`path` (ein eingefuegter Befund verschiebt nicht
+alles danach).
+
+
 ## [0.6.34] — 2026-12-04
 
 ### Welle 1 — Scan-Robustheit (R9-01, R9-19, R9-20, R9-21)
@@ -186,22 +205,6 @@ ueber einen Symlink) wird abgelehnt, und die Ablehnung steht als `error` und
 `loadable:false` und dem Grund; `history` zeigt unlesbare Dateien jetzt
 ebenfalls (`loadable:false`, `reason`) statt sie zu verschweigen — vorher war
 die ID nur ueber das Dateisystem zu finden.
-
-
-## [0.6.32] — 2026-12-04
-
-### Runde 8, Welle 3 — 17 P4 (zwei davon als Entscheidung)
-
-**R8-C-07/08/10/11/12/13 — shared.** `regex_scan` meldet uebersprungene
-Dateien (`too_large`/`binary`/`unreadable`) im Status, statt sie zu
-verschweigen. Der Dedupe-Key in `grep_batch` nutzt `(st_dev, st_ino)` — ein
-Hardlink zaehlt nicht mehr doppelt. Treffer hinter einem Symlink nach aussen
-werden als `skipped_outside` gezaehlt statt still zu verschwinden. Das
-Usage-Log leitet den Ort zur Laufzeit aus `HERMES_HOME` ab, `LEGACY_ROOT` wird
-in allen Zweigen resolved (vorher blieb er bei relativem `HERMES_HOME`
-relativ), und `_op_of` normalisiert Kurz-/Langnamen und Schreibweise.
-**C-09 entschieden:** der gemeldete Pfad bleibt der Symlink-Alias (der Ort, an
-dem der Agent arbeitet); bei echtem Alias kommt `real_path` als Diagnose dazu.
 
 
 <!-- END README_AUTO -->

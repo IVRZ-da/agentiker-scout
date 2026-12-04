@@ -664,9 +664,13 @@ def _append_findings(data: dict, args: dict) -> bool:
     items = _parse_items(raw)
     for f in items:
         if isinstance(f, dict):
+            text = (f.get("finding") or f.get("title") or f.get("description") or "")
             data.setdefault("findings", []).append({
-                "finding": str(f.get("finding", "")),
-                "sources": [str(s) for s in (f.get("sources") or [])],
+                "finding": str(text),
+                # R9-10: denselben Normalisierer wie der Save-Pfad benutzen.
+                # Vorher lief ``f.get("sources")`` roh durch, ein String wurde
+                # zeichenweise als 17 Ein-Buchstaben-Quellen persistiert.
+                "sources": _normalize_tags(f.get("sources")),
             })
         elif isinstance(f, str):
             data.setdefault("findings", []).append({"finding": f, "sources": []})
@@ -684,7 +688,9 @@ def _append_sources(data: dict, args: dict) -> bool:
             data.setdefault("sources", []).append({
                 "url": str(s.get("url", "")),
                 "title": str(s.get("title", "")),
-                "relevance": float(s.get("relevance", 0.5)),
+                # R9-10: ``float("hoch")`` warf ValueError und brach das
+                # gesamte Update ab (R7-25 nur im Save-Pfad gefixt).
+                "relevance": _as_relevance(s.get("relevance")),
             })
         elif isinstance(s, str):
             data.setdefault("sources", []).append({"url": s, "title": s, "relevance": 0.5})

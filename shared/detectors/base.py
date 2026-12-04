@@ -254,6 +254,42 @@ def _compile_glob(glob_pat: str) -> re.Pattern:
 # ---------------------------------------------------------------------------
 
 
+# R9-12: Inhalte dieser Verzeichnisse sind Fixtures/Beispiele. Ein Test-String
+# ``example = 'from fastapi import FastAPI'`` machte das eigene Repo bisher zum
+# FastAPI-Projekt, und der Scan waehlte danach das falsche Pattern-Set.
+_FIXTURE_DIRS = {
+    "tests", "test", "testdata", "fixtures", "data", "docs", "examples",
+    "__tests__", "samples",
+}
+
+# Marker, die wie eine Import-Zeile aussehen, gelten nur am Zeilenanfang.
+_LINE_MARKER = re.compile(r"^(from|import|require|use)\b")
+
+# Die Marker-Tabelle selbst enthaelt die Suchstrings als Literale. Ohne diesen
+# Ausschluss findet jeder Detector sich selbst.
+_DETECTOR_DIR = Path(__file__).resolve().parent
+
+
+def _is_fixture_content(rel_path: str, fpath: Path) -> bool:
+    """Datei ist Fixture/Beispiel oder Teil der Detektor-Tabelle (R9-12)."""
+    parts = {part.lower() for part in Path(rel_path).parts[:-1]}
+    if parts & _FIXTURE_DIRS:
+        return True
+    try:
+        return _DETECTOR_DIR in Path(fpath).resolve().parents
+    except OSError:  # pragma: no cover - Pfad nicht aufloesbar
+        return False
+
+
+def _marker_hit(content: str, marker: str) -> bool:
+    """Kommt ``marker`` als Code vor — nicht bloss als String-Literal (R9-12)."""
+    text = marker.strip()
+    if _LINE_MARKER.match(text):
+        pattern = re.compile(r"(?m)^[ \t]*" + re.escape(text))
+        return pattern.search(content) is not None
+    return marker in content
+
+
 class _TechDetector:
     """Basis-Klasse für einen Technologie-Detector.
 
@@ -285,6 +321,10 @@ class _TechDetector:
             for rel_path, fpath in matched_files:
                 if self._is_ignored(rel_path):
                     continue
+                if search_pat and _is_fixture_content(rel_path, fpath):
+                    # R9-12: Existenz-Marker (leerer search_pat) gelten ueberall,
+                    # Inhalts-Marker nicht in Fixtures oder der eigenen Tabelle.
+                    continue
                 try:
                     content = fpath.read_text(encoding="utf-8", errors="ignore")
                 except Exception:
@@ -296,7 +336,9 @@ class _TechDetector:
                     ))
                     continue
                 if isinstance(search_pat, str):
-                    if search_pat in content:
+                    # R9-12: Import-Marker nur am Zeilenanfang matchen. Vorher
+                    # genuegte ein String-Literal irgendwo in der Datei.
+                    if _marker_hit(content, search_pat):
                         evidence.append(FrameworkEvidence(
                             source=rel_path, pattern=search_pat, confidence=conf
                         ))

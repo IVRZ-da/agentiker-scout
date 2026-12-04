@@ -1,5 +1,68 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.35] — 2026-12-04
+
+### Welle 3 — Analyse-Vertraege und Detektor (R9-05 … R9-12)
+
+**R9-05 — `analysis_trend` bewirbt, was der Code schreibt.** Das Schema-Enum
+kannte vier Intents, der Handler erzeugte zehn (`db`, `performance`, `security`,
+`bug`, `web` entstanden in `analysis_core`). Der Dispatcher wies die eigenen
+Werte mit `Wertfehler` ab — die Historie war nicht filterbar. Die Liste liegt
+jetzt in `analysis/tools/intents.py`; `schemas.py` setzt das Enum beim Laden
+daraus und die JSON wurde nachgezogen.
+
+**R9-06 — `analysis_diff` verkraftet `findings` als Liste.** `_diff_dicts` rief
+`.keys()` auf dem Feld und starb mit `AttributeError: 'list' object has no
+attribute 'keys'`; jeder Diff zwischen zwei echten Reports scheiterte. Neu:
+`_diff_any` dispatcht auf Dict, Liste oder Skalar, `_diff_lists` paart
+Eintraege ueber `id`/`name`/`path` (ein eingefuegter Befund verschiebt nicht
+alles danach).
+
+**R9-07 — JSON-String-Reports erreichen den Handler.** Die Typ-Pruefung des
+Dispatchers kannte nur Einzeltypen und wies `report_a="<json>"` ab, bevor der
+R8-D-12-Parser lief. `report_a`/`report_b`/`report` erlauben jetzt
+`["object","string"]`, und die Pruefung akzeptiert Unions (vorher fiel eine
+Union ganz durch das Raster).
+
+**R9-08 — `analysis_graph` kennt die realen code_intel-Formen.** Neu
+unterstuetzt: `{"edges": [{"from","to"}]}` (auch `source`/`target`,
+`src`/`dst`), `{"cycles": [{"cycle": [...]}]}`, ein fertiges `mermaid`-Feld
+(durchgereicht statt neu geparst) und das alte `a -> b`-Textformat. Knoten-IDs
+werden bereinigt (`src/a.py` → `src_a_py["src/a.py"]`), statt Mermaid mit
+`a_- --> b` zu zerlegen.
+
+**R9-09 — Analysis-Befunde landen wirklich im Hunt.** Vier Fehler auf einmal:
+`severity="high"` war im Ziel-Schema verboten, `session_id` fehlte,
+`file/line/description/evidence` blieben leer, und die Ablehnung verschwand im
+`debug`-Log. Jetzt: Severity-Abbildung (high→P1, medium→P2), Session-Aufloesung
+(neueste offene Session **desselben Projekts**), Feldbefuellung, und das
+Ergebnis steht als `report["integrations"]["bughunt"]` im Report — auch das
+Scheitern.
+
+**R9-10 — `research_update(append)` normalisiert wie der Save-Pfad.**
+`append_findings` mit `sources: "https://b.example"` persistierte 17
+Ein-Buchstaben-Quellen; `relevance: "hoch"` brach das Update mit `ValueError`
+ab. Beide Stellen benutzen jetzt `_normalize_tags` und `_as_relevance`.
+
+**R9-11 — `_parallel_dispatch` schweigt nicht mehr.** Die Calls laufen ueber
+`_call_tool` (also mit `format="json"`, Alias-Aufloesung und Panel-Retry);
+Text-Ergebnisse und `{"error": ...}` landen als `<key>_error` statt als
+Sektion, und ein Totalausfall setzt `dispatch_error`. `analysis_architecture`
+und `analysis_performance` melden zusaetzlich `summary.degraded`.
+
+**R9-12 — Framework-Erkennung hoert auf, sich selbst zu finden.** Fixture-
+Verzeichnisse (`tests/`, `data/`, `docs/`, `examples/`, …) und die
+Detektor-Tabelle werden fuer Inhalts-Marker uebersprungen; Import-Marker
+(`from …`, `import …`) gelten nur noch am Zeilenanfang. Vorher machte ein
+String-Literal in einem Test das eigene Repo zum FastAPI-Projekt und der Scan
+waehlte das falsche Pattern-Set.
+
+**Tests.** Neu: `tests/test_r9_analysis_contracts.py` (28). Acht Alt-Tests
+pinnten das alte Verhalten (`TestTryCreateBughuntFinding`, drei
+`_parallel_dispatch`-Faelle, `test_findings_diff_detected`) und wurden auf den
+neuen Vertrag gezogen; `_mermaid_from_dependency` behaelt die Altformen
+(`{"modules": [["a","b"]]}`, `"a -> b"`). Suite: 3459 passed, 41 skipped.
+
 ## [0.6.34] — 2026-12-04
 
 ### Welle 1 — Scan-Robustheit (R9-01, R9-19, R9-20, R9-21)

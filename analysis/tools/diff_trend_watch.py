@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 from scout._fmt import fmt_err, fmt_ok
 
 from .base import _validate_and_resolve_path
+from .intents import TREND_INTENTS
 
 logger = logging.getLogger("analysis")
 
@@ -50,12 +51,54 @@ def _diff_dicts(dict_a: Dict, dict_b: Dict, prefix: str = "") -> List[Dict[str, 
             changes.append({"status": "added", "key": full_key, "value": vb})
         elif key not in dict_b:
             changes.append({"status": "removed", "key": full_key, "value": va})
-        elif isinstance(va, dict) and isinstance(vb, dict):
-            changes.extend(_diff_dicts(va, vb, full_key))
-        elif va != vb:
-            changes.append(_diff_value(full_key, va, vb))
+        else:
+            changes.extend(_diff_any(full_key, va, vb))
 
     return changes
+
+
+def _item_key(item: Any) -> str:
+    """Stabile Identitaet eines Listeneintrags fuer den Diff (R9-06)."""
+    if isinstance(item, dict):
+        for key in ("id", "finding_id", "pattern_id", "symbol", "path", "name", "key"):
+            value = item.get(key)
+            if value not in (None, ""):
+                return f"{key}={value}"
+    return json.dumps(item, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _diff_lists(list_a: List, list_b: List, prefix: str) -> List[Dict[str, Any]]:
+    """Vergleicht zwei Listen elementweise.
+
+    R9-06: ``analysis_report`` liefert ``findings`` als **Liste**; der Diff
+    rief ``.keys()`` darauf und starb mit ``AttributeError: 'list' object has
+    no attribute 'keys'``. Eintraege werden ueber ``id``/``name``/... gepaart —
+    ein Index-Vergleich wuerde bei einem eingefuegten Befund alles danach als
+    geaendert melden.
+    """
+    by_a = {_item_key(item): item for item in list_a}
+    by_b = {_item_key(item): item for item in list_b}
+    changes: List[Dict[str, Any]] = []
+    for key in sorted(set(by_a) | set(by_b)):
+        full_key = f"{prefix}[{key}]"
+        if key not in by_a:
+            changes.append({"status": "added", "key": full_key, "value": by_b[key]})
+        elif key not in by_b:
+            changes.append({"status": "removed", "key": full_key, "value": by_a[key]})
+        else:
+            changes.extend(_diff_any(full_key, by_a[key], by_b[key]))
+    return changes
+
+
+def _diff_any(prefix: str, va: Any, vb: Any) -> List[Dict[str, Any]]:
+    """Dispatch auf Dict-, Listen- oder Skalar-Vergleich (R9-06)."""
+    if isinstance(va, dict) and isinstance(vb, dict):
+        return _diff_dicts(va, vb, prefix)
+    if isinstance(va, list) and isinstance(vb, list):
+        return _diff_lists(va, vb, prefix)
+    if va == vb:
+        return []
+    return [_diff_value(prefix, va, vb)]
 
 
 def _render_diff_text(result: Dict[str, Any]) -> str:
@@ -137,21 +180,17 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
             summary_a, summary_b, "summary"
         ))
 
-    # Findings vergleichen (für architecure/deadcode)
+    # Findings vergleichen (für architecure/deadcode/report)
     findings_a = report_a.get("findings", {}) or report_a.get("sections", {})
     findings_b = report_b.get("findings", {}) or report_b.get("sections", {})
     if findings_a or findings_b:
-        diff_result["changes"].extend(_diff_dicts(
-            findings_a, findings_b, "findings"
-        ))
+        diff_result["changes"].extend(_diff_any("findings", findings_a, findings_b))
 
     # Layers vergleichen (für inspect)
     layers_a = report_a.get("layers", {})
     layers_b = report_b.get("layers", {})
     if layers_a or layers_b:
-        diff_result["changes"].extend(_diff_dicts(
-            layers_a, layers_b, "layers"
-        ))
+        diff_result["changes"].extend(_diff_any("layers", layers_a, layers_b))
 
     # Alle anderen Top-Level Keys vergleichen (added/removed)
     compared_keys = {"tool", "path", "depth", "symbol", "summary", "findings", "sections", "layers"}
@@ -199,13 +238,7 @@ def analysis_diff_tool(args: dict, **kwargs) -> str:
 # ---------------------------------------------------------------------------
 
 
-_TREND_INTENTS: tuple[str, ...] = (
-    "", "code", "architecture", "deadcode", "report",
-    # M4-Review (0.6.33): diese Werte schreibt der Code selbst
-    # (analysis_core.py, intent_helpers.py). Sie fehlten hier und wurden von
-    # der neuen harten Ablehnung zementiert.
-    "db", "performance", "security", "bug", "web",
-)
+_TREND_INTENTS: tuple[str, ...] = TREND_INTENTS
 
 
 def _declared_intent(hit: Any) -> str:
