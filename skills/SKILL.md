@@ -1050,6 +1050,21 @@ Ein `pre_llm_call` Hook ersetzt 3 separate Hooks. Bei Keyword-Overlap gewinnt di
 | "scan auf security" | bug | bug priorisiert |
 | "sql query langsam" | db | db > code |
 
+## Bug-Hunt-Runden: erfassen und verifizieren
+
+* **Severity-Vokabular ist enger als der Report.** `bug_hunt_finding` akzeptiert nur
+  `P0..P3`/`INFO`; `P4` wird mit „Wertfehler: severity: 'P4' nicht erlaubt" abgelehnt.
+  P4-Befunde deshalb als `INFO` mit `[P4]` im Titel erfassen — Reports zählen P4 nur als
+  Altbestand (`severity_buckets`) mit.
+* **Proben-Env explizit setzen.** Die Shell exportiert `HERMES_HOME` und `SCOUT_DATA_DIR`
+  (Altlast). Jede Probe mit `env -u PYTHONPATH -u SCOUT_DATA_DIR PYTHONPATH=… SCOUT_DATA_DIR=$(mktemp -d)
+  HERMES_HOME=$(mktemp -d)` starten, sonst schreibt sie in den Live-Store und in die echte
+  fts5-Memory.
+* **Subagent-Befunde sind Selbstauskunft.** Vor dem Report jeden Reproducer erneut fahren
+  (Ausgabe muss identisch sein) und strukturelle Aussagen am Quelltext nachlesen; erst dann
+  Severity kalibrieren. In Runde 9 waren sechs gemeldete Kandidaten nach der Gegenprüfung
+  kein Befund.
+
 ## Deployment
 
 ```yaml
