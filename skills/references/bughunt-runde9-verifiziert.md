@@ -56,8 +56,9 @@ entgegen dem eigenen Docstring „tempfile + rename"), `:81-92` (`_next_custom_i
 In-Memory-Index), `:119-198` (Append ohne Dublettenprüfung).
 Verifikation: repro + code. 20 parallele Saves im **selben Prozess**: 11 ×
 `FileNotFoundError: custom_patterns.tmp -> custom_patterns.json`, 9 gespeicherte IDs mit nur
-7 eindeutigen, Datei 6 Einträge. Zwei Prozesse A/B erzeugen beide `CUSTOM_001`;
-nach Neustart zeigt `list_custom` B, `get_pattern` A, `delete` löscht beide Einträge.
+7 eindeutigen, Datei 6 Einträge. Zwei Prozesse A/B erzeugen beide `CUSTOM_001` (eigener Lauf,
+`verify_id2proc.sh`): Datei enthält `[('CUSTOM_001','Pattern B'), ('CUSTOM_001','Pattern A')]`,
+`list_custom` zeigt B, `get_pattern` liefert A, `delete` entfernt beide Einträge.
 Wirkung: Pattern-Verluste, doppelte IDs, falsche Scan-Muster trotz Anzeige.
 Fix: mkstemp + `os.replace` wie in der Session-Persistenz, ID-Allokation aus der Datei unter Lock.
 
