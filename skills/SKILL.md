@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.20
+version: 0.6.36
 author: agentiker
 tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
 related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
@@ -173,13 +173,25 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
 - **Ein unbekanntes Preset nennt die Alternativen.** `Unbekanntes Preset: …
   Verfuegbar: <Liste>` ist die schnellste Quelle fuer die richtige Schreibweise —
   nicht raten, die Antwort lesen.
-- **Die "aktive Session" im Prompt-Block ist die zuletzt benutzte, nicht deine.**
-  Vor dem ersten Finding das `project`-Feld pruefen (`op=start` nennt es); sonst
-  landen Befunde im Hunt eines fremden Plugins und der eigene Report bleibt leer.
+- **Die „aktive Session" im Prompt-Block ist seit 0.6.36 die Wahrheit von der Platte.**
+  Der Block liest die offenen Session-Dateien: bei genau einer offenen Session nennt er
+  sie als „Aktive Session" (plus Werkzeugzähler), bei mehreren listet er alle mit ID,
+  Projekt und offenen Findings und verlangt eine explizite `session_id`. Vorher stand
+  dort die zuletzt gestartete Session des Prozesses — im Gateway mit parallelen
+  Hermes-Sessions also oft eine fremde, und Befunde landeten im Hunt eines anderen
+  Projekts. Deshalb weiterhin: `session_id` in JEDEN Folgeaufruf, nie weglassen.
+- **`scan_notes` und `manual_scan_instructions` sind seit 0.6.36 getrennt.** Die
+  Lauf-Notizen („✅ 3 Treffer automatisch erfasst", „ℹ️ keine Treffer (grep)",
+  „⚠️ Timeout — KEINE Aussage") stehen in `scan_notes`; `manual_scan_instructions`
+  enthält nur noch echte Handlungsaufträge (🔧/❓). Bis 0.6.35 lagen beide in einer
+  Liste und `manual_count` zählte beides — eine Antwort konnte „3 manuelle Scans
+  nötig" melden, obwohl drei Läufe automatisch gelaufen waren.
 - **`op=history` mit `project` antwortet `0` auch dann korrekt, wenn Sessions
   existieren, die zu anderen Projekten gehoeren.** Bevor daraus ein History-Bug
   wird: `list_sessions()` im Frischprozess zaehlen und nach Projekt filtern. Eine
-  Null ist erst dann ein Befund, wenn der Store sie widerlegt.
+  Null ist erst dann ein Befund, wenn der Store sie widerlegt. `limit` wird seit
+  0.6.36 geprüft: `< 1` und Nicht-Zahlen sind ein Fehler (vorher `count: -5` und
+  ein Slice von hinten).
 - **Seit 0.6.13 gehoert der Titel zum Duplikat-Schluessel** (Datei + Zeile +
   Pattern + Titel, normalisiert). Ein identischer Titel an derselben Stelle
   speichert nichts und antwortet `created: false, duplicate: true` — Titel pro
@@ -254,18 +266,22 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   eigenem `path` ausschließen, statt sich auf die angezeigte Liste zu verlassen.
   Für einen vollständigen ID-Satz nicht iterativ filteren, sondern die Session-JSON
   lesen (siehe nächster Punkt).
-- **`op=triage` mit einer falschen ID scheitert STILL.** Die Antwort meldet
-  `status: ok` und `"updated": 0` — kein Fehler, keine Liste der unbekannten IDs.
-  Geratene oder aus dem Gedächtnis notierte IDs (z. B. `50dca29a`) laufen also ins
-  Leere, während man glaubt, neun Findings geschlossen zu haben. Nach JEDEM
-  `triage` `updated` gegen die Anzahl der übergebenen IDs prüfen; bei 0 die IDs
-  frisch holen.
+- **`op=triage` mit einer unbekannten ID ist seit 0.6.36 sichtbar.** Sind ALLE IDs
+  unbekannt, kommt ein Fehler („keine der IDs existiert in Session …"); bei
+  Teiltreffern steht `unknown_ids` plus `warning` in der Antwort. Bis 0.6.35 meldete
+  derselbe Fall `status: ok` mit `"updated": 0` — geratene IDs liefen still ins Leere.
+  Nach JEDEM `triage` `updated` gegen die übergebene Anzahl prüfen.
 - **Für Massen-Triage die Session-JSON direkt lesen, nicht die Listen-Ausgabe.**
   `~/.hermes/data/scout/bughunt/sessions/<session_id>.json`, Feld `findings`, je
   Eintrag `id`, `severity`, `file`, `line`, `pattern_id`. Mit Python nach Pfad
   filtern (`'/tests/' not in f['file']`) und die IDs sammeln — dann alle in EINEM
   `op=triage` schliessen. Vollständig, ohne Truncation und billiger als jede
   Tool-Ausgabe; die Session-ID steht in der Antwort von `op=start`.
+- **In eine geschlossene Session gehört kein Finding (seit 0.6.36).** `op=finding`
+  antwortet „Session … ist geschlossen (seit …). Neue Findings brauchen eine offene
+  Session" — vorher nahm das Tool den Befund an, der Report zählte ihn nie und
+  niemand sah ihn. Also erst `op=start` (der Aufräumer prüft beim Start zusätzlich
+  TTL/Anzahl), dann erfassen; `op=close` erst wenn die Runde wirklich fertig ist.
 - **Findings sofort mit `bug_hunt_finding` festhalten** (Severity, `file`,
   `line`, `description` — dort hinein gehoert der echte Code/Befehl; `evidence`
   ist seit 0.6.26 ein eigener Parameter und faellt nur ohne Angabe auf
@@ -285,8 +301,10 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Block sind das vier Fehlschläge. Gültige **Finding**-Kategorien: `admin-ui`,
   `code-quality`, `database`, `dependency`, `other`, `performance`, `react-next`,
   `security`, `testing`, `typescript` (= `core.FINDING_CATEGORIES`, auch das
-  Schema-Enum). Severity nur `P0`, `P1`, `P2`, `P3`, `INFO` — **ein P4 gibt es
-  nicht**, Härtung und Kosmetik laufen als `INFO`. `pattern action=list_categories`
+  Schema-Enum). Severity `P0`, `P1`, `P2`, `P3`, `INFO` — und seit 0.6.36 auch `P4`,
+  das der Handler auf `INFO` abbildet (`normalize_severity`); die Ablehnung davor war
+  ein Vertragsbruch, weil Schema und Reports P4 längst als Altbestand führen. Für die
+  Zählung bleibt `INFO` der Eimer, P4 steht als `[P4]` im Titel. `pattern action=list_categories`
   liefert dagegen die **Pattern**-Kategorien (`cpp`, `go`, `java`, `rust`, …) —
   die sind fuer Findings ungueltig. Die Kategorie des *Patterns*
   (S0xx → `security`) ist nicht die Kategorie des *Findings*: ein Logik- oder
@@ -1052,10 +1070,11 @@ Ein `pre_llm_call` Hook ersetzt 3 separate Hooks. Bei Keyword-Overlap gewinnt di
 
 ## Bug-Hunt-Runden: erfassen und verifizieren
 
-* **Severity-Vokabular ist enger als der Report.** `bug_hunt_finding` akzeptiert nur
-  `P0..P3`/`INFO`; `P4` wird mit „Wertfehler: severity: 'P4' nicht erlaubt" abgelehnt.
-  P4-Befunde deshalb als `INFO` mit `[P4]` im Titel erfassen — Reports zählen P4 nur als
-  Altbestand (`severity_buckets`) mit.
+* **Severity-Vokabular ist enger als der Report — aber P4 wird seit 0.6.36 angenommen.**
+  `bug_hunt_finding` akzeptiert `P0..P3`/`INFO` und bildet `P4` auf `INFO` ab; bis
+  0.6.35 kam „Wertfehler: severity: 'P4' nicht erlaubt", obwohl Reports P4 als
+  Altbestand zählen (`severity_buckets`). P4-Befunde deshalb weiterhin mit `[P4]` im
+  Titel erfassen — der Titel ist die einzige Spur, die die Stufe erhält.
 * **Proben-Env explizit setzen.** Die Shell exportiert `HERMES_HOME` und `SCOUT_DATA_DIR`
   (Altlast). Jede Probe mit `env -u PYTHONPATH -u SCOUT_DATA_DIR PYTHONPATH=… SCOUT_DATA_DIR=$(mktemp -d)
   HERMES_HOME=$(mktemp -d)` starten, sonst schreibt sie in den Live-Store und in die echte
