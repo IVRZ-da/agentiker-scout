@@ -1,0 +1,112 @@
+# Bug-Hunt Runde 9 — Scout-Plugin (v0.6.33)
+
+Datum: 2026-12-04 · Session `915bcc5f-b0a` · Basis-Commit `cf4f5ae` (v0.6.33)
+Basis-Linie: v0.6.29 (Runde 8 endete mit 0.6.33)
+
+## Ergebnis
+
+**38 Befunde: 12 × P2, 17 × P3, 9 × P4, kein P0/P1.** 6 Kandidaten geprüft und verworfen.
+Alle Befunde sind mit einem Reproducer im Frischprozess belegt und in der Session erfasst
+(12 P2 / 17 P3 / 9 INFO — das Tool-Schema kennt kein P4, die P4-Befunde sind als `[P4]` im
+Titel markiert).
+
+Begleitdokumente:
+* `bughunt-runde9-verifiziert.md` — je Befund Datei/Zeile, Root Cause, Belegart, Fix-Skizze
+* `bughunt-runde9-proben.md` — die 16 Live-Proben der Tool-Fläche
+
+## Vorgehen
+
+1. **Baseline** — 3400 passed, 41 skipped (`-p no:randomly`), Repo sauber.
+2. **Diff-Inventur** v0.6.29..HEAD: 34 Src-Dateien, +2201/−372, mit Regressionslandkarte
+   je Datei (Welle 1–4).
+3. **Live-Proben** im Frischprozess (isolierte `SCOUT_DATA_DIR`), 52 + 30 + 23 Aufrufe über den
+   echten Dispatcher: Grenzargumente, Pfad-Sicherheit, Nebenläufigkeit, Export-Ziele, Scanner.
+4. **Drei parallele Tiefenanalysen** (shared / bughunt-Kern / research+analysis+dispatcher),
+   jeder Befund nur mit Reproducer.
+5. **Konsolidierung** — jeder Kandidat wurde von mir gegengeprüft (Reproducer erneut ausgeführt,
+   strukturelle Aussagen am Quelltext nachgelesen), Severity neu kalibriert, Dubletten
+   zusammengeführt, 6 Kandidaten verworfen.
+
+## Schwerpunkte
+
+**Der Scan-Pfad ist der riskanteste Bereich.** Ein einzelner Glob mit kaputter Zeichenklasse
+(`[]`, `[z-a]`) läuft als `re.PatternError` ungefangen bis in das Tool und reißt den kompletten
+Lauf ab (R9-01) — betroffen sind `regex_batch`, `grep_batch` und `batch_grep_scans`. Dazu kommt,
+dass `invalid_glob` in der Status-Praezedenz unter `partial` fällt und `regex_batch` den Status
+gar nicht kennt (R9-19), die Vorab-Prüfung die Ausschlussliste ignoriert und dadurch jeder Lauf in
+einem Projekt mit `node_modules` „unvollständig" meldet (R9-20), und `regex_batch` Symlink-Ziele
+außerhalb der Projektwurzel mitzählt (R9-21).
+
+**Die Session-Persistenz hat zwei Identitätsprobleme.** `load_session` übernimmt die
+`session_id` aus dem Dateiinhalt statt aus dem Dateinamen; ein Aufruf unter der einen ID schreibt
+in die andere Datei und überschreibt dort das Projekt (R9-02). `list_sessions` sortiert nach
+Dateinamen (uuid4) und verletzt damit „neueste zuerst" — `history(limit=1)` liefert eine zufällige
+Session, der Kontext-Banner ebenso (R9-03). `delete` nimmt den Session-Lock nicht und kann von
+einem parallelen Save rückgängig gemacht werden (R9-13). Der Custom-Pattern-Store ist schon
+innerhalb eines Prozesses nicht parallelfest: 20 Saves erzeugen 11 `FileNotFoundError` und
+doppelte `CUSTOM_001` (R9-04).
+
+**Die Analyse-Schicht ist gegen die eigenen Ausgaben blind.** `analysis_trend` weist im Schema
+genau die Intents ab, die der eigene Code schreibt (R9-05); `analysis_diff` stürzt an der
+`findings`-Liste des eigenen Reports ab (R9-06) und akzeptiert über den Dispatcher keinen
+JSON-String, obwohl die Handler genau dafür gebaut sind (R9-07); `analysis_graph` erkennt keine
+der realen code_intel-Formen (R9-08); die Analysis→BugHunt-Brücke erzeugt wegen
+`severity="high"` und fehlender `session_id` **nie** ein Finding und verschluckt die Fehlerantwort
+(R9-09); `_parallel_dispatch` meldet Totalausfall als `ok` mit vier leeren Sektionen (R9-11).
+
+**Forschung.** `research_update(append)` normalisiert `sources`/`relevance` nicht und persistiert
+einen String als 17 Ein-Buchstaben-Quellen (R9-10); ein fehlender Plan lässt den Tracker als
+Phantom stehen und der Banner lügt über einen Neustart hinweg (R9-22).
+
+**Neu in dieser Runde (aus den Live-Proben):** die Framework-Erkennung meldet für das eigene Repo
+`backend: fastapi`, weil der Marker `("**/*.py", "from fastapi import")` String-Literale in
+`tests/` und die eigene Markertabelle trifft — der Scan wählt danach das falsche Pattern-Set
+(R9-12).
+
+## Empfohlene Fix-Wellen
+
+| Welle | Inhalt | Befunde |
+|---|---|---|
+| 1 — Scan-Robustheit | `_glob_is_valid` über `re.compile`, `re.error` in allen drei Engines fangen, `invalid_glob`-Praezedenz, Ausschlussliste in der Vorab-Prüfung, Symlink-Filter in `regex_batch` | R9-01, R9-19, R9-20, R9-21 |
+| 2 — Persistenz | `session_id = path.stem` nach `from_dict`, Sortierung nach `started_at`, Delete unter Lock, mkstemp + Datei-Lock für Custom-Patterns, Kategorie-Index konsistent | R9-02, R9-03, R9-04, R9-13, R9-16 |
+| 3 — Analyse-Verträge | Enum aus `_TREND_INTENTS`, Report-Parameter `["object","string"]`, Listen-Diff, Dict-Formen für Graph, Severity-Abbildung + `session_id` in der BugHunt-Brücke, `_parallel_dispatch` mit `format="json"` und ehrlichem `sections_completed` | R9-05, R9-06, R9-07, R9-08, R9-09, R9-11 |
+| 4 — Datenintegrität | Sources-Normalisierung im Append-Pfad, Tracker-Reset in allen frühen Returns, Schedule beim Delete entfernen, `_payload_defect`/`from_dict` härten, Pattern-Datei-Backup | R9-10, R9-22, R9-26, R9-15, R9-17 |
+| 5 — Kleinkram | `limit`-Untergrenze, geschlossene Session, `package.json`-Fehler in `errors`, P4-Punkte | R9-27, R9-28, R9-29, R9-14, R9-18, R9-23, R9-24, R9-25, R9-30..R9-38 |
+
+## Positiv bestätigt (keine Regression aus 0.6.30–0.6.33)
+
+* Session-Schreibpfad atomar (mkstemp + fsync + `os.replace`) und gelockt; ein unlesbarer Stand
+  wird nicht überschrieben.
+* Delete-Pfadschutz: `..`, absolute Pfade, Symlink nach außen werden abgelehnt, unlesbare Dateien
+  sind löschbar.
+* Finding-Dubletten: `created:false`, `duplicate:true`, `total_findings` unverändert,
+  uuid4-IDs — das frühere stille Verwerfen ist weg.
+* 4 × 20 parallele Writes auf eine Session: alle 80 Findings angekommen.
+* `is_error_result`-Präzedenz in 27/27 Fällen; `usage.py` normalisiert alle 51 Legacy-Namen.
+* Registry 51/51 deckungsgleich (Namen, Handler, Schemata), `_error` trägt `message == error`.
+* `analysis_watch action=list|remove`, `analysis_diff.format`, fetcher-`statusCode`,
+  `_write_json` (Modus, Symlink, NaN), `research_save`-Normalisierung.
+
+## Verworfen (geprüft, kein Befund)
+
+`DependencyVersionScanner.scan(str)` (nur Docstring-Nit, kein Produktionspfad) ·
+`scan` auf totem Pfad mit `status=ok` (trägt `incomplete:true` + `scan_status`) ·
+Finding-Dublette (korrekt) · `validate_path`-`../` (falsch, beide erkennen es) ·
+`bughunt_scanrunner`-Extractoren gegen `None` (nicht reproduziert) ·
+`save_custom_pattern` mit unbekannten Keys (im Schema nicht auslösbar).
+
+## Reproducer
+
+Alle Skripte liegen unter `/home/jo/.hermes/cache/scratch/r9/` (`r9_probe.py`,
+`probe_sessions.py`, `probe_patterns_threads.py`, `repro_all.py`, `probe*.py`, `verify*.py`).
+Aufrufmuster:
+
+```bash
+cd /home/jo/dev/plugins/scout
+env -u PYTHONPATH -u SCOUT_DATA_DIR PYTHONPATH=/home/jo/dev/plugins \
+  SCOUT_DATA_DIR=$(mktemp -d) HERMES_HOME=$(mktemp -d) \
+  ~/.hermes/hermes-agent/venv/bin/python3 <script>
+```
+
+`HERMES_HOME`/`SCOUT_DATA_DIR` müssen explizit gesetzt werden: die Shell exportiert hier noch
+Altlasten, sonst schreiben Proben in den Live-Store.
