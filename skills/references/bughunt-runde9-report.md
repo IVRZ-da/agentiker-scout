@@ -133,6 +133,28 @@ gesetzt (28 offen).
 
 Suite: 3429 passed, 41 skipped; Pre-Commit 14/14 gruen (Coverage-Gate ≥ 69 %); live auf 0.6.34.
 
+## Fix-Status Welle 3 (0.6.35, 2026-12-04)
+
+Analyse-Vertraege und Detektor: acht weitere Befunde geschlossen (`0874637`, Tag `v0.6.35`),
+live deployt. Damit sind 18 von 39 Befunden `fixed`.
+
+| Befund | Fix | Beleg |
+|---|---|---|
+| R9-05 | `TREND_INTENTS` als einzige Quelle; `schemas.py` setzt das Enum daraus | `tests/test_r9_analysis_contracts.py::TestTrendIntentEnum` |
+| R9-06 | `_diff_any`/`_diff_lists` (Listen elementweise, Paarung ueber `id`) | `::TestDiffListReports` |
+| R9-07 | `[\"object\",\"string\"]` fuer `report_a/b/report`; Typ-Pruefung kennt Unions | `::TestReportStringAccepted` |
+| R9-08 | `edges`/`cycles`/`mermaid` der code_intel-Formen, Knoten-IDs bereinigt | `::TestGraphForms` |
+| R9-09 | Severity-Mapping, Session-Aufloesung je Projekt, Felder gefuellt, Fehler im Report | `::TestAnalysisToBugHunt` |
+| R9-10 | `_normalize_tags`/`_as_relevance` auch im Append-Pfad | `::TestResearchAppend` |
+| R9-11 | `_parallel_dispatch` via `_call_tool`, `<key>_error`, `dispatch_error`, `summary.degraded` | `::TestParallelDispatch` |
+| R9-12 | Fixture-Verzeichnisse + Detektor-Tabelle ausgenommen, Marker nur am Zeilenanfang | `::TestFrameworkDetector` |
+
+Suite: 3459 passed, 41 skipped; Pre-Commit 14/14 gruen; Schema-Budget 17.964/18.000 Zeichen
+(Beschreibungen im Analyse-Schema gekuerzt, damit das groessere Intent-Enum hineinpasst).
+
+**Offen (21):** R9-40 (Tracker-Leak, P2), R9-13/14/15/18/22…29 (Datenintegritaet/Kleinkram),
+R9-30…R9-38 (P4).
+
 **Nachtrag R9-40 (P2, nach dem Fix-Lauf beobachtet):** `bughunt.core.tracking` haelt den
 Tracker als prozessweites Singleton (`tracking.py:68`). Der Gateway bedient alle parallelen
 Hermes-Sessions in einem Prozess, deshalb ueberschreibt `bug_hunt_start` der einen Session die
