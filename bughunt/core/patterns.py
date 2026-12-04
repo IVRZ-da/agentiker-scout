@@ -1,11 +1,15 @@
 """Pattern CRUD — custom pattern persistence and built-in pattern library."""
 
+import fcntl
 import hashlib
 import json
 import logging
+import os
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from scout.bughunt import bughunt_patterns as bp
 from scout.bughunt.core.model import (
@@ -59,13 +63,50 @@ def _ensure_dirs() -> None:
 
 
 def _atomic_write_json(path: Path, data: list) -> None:
-    """Atomischer JSON-Write via tempfile + rename."""
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    tmp.replace(path)
+    """Atomischer JSON-Write via mkstemp + rename.
+
+    R9-04: Der feste Pfad ``<datei>.tmp`` war der Grund, warum parallele Saves
+    kollidierten — zwei Schreiber benannten das Tempfile des anderen weg
+    (11 von 20 Saves scheiterten mit FileNotFoundError). ``mkstemp`` vergibt
+    einen eindeutigen Namen; ``os.replace`` bleibt atomar.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+@contextmanager
+def _patterns_lock() -> Iterator[None]:
+    """Exklusiver Datei-Lock fuer den Custom-Pattern-Store (R9-04).
+
+    Ohne ihn lasen parallele Schreiber denselben Stand, vergaben beide
+    ``CUSTOM_001`` und der letzte gewann — die Datei enthielt danach zwei
+    Eintraege mit derselben ID.
+    """
+    _ensure_dirs()
+    lock_path = CUSTOM_PATTERNS_FILE.with_suffix(".lock")
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 # ======================================================================
@@ -78,10 +119,18 @@ def _pattern_hash(name: str, scan_query: str) -> str:
     return hashlib.md5(f"{name}::{scan_query}".encode()).hexdigest()
 
 
-def _next_custom_id() -> str:
-    """Auto-ID: höchste existierende CUSTOM_XXX + 1."""
+def _next_custom_id(existing: Optional[list[dict]] = None) -> str:
+    """Auto-ID: hoechste existierende CUSTOM_XXX + 1.
+
+    R9-04: Grundlage ist der **Dateistand** (plus Speicher), nicht nur der
+    Speicher. Zwei Prozesse vergaben sonst beide ``CUSTOM_001``; nach einem
+    Neustart war die Datei die einzige Wahrheit.
+    """
     highest = 0
-    for pid in PATTERNS_BY_ID:
+    ids = set(PATTERNS_BY_ID)
+    if existing:
+        ids |= {str(entry.get("pattern_id", "")) for entry in existing}
+    for pid in ids:
         if pid.startswith(CUSTOM_PREFIX):
             try:
                 num = int(pid[len(CUSTOM_PREFIX) :])
@@ -120,9 +169,10 @@ def save_custom_pattern(pattern_data: dict) -> str:
     """Neues Custom Pattern speichern oder existierendes updaten.
 
     Deduplizierung: name + scan_query (via Hash).
-    Auto-ID: CUSTOM_001, CUSTOM_002, ...
+    Auto-ID: CUSTOM_001, CUSTOM_002, ... — aus dem Dateistand.
     Max 500 Custom Patterns.
-    Atomischer Write via tempfile + rename.
+    Der Lese-Aendere-Schreibe-Lauf liegt unter :func:`_patterns_lock`
+    (R9-04), der Write laeuft ueber ``mkstemp`` + ``os.replace``.
 
     Returns:
         pattern_id (neu oder existierend)
@@ -138,64 +188,91 @@ def save_custom_pattern(pattern_data: dict) -> str:
     scan_query = pattern_data.get("scan_query", "").strip()
     new_hash = _pattern_hash(name, scan_query)
 
-    # Bestehende Patterns laden
-    existing = _load_custom_patterns_raw()
+    with _patterns_lock():
+        # Bestehende Patterns laden (innerhalb des Locks: der Stand, der
+        # gleich ueberschrieben wird)
+        existing = _load_custom_patterns_raw()
 
-    # Deduplizierung: Prüfen ob name+scan_query bereits existiert
-    for i, ep in enumerate(existing):
-        ep_hash = _pattern_hash(
-            ep.get("name", ""),
-            ep.get("scan_query", ""),
-        )
-        if ep_hash == new_hash:
-            # Update existierendes Pattern
-            pid = ep["pattern_id"]
-            for k, v in pattern_data.items():
-                if k not in ("pattern_id", "created_at", "source"):
-                    ep[k] = v
-            ep["updated_at"] = datetime.now(timezone.utc).isoformat()
-            _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
+        # Deduplizierung: Prüfen ob name+scan_query bereits existiert
+        for ep in existing:
+            ep_hash = _pattern_hash(
+                ep.get("name", ""),
+                ep.get("scan_query", ""),
+            )
+            if ep_hash == new_hash:
+                # Update existierendes Pattern
+                pid = ep["pattern_id"]
+                old_category = str(ep.get("category") or "other")
+                for k, v in pattern_data.items():
+                    if k not in ("pattern_id", "created_at", "source"):
+                        ep[k] = v
+                ep["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
+                # R9-16: ein Kategorie-Wechsel muss den Index mitziehen,
+                # sonst steht das Pattern weiter unter der alten Kategorie.
+                _update_custom_pattern_in_memory(ep, old_category)
+                return pid
 
-            # In-Memory-Patterns updaten
-            if pid in PATTERNS_BY_ID:
-                old_p = PATTERNS_BY_ID[pid]
-                for k, v in ep.items():
-                    setattr(old_p, k, v) if hasattr(old_p, k) else None
-            return pid
+        # Neues Pattern
+        if len(existing) >= MAX_CUSTOM_PATTERNS:
+            raise ValueError(f"Maximum von {MAX_CUSTOM_PATTERNS} Custom Patterns erreicht")
 
-    # Neues Pattern
-    if len(existing) >= MAX_CUSTOM_PATTERNS:
-        raise ValueError(f"Maximum von {MAX_CUSTOM_PATTERNS} Custom Patterns erreicht")
+        pid = _next_custom_id(existing)
+        now = datetime.now(timezone.utc).isoformat()
+        entry = {
+            "pattern_id": pid,
+            "name": name,
+            "category": pattern_data.get("category", "other"),
+            "severity": pattern_data.get("severity", "P2").upper(),
+            "description": pattern_data.get("description", ""),
+            "scan_type": pattern_data.get("scan_type", ""),
+            "scan_query": scan_query,
+            "scan_file_glob": pattern_data.get("scan_file_glob", ""),
+            "scan_language": pattern_data.get("scan_language", ""),
+            "fix_description": pattern_data.get("fix_description", ""),
+            "false_positive_notes": pattern_data.get("false_positive_notes", ""),
+            "source": "custom",
+            "source_session": pattern_data.get("source_session", ""),
+            "source_project": pattern_data.get("source_project", ""),
+            "source_finding_id": pattern_data.get("source_finding_id", ""),
+            "match_count": pattern_data.get("match_count", 0),
+            "tags": pattern_data.get("tags", []),
+            "created_at": now,
+            "updated_at": now,
+        }
+        existing.append(entry)
+        _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
 
-    pid = _next_custom_id()
-    now = datetime.now(timezone.utc).isoformat()
-    entry = {
-        "pattern_id": pid,
-        "name": name,
-        "category": pattern_data.get("category", "other"),
-        "severity": pattern_data.get("severity", "P2").upper(),
-        "description": pattern_data.get("description", ""),
-        "scan_type": pattern_data.get("scan_type", ""),
-        "scan_query": scan_query,
-        "scan_file_glob": pattern_data.get("scan_file_glob", ""),
-        "scan_language": pattern_data.get("scan_language", ""),
-        "fix_description": pattern_data.get("fix_description", ""),
-        "false_positive_notes": pattern_data.get("false_positive_notes", ""),
-        "source": "custom",
-        "source_session": pattern_data.get("source_session", ""),
-        "source_project": pattern_data.get("source_project", ""),
-        "source_finding_id": pattern_data.get("source_finding_id", ""),
-        "match_count": pattern_data.get("match_count", 0),
-        "tags": pattern_data.get("tags", []),
-        "created_at": now,
-        "updated_at": now,
-    }
-    existing.append(entry)
-    _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
+        # In init_patterns-merged Version synchron halten
+        _sync_custom_pattern_to_memory(entry)
+        return pid
 
-    # In init_patterns-merged Version synchron halten
-    _sync_custom_pattern_to_memory(entry)
-    return pid
+
+def _update_custom_pattern_in_memory(entry: dict, old_category: str) -> None:
+    """Bestehendes Pattern im Speicher aktualisieren (R9-16).
+
+    Setzt die Felder am vorhandenen Objekt und haengt es in die Kategorieliste
+    der **neuen** Kategorie um. Vorher blieb es unter der alten stehen und
+    ``list_categories`` zeigte die falsche Zuordnung.
+    """
+    pid = str(entry.get("pattern_id", ""))
+    pattern = PATTERNS_BY_ID.get(pid)
+    if pattern is None:
+        _sync_custom_pattern_to_memory(entry)
+        return
+    for key, value in entry.items():
+        if key != "pattern_id" and hasattr(pattern, key):
+            setattr(pattern, key, value)
+    new_category = str(entry.get("category") or "other")
+    if new_category == old_category:
+        return
+    for cat in list(PATTERNS_BY_CATEGORY.keys()):
+        PATTERNS_BY_CATEGORY[cat] = [
+            item for item in PATTERNS_BY_CATEGORY[cat]
+            if getattr(item, "pattern_id", "") != pid
+        ]
+    for cat in {new_category, "custom"}:
+        PATTERNS_BY_CATEGORY.setdefault(cat, []).append(pattern)
 
 
 def _sync_custom_pattern_to_memory(entry: dict) -> None:
@@ -235,24 +312,36 @@ def _dict_to_pattern(d: dict) -> object:
     return _P(**d)
 
 
+def _backup_corrupt_patterns() -> None:
+    """Kaputte Store-Datei weglegen, statt sie still zu ueberschreiben (R9-17)."""
+    try:
+        backup = CUSTOM_PATTERNS_FILE.with_suffix(".json.bak")
+        CUSTOM_PATTERNS_FILE.replace(backup)
+    except OSError:
+        pass
+
+
 def _load_custom_patterns_raw() -> list[dict]:
-    """Raw aus JSON-Datei laden (als list[dict])."""
+    """Raw aus JSON-Datei laden (als list[dict]).
+
+    R9-17: Nicht-UTF-8 und ein gueltiges JSON, das kein Array ist, galten
+    vorher als "keine Patterns" — der naechste Save ueberschrieb die Datei
+    ohne Backup. Beides wird jetzt wie eine Korruption behandelt.
+    """
     if not CUSTOM_PATTERNS_FILE.exists():
         return []
     try:
         data = json.loads(CUSTOM_PATTERNS_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return data
-        return []
-    except (json.JSONDecodeError, OSError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
         logger.warning("Custom patterns file corrupted, starting fresh: %s", e)
-        # Backup der korrupten Datei
-        try:
-            backup = CUSTOM_PATTERNS_FILE.with_suffix(".json.bak")
-            CUSTOM_PATTERNS_FILE.rename(backup)
-        except OSError:
-            pass
+        _backup_corrupt_patterns()
         return []
+    if isinstance(data, list):
+        return data
+    logger.warning("Custom patterns file enthaelt kein Array (%s) — Backup angelegt",
+                   type(data).__name__)
+    _backup_corrupt_patterns()
+    return []
 
 
 def load_custom_patterns() -> list[dict]:
@@ -277,13 +366,16 @@ def delete_custom_pattern(pattern_id: str) -> bool:
             f"Nur {CUSTOM_PREFIX}XXX Patterns sind löschbar."
         )
 
-    existing = _load_custom_patterns_raw()
-    before = len(existing)
-    existing = [e for e in existing if e.get("pattern_id") != pattern_id]
-    if len(existing) == before:
-        return False  # Nicht gefunden
+    with _patterns_lock():
+        # R9-04: unter dem Lock laden — der Stand von vorhin konnte von einem
+        # parallelen Save ueberholt worden sein.
+        existing = _load_custom_patterns_raw()
+        before = len(existing)
+        existing = [e for e in existing if e.get("pattern_id") != pattern_id]
+        if len(existing) == before:
+            return False  # Nicht gefunden
 
-    _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
+        _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
 
     # Aus In-Memory entfernen
     PATTERNS_BY_ID.pop(pattern_id, None)
@@ -338,9 +430,13 @@ def init_patterns() -> None:
         import bughunt_patterns as bp2  # pytest (top-level Import)
 
     PATTERNS_BY_ID.clear()
-    PATTERNS_BY_ID.update(bp2.PATTERNS_BY_ID)
+    PATTERNS_BY_ID.update(dict(bp2.PATTERNS_BY_ID))
     PATTERNS_BY_CATEGORY.clear()
-    PATTERNS_BY_CATEGORY.update(bp2.PATTERNS_BY_CATEGORY)
+    # R9-16: Listen kopieren. ``update`` teilte die Listenobjekte mit
+    # ``bughunt_patterns`` — ein Delete/Custom-Sync mutierte damit den
+    # Built-in-Index, und die ID geisterte nach einem Re-Init weiter.
+    PATTERNS_BY_CATEGORY.update({cat: list(items)
+                                 for cat, items in bp2.PATTERNS_BY_CATEGORY.items()})
     ALL_PATTERNS.clear()
     ALL_PATTERNS.extend(bp2.ALL_PATTERNS)
 

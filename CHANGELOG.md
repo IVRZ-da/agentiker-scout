@@ -1,5 +1,71 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.34] — 2026-12-04
+
+### Welle 1 — Scan-Robustheit (R9-01, R9-19, R9-20, R9-21)
+
+**R9-01 — ein kaputter Glob killt den Lauf nicht mehr.** `_glob_is_valid`
+pruefte nur die Klammer-Bilanz; `[]` und `[z-a]` sind bilanzlos gueltig und
+warfen erst in `_glob_regex` ein `re.error`. Der lief aus `regex_batch`,
+`grep_batch` und damit aus `batch_grep_scans` heraus. Jetzt uebersetzt die
+Validierung den Glob selbst, `_glob_match` faengt `re.error` als Notnetz, und
+ein ungueltiger Glob wird wie bisher behandelt: Filter faellt weg, Status
+`invalid_glob`, Treffer bleiben.
+
+**R9-19 — `invalid_glob` bleibt `invalid_glob`.** Neue Rangfolge
+`_STATUS_PRECEDENCE` + `_set_status`: `partial`/`timeout` ueberschreiben den
+Glob-Status nicht mehr (Vertrag R5-10). `regex_batch` kennt den Status jetzt
+auch, statt bei `[a-` stumm 0 Treffer zu melden.
+
+**R9-20 — die Vorab-Pruefung kennt die Ausschluesse.** `_scan_unreadable` lief
+ueber `node_modules` und `--exclude`-Dateien und erzeugte dauerhaft `partial`,
+obwohl grep sie nie oeffnet. Der Walk benutzt jetzt dieselben Praedikate
+(`is_excluded_dir`, `is_excluded_file`).
+
+**R9-21 — kein Fund hinter einem Symlink nach draussen.** `regex_batch` las das
+Ziel und meldete es als Projektfund; jetzt gilt dieselbe Grenze wie in
+`grep_batch` (R7-05), inklusive `skipped_outside:<n>`, wenn die Liste sonst
+leer bliebe.
+
+### Welle 2 — Persistenz (R9-02, R9-03, R9-04, R9-13, R9-16, R9-17)
+
+**R9-02 — die Session-Identitaet ist der Dateiname.** `load_session` uebernahm
+`session_id` aus dem Inhalt; eine kopierte Datei `A.json` schrieb beim Speichern
+in die fremde Session und ueberschrieb dort Projekt und Findings.
+`load_session` setzt die ID jetzt auf `path.stem` (mit Warnung bei Abweichung),
+`save_session` stellt sie nach dem Merge wieder her, `list_sessions` nimmt sie
+aus dem Dateinamen.
+
+**R9-03 — `list_sessions` sortiert nach Zeit.** Bisher nach Dateiname (uuid4) —
+`history(limit=1)` lieferte eine zufaellige Session und der Kontext-Banner auch.
+Sortierschluessel ist `started_at`, ohne Feld die mtime (gleiches ISO-Format).
+
+**R9-04 — Custom-Pattern-Store ist parallelfest.** Fester `.tmp`-Pfad, keine
+Sperre, IDs aus dem Speicher: 20 parallele Saves ergaben 11
+`FileNotFoundError` und 9 IDs mit 7 Unikaten, zwei Prozesse beide
+`CUSTOM_001`. Jetzt `mkstemp` + `os.replace`, ein `flock` um den
+Lese-Aendere-Schreibe-Lauf und `_next_custom_id` aus dem Dateistand.
+
+**R9-13 — `delete` nimmt den Session-Lock.** Ein paralleler Save legte die
+geloeschte Datei per `os.replace` wieder an — „geloescht" war keine Zusage.
+Delete laeuft jetzt unter `_session_lock`.
+
+**R9-16 — Kategorie-Index bleibt konsistent.** Ein Kategorie-Wechsel beim
+Update haengte das Pattern nicht um; `init_patterns` teilte die Listenobjekte
+mit `bughunt_patterns`, sodass Loeschen den Built-in-Index mutierte und die ID
+nach einem Re-Init weiter geisterte. Jetzt `_update_custom_pattern_in_memory`
+und Listenkopien.
+
+**R9-17 — kaputte `custom_patterns.json` wird gesichert.** Nicht-UTF-8
+(`UnicodeDecodeError` lief aus dem Tool) und gueltiges JSON, das kein Array
+ist, gelten jetzt als Korruption und werden als `.json.bak` weggelegt, statt
+beim naechsten Save ohne Backup ueberschrieben zu werden.
+
+**Tests.** Neu: `tests/test_r9_scan_robustness.py` (16),
+`tests/test_r9_persistence.py` (13). Zwei Alt-Tests pinnten das alte Verhalten
+und wurden auf den neuen Vertrag gezogen (`test_graceful_with_extra_keys`,
+`test_returns_sorted_newest_first`). Suite: 3429 passed, 41 skipped.
+
 ## [0.6.33] — 2026-12-04
 
 ### Welle 4 — die fünf Review-Restrisiken, plus vier Must-fix aus dem Review

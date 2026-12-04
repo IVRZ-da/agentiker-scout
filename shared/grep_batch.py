@@ -17,7 +17,11 @@ import re
 import subprocess
 from functools import lru_cache
 
-from scout.shared.scan_paths import build_exclude_flags
+from scout.shared.scan_paths import (
+    build_exclude_flags,
+    is_excluded_dir,
+    is_excluded_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -122,12 +126,17 @@ def _glob_regex(glob: str) -> re.Pattern[str]:
 
 
 def _glob_is_valid(glob: str) -> bool:
-    """True, wenn ``[``/``{`` im Glob geschlossen sind (R4-03).
+    """True, wenn ``[``/``{`` im Glob geschlossen sind **und** er kompiliert.
 
     ``[a-`` ist kein Filter, sondern ein Tippfehler: der Glob wurde bisher zum
     Literal escaped und traf nie eine Datei — der Lauf meldete ``0 Treffer``
     ohne Status. Unvollstaendige Globs werden jetzt ignoriert und als
     ``invalid_glob`` gemeldet, statt die Trefferliste still zu leeren.
+
+    R9-01/R9-19: Die Klammer-Bilanz allein reicht nicht. ``[]`` ist bilanzlos
+    gueltig, ``[z-a]`` ebenso — beide werfen erst beim Uebersetzen einen
+    ``re.error``, und der riss bisher den ganzen Scan ab. Deshalb wird hier
+    derselbe Weg gegangen wie spaeter beim Filtern (``_glob_regex``).
     """
     depth_sq = depth_br = 0
     for char in glob:
@@ -139,7 +148,37 @@ def _glob_is_valid(glob: str) -> bool:
             depth_br += 1
         elif char == "}":
             depth_br = max(0, depth_br - 1)
-    return depth_sq == 0 and depth_br == 0
+    if depth_sq != 0 or depth_br != 0:
+        return False
+    try:
+        _glob_regex(glob)
+    except re.error:
+        return False
+    return True
+
+
+#: Rang der Statuswerte, hoeher gewinnt (R9-19). ``invalid_glob`` beschreibt
+#: die Konfiguration des Laufs, nicht seine Vollstaendigkeit — er darf von
+#: ``partial``/``timeout`` nicht ueberschrieben werden (Vertrag R5-10).
+_STATUS_PRECEDENCE: dict[str, int] = {
+    "invalid_glob": 100,
+    "missing_path": 95,
+    "unreadable": 95,
+    "invalid_pattern": 90,
+    "error": 80,
+    "timeout": 70,
+    "partial": 60,
+}
+
+
+def _set_status(status: dict[str, str] | None, pattern_id: str, value: str) -> None:
+    """Status setzen, ohne einen aussagekraeftigeren zu ueberschreiben."""
+    if status is None:
+        return
+    current = status.get(pattern_id)
+    if current and _STATUS_PRECEDENCE.get(current, 50) > _STATUS_PRECEDENCE.get(value, 50):
+        return
+    status[pattern_id] = value
 
 
 def _glob_match(path: str, root: str, glob: str) -> bool:
@@ -157,7 +196,15 @@ def _glob_match(path: str, root: str, glob: str) -> bool:
         # Ausserhalb der Projektwurzel: ein Basename-Glob wuerde hier sonst
         # fremde Pfade akzeptieren.
         return False
-    return _glob_regex(glob).match(rel) is not None
+    try:
+        regex = _glob_regex(glob)
+    except re.error:
+        # R9-01: ein Glob, den ``_glob_is_valid`` nicht kennt (Aufruf ueber
+        # ``_glob_match`` direkt), darf den Lauf nicht toeten. Kein Filter ist
+        # die dokumentierte Bedeutung von ``invalid_glob`` — Treffer behalten.
+        logger.warning("Glob %r ist kein gueltiger Filter — ignoriert", glob)
+        return True
+    return regex.match(rel) is not None
 
 
 _GREP_LINE = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<content>.*)$")
@@ -370,8 +417,17 @@ def _scan_unreadable(root: str) -> list[tuple[str, bool]]:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
+                    # R9-20: grep ueberspringt diese Verzeichnisse per
+                    # ``--exclude-dir``. Was grep nie oeffnet, darf hier keine
+                    # Luecke erzeugen — sonst meldet jeder Lauf in einem
+                    # Projekt mit node_modules dauerhaft ``partial``.
+                    if is_excluded_dir(entry.name):
+                        continue
                     stack.append(entry.path)
                 elif entry.is_file(follow_symlinks=False):
+                    # R9-20: dito fuer ``--exclude`` (*.min.js, Lockfiles, ...).
+                    if is_excluded_file(entry.name):
+                        continue
                     if not os.access(entry.path, os.R_OK):
                         gaps.append((entry.path, False))
             except OSError:
@@ -593,7 +649,7 @@ def grep_batch(
             # R5-10: der Filter faellt damit weg — das ist ein Hinweis an den
             # Aufrufer (Ganzbaum-Scan), kein Freibrief fuer "vollstaendig".
             if status is not None:
-                status[pattern_id] = "invalid_glob"
+                _set_status(status, pattern_id, "invalid_glob")
             if unfiltered is not None:
                 unfiltered[pattern_id] = True
             pattern = {**pattern, "scan_file_glob": ""}
@@ -636,16 +692,14 @@ def grep_batch(
     if not os.path.isdir(project_root) and not single_file:
         logger.warning("grep batch: Projektpfad existiert nicht: %s", project_root)
         for pattern in usable + pcre:
-            if status is not None:
-                status[pattern["pattern_id"]] = "missing_path"
+            _set_status(status, pattern["pattern_id"], "missing_path")
         return results
     if not os.access(project_root, os.R_OK):
         # C5: chmod 000 lieferte rc=2 mit leerem stdout -> "Syntaxfehler" ->
         # "Keine Treffer". Ein unlesbares Verzeichnis ist ein Fehler, kein Befund.
         logger.warning("grep batch: Projektpfad nicht lesbar: %s", project_root)
         for pattern in usable + pcre:
-            if status is not None:
-                status[pattern["pattern_id"]] = "unreadable"
+            _set_status(status, pattern["pattern_id"], "unreadable")
         return results
 
     if pcre:
@@ -758,7 +812,7 @@ def grep_batch(
                 logger.debug("grep Einzellauf %s: -F-Fallback gescheitert",
                              pattern["pattern_id"])
                 if status is not None:
-                    status[pattern["pattern_id"]] = "error"
+                    _set_status(status, pattern["pattern_id"], "error")
                 return
         logger.debug("grep Einzellauf %s: %d Zeilen", pattern["pattern_id"], len(lines))
         # Kein re-Nachfilter: grep hat dieses Muster allein ausgewertet, die
@@ -798,16 +852,16 @@ def grep_batch(
             if reason in ("timeout", "error"):
                 # C4: Timeout/Fehler ist kein "nichts gefunden" — nach oben melden.
                 for pattern in chunk:
-                    if status is not None:
-                        status[pattern["pattern_id"]] = reason
+                    _set_status(status, pattern["pattern_id"], reason)
             else:
                 # C-01: "partial" ebenso; die Treffer des Chunks bleiben gueltig.
                 affected = gap_ids or (
                     {p["pattern_id"] for p in chunk} if reason == "partial" else set()
                 )
                 for pattern_id in affected:
-                    if status is not None:
-                        status[pattern_id] = "partial"
+                    # R9-19: ``partial`` darf ein ``invalid_glob`` nicht
+                    # ueberschreiben — der Glob galt fuer den ganzen Lauf nicht.
+                    _set_status(status, pattern_id, "partial")
                 gap_ids = affected
             if reason in ("timeout", "error", "partial") or gap_ids:
                 logger.debug("grep batch %s (chunk %d, %d Zeilen)",

@@ -157,15 +157,19 @@ class TestLoadSession:
         assert result is None
 
     def test_graceful_with_extra_keys(self, tmp_sessions: Path) -> None:
-        """from_dict ist tolerant gegenüber unbekannten/fehlenden Keys."""
+        """from_dict ist tolerant gegenüber unbekannten/fehlenden Keys.
+
+        R9-02: die Identität kommt aus dem Dateinamen. Vorher gewann
+        ``session_id`` aus dem Inhalt — eine kopierte Datei schrieb danach in
+        die fremde Session.
+        """
         (tmp_sessions / "extra.json").write_text(
             json.dumps({"not_a_session_key": "value", "session_id": "custom-id", "project": "p"}),
             encoding="utf-8",
         )
         result = load_session("extra")
         assert result is not None
-        # from_dict setzt auch unbekannte Attribute — das ist OK
-        assert result.session_id == "custom-id"
+        assert result.session_id == "extra"
         assert result.project == "p"
 
     def test_roundtrip_preserves_data(self, tmp_sessions: Path) -> None:
@@ -224,9 +228,8 @@ class TestListSessions:
 
         result = list_sessions()
         assert len(result) == 2
-        # Sorted by filename (session_id) in reverse
-        ids = [r["session_id"] for r in result]
-        assert ids == sorted(ids, reverse=True)
+        # R9-03: nach Zeit, nicht nach Dateiname (die IDs sind uuid4).
+        assert [r["session_id"] for r in result] == [s_new.session_id, s_old.session_id]
 
     def test_includes_all_fields(self, tmp_sessions: Path, fresh_session: BugHuntSession) -> None:
         fresh_session.findings.append({"id": "f1", "title": "bug"})

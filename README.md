@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3441%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.34-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3470%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.33
+**Version:** 0.6.34
 
-**Tests:** 3441 tests
+**Tests:** 3470 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.34] — 2026-12-04
+
+### Welle 1 — Scan-Robustheit (R9-01, R9-19, R9-20, R9-21)
+
+**R9-01 — ein kaputter Glob killt den Lauf nicht mehr.** `_glob_is_valid`
+pruefte nur die Klammer-Bilanz; `[]` und `[z-a]` sind bilanzlos gueltig und
+warfen erst in `_glob_regex` ein `re.error`. Der lief aus `regex_batch`,
+`grep_batch` und damit aus `batch_grep_scans` heraus. Jetzt uebersetzt die
+Validierung den Glob selbst, `_glob_match` faengt `re.error` als Notnetz, und
+ein ungueltiger Glob wird wie bisher behandelt: Filter faellt weg, Status
+`invalid_glob`, Treffer bleiben.
+
+**R9-19 — `invalid_glob` bleibt `invalid_glob`.** Neue Rangfolge
+`_STATUS_PRECEDENCE` + `_set_status`: `partial`/`timeout` ueberschreiben den
+Glob-Status nicht mehr (Vertrag R5-10). `regex_batch` kennt den Status jetzt
+auch, statt bei `[a-` stumm 0 Treffer zu melden.
+
+
 ## [0.6.33] — 2026-12-04
 
 ### Welle 4 — die fünf Review-Restrisiken, plus vier Must-fix aus dem Review
@@ -184,27 +202,6 @@ in allen Zweigen resolved (vorher blieb er bei relativem `HERMES_HOME`
 relativ), und `_op_of` normalisiert Kurz-/Langnamen und Schreibweise.
 **C-09 entschieden:** der gemeldete Pfad bleibt der Symlink-Alias (der Ort, an
 dem der Agent arbeitet); bei echtem Alias kommt `real_path` als Diagnose dazu.
-
-
-## [0.6.31] — 2026-12-04
-
-### Runde 8, Welle 2 — 13 P3 (plus Testisolation und D-12-Rest)
-
-**R8-C-03/04/05/06 — grep und regex.** `\x`/`\u`-Escapes laufen wie `\s`/`\S`
-ueber den Einzelpfad; grep ist die Referenz, der `re`-Nachfilter erfindet keine
-0 Treffer mehr. PCRE-Muster (`(?i)…`) erkennt `grep_batch` selbst und faehrt sie
-ueber `regex_batch` — vorher lieferte dieselbe Suche 0 Treffer, waehrend
-`regex_batch` 2 fand; ein nicht uebersetzbares Muster meldet `invalid_pattern`.
-`grep -Z` trennt Pfad und Zeile am NUL-Byte, damit ein Dateiname mit Doppelpunkt
-(`a:1:b.txt`) nicht mehr zerschnitten wird (einmaliger Fallback ohne `-Z` fuer
-aeltere greps). `regex_scan` setzt bei der 200er-Grenze `max_matches`, statt die
-Kappung zu verschweigen.
-
-**R8-D-04/05 — research-Normalisierung.** `findings[].sources` als String wird
-zur Ein-Element-Liste statt zeichenweise zerlegt (`"a, b"` wird gesplittet,
-Nicht-Strings werden `[]`). `findings` als Dict wird zur Ein-Element-Liste, ein
-blanker/muellhafter Wert landet in `warnings`/`dropped` der Antwort — vorher
-meldete der Handler `completed` mit `findings_count: 0` und ohne Hinweis.
 
 
 <!-- END README_AUTO -->

@@ -118,12 +118,23 @@ def regex_batch(
     """
     results: dict[str, list[dict]] = {}
     usable: list[tuple[dict, re.Pattern]] = []
+    from scout.shared.grep_batch import _glob_is_valid
 
     for pattern in patterns:
         pattern_id = pattern.get("pattern_id") or pattern.get("id") or ""
         query = (pattern.get("scan_query") or "").strip()
         if not pattern_id or not query:
             continue
+        # R9-19: Dieselbe Glob-Validierung wie in grep_batch. Ein Glob, den
+        # ``re`` nicht uebersetzen kann (``[]``, ``[z-a]``), lief hier bisher
+        # still in 0 Treffer — ohne Status und ohne Hinweis an den Aufrufer.
+        glob = pattern.get("scan_file_glob") or ""
+        if glob and not _glob_is_valid(glob):
+            if status is not None:
+                status[pattern_id] = "invalid_glob"
+            logger.warning("regex_scan: Pattern %s hat einen ungueltigen Glob %r",
+                           pattern_id, glob)
+            pattern = {**pattern, "scan_file_glob": ""}
         try:
             matcher = re.compile(query, compile_flags(pattern.get("scan_flags")))
         except re.error as exc:
@@ -172,7 +183,7 @@ def regex_batch(
             slow.add(pattern_id)
             results[pattern_id] = []
             if status is not None:
-                status[pattern_id] = "slow_pattern"
+                status.setdefault(pattern_id, "slow_pattern")
             logger.warning("regex_scan: Pattern %s ist zu langsam — uebersprungen",
                            pattern_id)
     if slow:
@@ -186,6 +197,16 @@ def regex_batch(
     timed_out = False
 
     files = [Path(project_root)] if single_file else iter_source_files(project_root)
+    # R9-21: grep_batch verwirft Treffer hinter einem Symlink, der aus der
+    # Projektwurzel herauszeigt (R7-05). Die Python-Engine las das Ziel und
+    # meldete fremde Dateien als Projektfund — dieselbe Grenze gilt hier.
+    root_real = os.path.realpath(glob_root)
+    outside_count = 0
+
+    def _outside_root(path: Path) -> bool:
+        real = os.path.realpath(path)
+        return not (real == root_real or real.startswith(root_real + os.sep))
+
     # C-07: Grund je Pattern zaehlen. Ein zu grosses Fremdformat, das der
     # Datei-Glob des Patterns gar nicht umfasst, ist fuer dieses Pattern keine
     # Luecke — sonst meldet jeder Lauf "unvollstaendig".
@@ -194,6 +215,9 @@ def regex_batch(
         if time.monotonic() > deadline:
             timed_out = True
             break
+        if not single_file and _outside_root(path):
+            outside_count += 1
+            continue
         text, skip_reason = _read_text(path)
         if text is None:
             if skip_reason:
@@ -255,6 +279,14 @@ def regex_batch(
     # ("kein Java hier") — als Status gemeldet flutet er jeden monolingualen
     # Lauf (gemessen: 12 Dauerwarnungen bei 67 Patterns). Das Netz lebt in
     # shared.grep_batch, wo `--include` die Gegenseite belegt.
+
+    if outside_count and status is not None:
+        # R9-21: Symlink-Ziele ausserhalb der Wurzel wurden nicht gelesen. Wie
+        # in grep_batch nur melden, wenn die Liste sonst leer waere.
+        for pattern, _ in usable:
+            pid = pattern["pattern_id"]
+            if not results.get(pid):
+                status.setdefault(pid, f"skipped_outside:{outside_count}")
 
     if timed_out:
         logger.warning("regex_scan: Zeitbudget %.0fs erschoepft — Lauf unvollstaendig", timeout)

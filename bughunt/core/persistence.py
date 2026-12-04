@@ -9,6 +9,7 @@ import re
 import tempfile
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -30,6 +31,18 @@ logger = logging.getLogger(__name__)
 
 def _ensure_dirs():
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _mtime_key(path: Path) -> str:
+    """Sortierschluessel fuer Sessions ohne ``started_at`` (R9-03).
+
+    Gleiches Format wie ``started_at`` (ISO-8601 mit Offset), damit beide
+    Werte in derselben Sortierung landen.
+    """
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat()
+    except OSError:
+        return ""
 
 
 # Die session_id landet im Dateinamen. Nur harmlose Zeichen zulassen, damit
@@ -417,6 +430,9 @@ def save_session(session: BugHuntSession) -> str:
                 payload["scan_count"] = _int_or_zero(disk.get("scan_count")) + delta
         _atomic_write_json(path, payload)
     _apply_payload(session, payload)
+    # R9-02: ``_apply_payload`` uebernimmt den gemergten Stand (inklusive
+    # ``session_id``). Der Rueckgabewert und der Pfad bleiben der Dateiname.
+    session.session_id = sid
     return session.session_id
 
 
@@ -453,6 +469,15 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
         # unscannbar ("5" + 1 → TypeError). Beim Laden normalisieren.
         data["scan_count"] = _int_or_zero(data.get("scan_count", 0))
         session = BugHuntSession.from_dict(data)
+        # R9-02: die Identitaet einer Session ist der Dateiname, nicht das
+        # Feld im Inhalt. Vorher gewann der Payload: eine kopierte Datei
+        # ``A.json`` mit ``session_id: victim000001`` schrieb beim Speichern
+        # in ``victim000001.json`` und ueberschrieb dort Projekt und Findings.
+        if session.session_id != path.stem:
+            logger.warning("Session %s traegt fremde session_id %r im Inhalt — "
+                           "massgeblich ist der Dateiname",
+                           path.stem, session.session_id)
+            session.session_id = path.stem
         # R7-08: Basis fuer das scan_count-Delta beim naechsten Speichern.
         session._scan_count_base = session.scan_count
         return session
@@ -475,11 +500,16 @@ def delete_session_with_reason(session_id: str) -> tuple[bool, Optional[str]]:
     """
     try:
         path = _session_path(session_id)
+        sid = _canonical_session_id(session_id)
     except ValueError as exc:
         logger.warning("delete_session abgelehnt: %s", exc)
         return False, str(exc)
     try:
-        path.unlink()
+        # R9-13: unter demselben Lock wie ``save_session``. Ohne ihn war
+        # "geloescht" keine Zusage: ein Schreiber im Lock legte die Datei per
+        # ``os.replace`` wieder an (inklusive des gerade geschriebenen Stands).
+        with _session_lock(sid):
+            path.unlink()
     except FileNotFoundError:
         return False, None
     except OSError as exc:
@@ -506,8 +536,8 @@ def list_sessions(include_broken: bool = False) -> list[dict]:
     ``reason`` statt sie zu ueberspringen (Default bleibt ueberspringen).
     """
     _ensure_dirs()
-    sessions = []
-    for f in sorted(SESSIONS_DIR.glob("*.json"), reverse=True):
+    entries: list[tuple[str, dict]] = []
+    for f in SESSIONS_DIR.glob("*.json"):
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
             raw_findings = data.get("findings") or []
@@ -516,16 +546,19 @@ def list_sessions(include_broken: bool = False) -> list[dict]:
             # zeigen, sonst nennt list 7 und stats 5.
             valid_findings = [f for f in raw_findings if isinstance(f, dict)] \
                 if isinstance(raw_findings, list) else []
-            sessions.append({
-                "session_id": data.get("session_id", ""),
+            started = str(data.get("started_at") or "")
+            entries.append((started or _mtime_key(f), {
+                # R9-02: der Dateiname ist die Identitaet. ``data["session_id"]``
+                # konnte fehlen (leere ID) oder auf eine fremde Datei zeigen.
+                "session_id": f.stem,
                 "project": data.get("project", ""),
                 "scope": data.get("scope", ""),
                 "status": data.get("status", ""),
                 "findings_count": len(valid_findings),
-                "started_at": data.get("started_at", ""),
+                "started_at": started,
                 "closed_at": data.get("closed_at", ""),
                 "loadable": True,
-            })
+            }))
         except Exception as e:
             logger.warning("Failed to load session %s: %s", f.name, e)
             # Review-Nit (0.6.33): eine unlesbare Datei still zu ueberspringen
@@ -533,7 +566,7 @@ def list_sessions(include_broken: bool = False) -> list[dict]:
             # bekannter ID erreichbar. Auf Wunsch (``include_broken``) wird
             # sie mit Grund gemeldet; der Default bleibt „ueberspringen".
             if include_broken:
-                sessions.append({
+                entries.append((_mtime_key(f), {
                     "session_id": f.stem,
                     "project": "",
                     "scope": "",
@@ -543,9 +576,13 @@ def list_sessions(include_broken: bool = False) -> list[dict]:
                     "closed_at": "",
                     "loadable": False,
                     "reason": str(e),
-                })
+                }))
             continue
-    return sessions
+    # R9-03: nach Zeit sortieren, nicht nach Dateiname. Die IDs sind
+    # ``uuid4()[:12]`` — ihre alphabetische Ordnung ist zufaellig, und
+    # ``history(limit=1)`` lieferte deshalb eine beliebige Session.
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [entry for _, entry in entries]
 
 
 # ======================================================================
