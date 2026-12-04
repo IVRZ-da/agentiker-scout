@@ -152,8 +152,39 @@ live deployt. Damit sind 18 von 39 Befunden `fixed`.
 Suite: 3459 passed, 41 skipped; Pre-Commit 14/14 gruen; Schema-Budget 17.964/18.000 Zeichen
 (Beschreibungen im Analyse-Schema gekuerzt, damit das groessere Intent-Enum hineinpasst).
 
-**Offen (21):** R9-40 (Tracker-Leak, P2), R9-13/14/15/18/22…29 (Datenintegritaet/Kleinkram),
-R9-30…R9-38 (P4).
+**Offen (0):** Runde 9 ist abgeschlossen.
+
+## Fix-Status Welle 4 (0.6.36, 2026-12-04)
+
+Session-Zustand, Robustheit und Kleinbefunde: 20 weitere Befunde geschlossen
+(`4cdfa87`, Tag `v0.6.36`), live deployt; R9-37 als `false_positive` geschlossen
+(nicht reproduzierbar). Stand: **38 fixed, 1 false_positive, 0 offen**.
+
+| Befund | Fix | Beleg |
+|---|---|---|
+| R9-40 | Banner liest offene Sessions von der Platte; bei >1 keine „aktive" Behauptung | `test_r9_welle4.py::TestSessionContextDiskDriven`, `test_bughunt/test_hooks.py::test_multiple_open_sessions_are_listed_not_guessed` |
+| R9-32 | Empfehlung nennt `session_id` | `::TestSessionContextDiskDriven::test_recommendation_names_the_session_id` |
+| R9-15 | `from_dict` mit Feld-Whitelist, Typkorrektur, `extra`-Roundtrip | `::TestFromDictHardening` |
+| R9-18 | `start` ruft `cleanup_old_sessions()` | `::TestStartValidation::test_cleanup_runs_on_start` |
+| R9-22 | fehlender/unlesbarer Plan setzt den Research-Tracker zurück | `test_research/test_hooks.py` |
+| R9-23 | 32 × `str(args.get(...) or "")` statt `.get(k,"").strip()` | `::TestNullArguments` |
+| R9-24 | Diagnose-Warnungen nie negativ | `test_analysis` (perf_sec) |
+| R9-25 | Trend nennt den Intent-Filter als Grund | `::TestTrendIntentEnum` |
+| R9-26 | `research_delete` entfernt den Schedule | `::TestResearchDeleteSchedule` |
+| R9-27 | `history(limit)` validiert | `::TestHistoryLimit` |
+| R9-28 | Findings in geschlossene Sessions abgelehnt | `::TestFindingIntoClosedSession` |
+| R9-29 | Manifest-Parsefehler im Framework-Profil | `::TestBrokenManifest` |
+| R9-30 | `start` prüft pfadartige Projektangaben | `::TestStartValidation` |
+| R9-31 | Keywords ASCII-normalisiert | `::TestKeywordNormalization` |
+| R9-33 | `triage` meldet unbekannte IDs | `::TestTriageUnknownIds` |
+| R9-34 | `scan_notes` getrennt von `manual_scan_instructions` | `test_bughunt/test_scanrunner.py` |
+| R9-35 | eine `validate_path`-Implementierung | `::TestValidatePathSingleSource` |
+| R9-36 | `close()` idempotent | `::TestCloseIdempotent` |
+| R9-39 | `P4` akzeptiert (→ `INFO`) | `::TestSeverityP4` |
+| R9-37 | nicht reproduzierbar → `false_positive` | Frischprozess: `op=delete` entfernt den hängenden Symlink |
+
+Suite: 3490 passed, 41 skipped; Pre-Commit 14/14 grün; Schema-Budget 17.970/18.000.
+Hunt-Session `915bcc5f-b0a` geschlossen (0 offen).
 
 **Nachtrag R9-40 (P2, nach dem Fix-Lauf beobachtet):** `bughunt.core.tracking` haelt den
 Tracker als prozessweites Singleton (`tracking.py:68`). Der Gateway bedient alle parallelen
