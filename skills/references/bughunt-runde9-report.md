@@ -110,3 +110,27 @@ env -u PYTHONPATH -u SCOUT_DATA_DIR PYTHONPATH=/home/jo/dev/plugins \
 
 `HERMES_HOME`/`SCOUT_DATA_DIR` müssen explizit gesetzt werden: die Shell exportiert hier noch
 Altlasten, sonst schreiben Proben in den Live-Store.
+
+## Fix-Status (0.6.34, 2026-12-04)
+
+Welle 1 (Scan-Robustheit) und Welle 2 (Persistenz) sind umgesetzt, getestet, committet
+(`bb1982c`, Tag `v0.6.34`) und deployt. In der Hunt-Session sind zehn Befunde auf `fixed`
+gesetzt (28 offen).
+
+| Befund | Fix | Beleg |
+|---|---|---|
+| R9-01 | `_glob_is_valid` uebersetzt den Glob selbst; `re.error` als Notnetz in `_glob_match` | `tests/test_r9_scan_robustness.py::TestGlobValidation` |
+| R9-19 | `_STATUS_PRECEDENCE` + `_set_status`; `regex_batch` meldet `invalid_glob` | `::TestInvalidGlobPrecedence` |
+| R9-20 | Vorab-Walk nutzt `is_excluded_dir`/`is_excluded_file` | `::TestExcludedPathsAreNotGaps` |
+| R9-21 | `regex_batch` verwirft Ziele ausserhalb der Wurzel (`skipped_outside:<n>`) | `::TestSymlinkEscape` |
+| R9-02 | `session_id = path.stem` in `load`/`save`/`list` | `tests/test_r9_persistence.py::TestSessionIdentity` |
+| R9-03 | Sortierung nach `started_at`, Fallback mtime | `::TestSessionOrder` |
+| R9-04 | `mkstemp` + `os.replace`, `flock`, IDs aus dem Dateistand | `::TestParallelPatternSaves` |
+| R9-13 | `delete_session_with_reason` unter `_session_lock` | `::TestDeleteLocking` |
+| R9-16 | `_update_custom_pattern_in_memory`, Listenkopien in `init_patterns` | `::TestCategoryIndex` |
+| R9-17 | Nicht-UTF-8 und Nicht-Array werden als `.json.bak` gesichert | `::TestCorruptStore` |
+
+Suite: 3429 passed, 41 skipped; Pre-Commit 14/14 gruen (Coverage-Gate ≥ 69 %); live auf 0.6.34.
+
+**Offen (28):** Analyse-Verträge R9-05…R9-12 (Welle 3), Datenintegritaet R9-10/15/22/26,
+Kleinkram R9-14/18/23…R9-38.
