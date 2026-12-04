@@ -243,3 +243,32 @@ und verworfener Hypothesenliste).
 - **Fundort:** `/home/jo/dev/plugins/scout/bughunt/core/model.py:348`
 - **Beschreibung:** from_dict/load_session casten id nicht nach str; update_finding vergleicht 123 == '123' und findet Altbestand-Findings nie.
 - **Evidenz:** `Repro in /home/jo/.hermes/cache/scratch/scout-r11-store/REPORT.md (S1-06)`
+
+## Fix-Status Welle 1 — 0.6.37 (`8f4ff32`, Tag `v0.6.37`)
+
+Geschlossen (9): R11-01, R11-02, R11-03, R11-05, R11-06, R11-10, S3-01, S3-05, S3-06.
+
+| Befund | Fix |
+|---|---|
+| R11-01 | `format` wird auf `mermaid/tree/json` abgebildet (`text` → `json`) |
+| R11-02 | `directory=true` automatisch, wenn der Pfad ein Verzeichnis ist |
+| R11-03 | errors-Sektion braucht `error=<text>`; sonst `skipped` im Report; `error` im Schema |
+| R11-10 / S3-01 | `_section_failed()` / `_count_completed()`: `_error`-Key, `{status: error}` und `None` zählen als Ausfall |
+| S3-05 | `instruction` entfällt, Evidenz auf 10 gekürzt (`evidence_total`); 59.817 → 2.157 Zeichen |
+| S3-06 | `response_format=concise` verdichtet unabhängig von der Schema-Property |
+| R11-05/06 | Test mit Fixture-Store; `javascript` erbt `ts/tsx`-Globs (763 Patterns statt 0) |
+
+Nebenbei: Tools ohne Schema werden explizit übersprungen (vorher nur zufällig über
+einen AttributeError im Wrapper). Schema-Texte gestrafft, damit das Budget von
+18.000 Zeichen hält (17.978 = 4.494 Tokens).
+
+Teststand: **3510 passed, 41 skipped** (vorher 1 failed). Alle 14 Pre-Commit-Checks grün.
+
+**Live-Verifikation steht aus:** `plugin-deploy` tauscht Handler/Hooks, aber die
+`analysis.tools.*`-Submodule bleiben im Gateway-Prozess gecacht — `analysis(op=framework)`
+liefert live noch 59.817 Zeichen und `instruction`. Belastbar ist der Frischprozess
+(2.157 Zeichen, Evidenz 10, js-Patterns 763). Nach dem nächsten Gateway-Neustart
+gegenprüfen.
+
+Offen aus Runde 11 (24): R11-04/07/08/09/11/12/13/14 (Welle 2–4), S1-01…06 (Persistenz),
+S2-01…04 (Scan-Engine), S3-02/03/04/07/08/09.
