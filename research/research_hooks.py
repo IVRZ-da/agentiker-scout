@@ -287,6 +287,10 @@ def on_session_end(**kwargs) -> None:
     rid = _tool_call_tracker["research_started"]
     plan_path = PLANS_DIR / f"{rid}.json"
     if not plan_path.exists():
+        # R9-22: fehlender Plan hiess "nichts zu sichern" — der Tracker blieb
+        # aber stehen und behauptete danach eine laufende Recherche (Phantom,
+        # das jederzeit einen "aktiven" Zustand meldet).
+        reset_tracker(None)
         return
     # R5-19: Existiert bereits ein gespeichertes Ergebnis, darf das Session-Ende
     # es nicht mit einem leeren "partial" ueberschreiben. Der Tracker kann
@@ -300,8 +304,11 @@ def on_session_end(**kwargs) -> None:
     try:
         plan = json.loads(plan_path.read_text())
     except (json.JSONDecodeError, OSError):
+        # R9-22: unlesbarer Plan — Tracker zuruecksetzen statt Phantomzustand.
+        reset_tracker(None)
         return
     if not isinstance(plan, dict):
+        reset_tracker(None)
         return
 
     # Partial-Ergebnis schreiben

@@ -380,6 +380,10 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
     """
     auto_findings = []
     manual_instructions = []
+    # R9-34: „✅ 3 Treffer automatisch erfasst" stand in derselben Liste wie
+    # „🔧 bitte selbst scannen" und wurde als manual_count gezaehlt. Notizen
+    # zum Lauf und echte Handlungsauftraege sind jetzt getrennt.
+    scan_notes: list[str] = []
 
     # Alle grep-Patterns in einem Rutsch: ein Subprozess pro --include-Gruppe
     # statt einer pro Pattern (vorher 32 vollstaendige Dateibaum-Scans).
@@ -441,7 +445,7 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                         "description": pattern.get("description", ""),
                         "suggested_fix": pattern.get("fix_description", ""),
                     })
-                manual_instructions.append(
+                scan_notes.append(
                     f"✅ {pattern_id} ({name}): {len(matches)} Treffer automatisch erfasst"
                     # R4-19: ein Timeout mit Teiltreffern verlor seinen Status,
                     # weil `if matches:` vor `elif run_status:` stand.
@@ -455,11 +459,11 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                     "timeout": "Timeout — Scan unvollständig",
                     "error": "grep-Fehler",
                 }.get(run_status, run_status)
-                manual_instructions.append(
+                scan_notes.append(
                     f"⚠️ {pattern_id} ({name}): {label} — KEINE Aussage möglich"
                 )
             else:
-                manual_instructions.append(
+                scan_notes.append(
                     f"ℹ️ {pattern_id} ({name}): Keine Treffer (grep)"
                 )
 
@@ -482,16 +486,16 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                         "description": pattern.get("description", ""),
                         "suggested_fix": pattern.get("fix_description", ""),
                     })
-                manual_instructions.append(
+                scan_notes.append(
                     f"✅ {pattern_id} ({name}): {len(findings)} Treffer via {scan_type}"
                 )
             elif tool_status == "ok" and not findings:
-                manual_instructions.append(
+                scan_notes.append(
                     f"ℹ️ {pattern_id} ({name}): Keine Treffer ({scan_type})"
                 )
             else:
                 # 🔴 F2: Tool nicht verfügbar — kein Abbruch, nur Hinweis
-                manual_instructions.append(
+                scan_notes.append(
                     f"⚠️ {pattern_id} ({name}): {tool_status} — Scan übersprungen"
                 )
 
@@ -526,9 +530,11 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
 
     return {
         "auto_findings": auto_findings,
+        "scan_notes": scan_notes,
         "manual_instructions": manual_instructions,
         "auto_count": len(auto_findings),
         "manual_count": len(manual_instructions),
+        "scan_note_count": len(scan_notes),
         # R4-19: der Statuskanal gehoert ins Ergebnis. Vorher lebte er nur
         # innerhalb des Runners; der Konsument sah „N Treffer" ohne Hinweis,
         # dass der Lauf unvollstaendig war.
@@ -540,6 +546,7 @@ def get_scan_summary(scan_result: dict) -> str:
     """Generate a human-readable summary of scan results."""
     auto_findings = scan_result.get("auto_findings", [])
     manual = scan_result.get("manual_instructions", [])
+    notes = scan_result.get("scan_notes", [])
 
     lines = []
     if auto_findings:
@@ -556,6 +563,10 @@ def get_scan_summary(scan_result: dict) -> str:
                 lines.append(f"  {icon} {sev}: {len(by_sev[sev])} Treffer")
     else:
         lines.append("🔍 Keine automatischen Treffer")
+
+    if notes:
+        lines.append("")
+        lines.extend(f"  {note}" for note in notes)
 
     if manual:
         lines.append(f"\n📋 {len(manual)} manuelle Scans nötig:")

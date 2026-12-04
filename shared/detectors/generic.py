@@ -27,6 +27,11 @@ class GenericDependencyDetector:
     require aus go.mod, dependencies aus Cargo.toml, etc.
     """
 
+    def __init__(self) -> None:
+        # R9-29: Sammelstelle fuer unlesbare Manifeste. Vorher verschwand ein
+        # kaputtes package.json still und der Scan meldete "keine Frameworks".
+        self.errors: List[str] = []
+
     def detect(self, root: Path) -> List[DetectedFramework]:
         """Führt die generische Dependency-Erkennung durch.
 
@@ -63,7 +68,13 @@ class GenericDependencyDetector:
         results: List[DetectedFramework] = []
         try:
             data = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
-        except (json.JSONDecodeError, Exception):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+            # R9-29: ein kaputtes package.json verschwand still — der Scan
+            # meldete "keine Frameworks" statt "Manifest unlesbar".
+            self.errors.append(f"{path.name}: {e}")
+            return results
+        if not isinstance(data, dict):
+            self.errors.append(f"{path.name}: kein JSON-Objekt")
             return results
 
         all_deps: Dict[str, str] = {}

@@ -82,16 +82,15 @@ class TestMemorySessionHelpers:
 
         import scout.shared.memory as memory_mod
 
-        class Tracker:
-            active_session_id = "s-1"
-
-            def is_active(self):
-                return True
-
         loaded = {"id": "s-1"}
         fake = types.ModuleType("scout.bughunt.bughunt_core")
-        fake.get_tracker = lambda: Tracker()
-        fake.load_session = lambda sid: loaded
+        # R9-40: die Quelle ist die juengste offene Session auf der Platte,
+        # nicht der prozessweite Tracker.
+        fake.list_sessions = lambda *a, **k: [
+            {"session_id": "s-1", "status": "open"},
+            {"session_id": "s-0", "status": "closed"},
+        ]
+        fake.load_session = lambda sid: loaded if sid == "s-1" else None
         monkeypatch.setitem(sys.modules, "scout.bughunt.bughunt_core", fake)
 
         assert memory_mod._get_bughunt_session_obj() is loaded

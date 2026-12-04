@@ -328,6 +328,13 @@ def analysis_trend_tool(args: dict, **kwargs) -> str:
         if hits:
             report["raw_history"] = " | ".join(
                 str(h.get("content", ""))[:120] for h in hits)[:500]
+        elif intent:
+            # R9-25: "keine Historie" war gelogen, wenn Treffer existierten und
+            # nur der Intent-Filter sie aussortierte.
+            report["warning"] = (
+                f"keine Treffer für intent={intent!r} — die Analyse-Historie enthält "
+                "Einträge mit anderem Intent"
+            )
         else:
             report["warning"] = "Keine Analyse-Historie im fts5-memory"
 

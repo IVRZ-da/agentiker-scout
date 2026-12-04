@@ -2,6 +2,7 @@
 
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from . import base  # noqa: F401
@@ -50,7 +51,7 @@ def _load_session(core, session_id: str) -> tuple[Any, str]:
 def bug_hunt_start(args: dict, **kwargs) -> str:
     """Start a new bug-hunt session."""
     core = base._get_core()
-    project = args.get("project", "").strip()
+    project = str(args.get("project") or "").strip()
     if not project:
         return base._err("project ist erforderlich — Pfad oder Name des zu scannenden Projekts")
     scope = args.get("scope", "quick")
@@ -58,10 +59,31 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
     if scope not in valid_scopes:
         return base._err(f"scope muss eine sein von: {', '.join(sorted(valid_scopes))}")
     focus_areas = args.get("focus_areas", [])
+    # R9-30: sieht der Wert wie ein Pfad aus, muss er einer sein. Ein Tippfehler
+    # legte bisher still eine Session an, deren Scans alle ins Leere liefen.
+    # Bewusst Warnung statt Fehler: der Pfad darf auch erst spaeter entstehen.
+    project_warning = ""
+    if "/" in project or project.startswith((".", "~")):
+        invalid = core.validate_path(project)
+        if invalid:
+            return base._err(f"project ungueltig: {invalid}")
+        if not Path(project).expanduser().is_dir():
+            project_warning = (
+                f"project ist kein Verzeichnis: {project} — Pfad pruefen, "
+                "sonst finden die Scans nichts"
+            )
     session = core.BugHuntSession(project=project, scope=scope, focus_areas=focus_areas)
     core.save_session(session)
     tracker = core.get_tracker()
     tracker.start(session.session_id)
+
+    # R9-18: der Aufraeumer hatte keinen Aufrufer; der Bestand wuchs unbegrenzt
+    # (20+ offene Sessions in der Live-Datenbank). Laeuft nach dem Speichern,
+    # die neue Datei ist die juengste und damit geschuetzt.
+    try:
+        core.cleanup_old_sessions()
+    except Exception as e:  # noqa: BLE001 — Aufraeumen darf den Start nie blockieren
+        logger.debug("cleanup_old_sessions: %s", e)
 
     # Optional: plan_follow integration (silent skip if not loaded)
     plan_result = base._try_create_bughunt_plan(project, session.session_id, scope)
@@ -78,6 +100,7 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
         "session_id": session.session_id, "project": project, "scope": scope,
         "focus_areas": focus_areas, "status": "open", "findings_count": 0,
         **plan_info,
+        **({"warning": project_warning} if project_warning else {}),
         "instruction": (
             "Möchtest du automatische Scans ausführen? Rufe bughunt(op='scan', "
             "session_id=..., patterns=['security'] oder ['S001','C001']) auf. "
@@ -89,21 +112,31 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
 def bug_hunt_finding(args: dict, **kwargs) -> str:
     """Add a finding to a session."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)
     if error:
         return error
-    severity = args.get("severity", "P2").upper()
+    # R9-28: in eine geschlossene Session gehoert kein neuer Befund. Vorher
+    # nahm das Tool ihn an, der Report zaehlte ihn nie und niemand sah ihn.
+    if str(getattr(session, "status", "open")) != "open":
+        return base._err(
+            f"Session {session_id} ist geschlossen (seit {session.closed_at or 'unbekannt'}). "
+            "Neue Findings brauchen eine offene Session: bughunt(op='start', project=...)."
+        )
+    severity = core.normalize_severity(args.get("severity", "P2"))
     if not core.Finding.validate_severity(severity):
-        return base._err(f"Ungültige severity: {severity}. Erlaubt: P0, P1, P2, P3, INFO")
+        return base._err(
+            f"Ungültige severity: {severity}. Erlaubt: {', '.join(core.SEVERITY_VALUES)} "
+            "(P4 wird als INFO gespeichert)"
+        )
     category = args.get("category", "other")
     if category not in core.FINDING_CATEGORIES:
         return base._err(
                 f"Ungültige category: {category} — erlaubt: "
                 f"{', '.join(sorted(core.FINDING_CATEGORIES))}")
-    title = args.get("title", "").strip()
+    title = str(args.get("title") or "").strip()
     if not title:
         return base._err("title ist erforderlich")
     finding = core.Finding(
@@ -178,7 +211,7 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
 def bug_hunt_list(args: dict, **kwargs) -> str:
     """List findings for a session, filterable."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session = core.load_session(session_id)
@@ -278,7 +311,7 @@ def bug_hunt_delete(args: dict, **kwargs) -> str:
 def bug_hunt_close(args: dict, **kwargs) -> str:
     """Close a bug-hunt session."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)
@@ -349,7 +382,7 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
 def bug_hunt_triage(args: dict, **kwargs) -> str:
     """Update severity/status for findings."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)
@@ -358,7 +391,7 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
     finding_ids = args.get("finding_ids", [])
     if not finding_ids:
         return base._err("finding_ids ist erforderlich")
-    severity = args.get("severity", "").upper()
+    severity = core.normalize_severity(args.get("severity", ""))
     status = args.get("status", "")
     if severity and not core.Finding.validate_severity(severity):
         return base._err(
@@ -381,13 +414,29 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
         return base._err("Mindestens eines von severity/status/notes ist erforderlich")
     updated = sum(1 for fid in finding_ids if session.update_finding(fid, updates))
     core.save_session(session)
-    return base._ok({"session_id": session_id, "finding_ids": finding_ids, "updated": updated, "updates": updates})  # noqa: E501
+    # R9-33: unbekannte IDs meldeten "ok" mit updated: 0 — der Agent hielt die
+    # Triage fuer erledigt. Jetzt stehen sie in der Antwort, und ohne einen
+    # einzigen Treffer ist es ein Fehler.
+    known = {f.get("id") for f in session.findings if isinstance(f, dict)}
+    unknown = [fid for fid in finding_ids if fid not in known]
+    if unknown and not updated:
+        return base._err(
+            f"keine der IDs existiert in Session {session_id}: {', '.join(map(str, unknown))}"
+        )
+    payload = {"session_id": session_id, "finding_ids": finding_ids,
+               "updated": updated, "updates": updates}
+    if unknown:
+        payload["unknown_ids"] = unknown
+        payload["warning"] = (
+            f"{len(unknown)} ID(s) gibt es in dieser Session nicht — nichts geaendert."
+        )
+    return base._ok(payload)
 
 
 def bug_hunt_report(args: dict, **kwargs) -> str:
     """Generate a structured bug-hunt report."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)
@@ -437,7 +486,7 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
 def bug_hunt_export(args: dict, **kwargs) -> str:
     """Export findings as JSON or Markdown."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)
@@ -484,7 +533,7 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
 def bug_hunt_stats(args: dict, **kwargs) -> str:
     """Statistics about findings in a session + Risk-Score via analysis_risk."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session, error = _load_session(core, session_id)

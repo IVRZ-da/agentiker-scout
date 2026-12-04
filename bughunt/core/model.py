@@ -8,7 +8,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,18 @@ SESSION_TTL_DAYS = 30
 
 SEVERITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "INFO": 4}
 SEVERITY_VALUES = list(SEVERITY_ORDER.keys())
+
+#: Altbestand-Schreibweisen (R9-39). Die Reports und das Finding-Schema fuehren
+#: ``P4`` als eigene Stufe; die Session kennt sie nicht. ``P4`` wird deshalb
+#: beim Erfassen auf ``INFO`` abgebildet (niedrigste Stufe), statt den Aufruf
+#: mit einem ungueltigen Wert abzuweisen.
+SEVERITY_ALIASES = {"P4": "INFO"}
+
+
+def normalize_severity(value: object) -> str:
+    """Severity fuer den internen Gebrauch normalisieren (R9-39)."""
+    sev = str(value or "").strip().upper()
+    return SEVERITY_ALIASES.get(sev, sev)
 
 FINDING_STATUSES = [
     "open", "triaged", "in_progress", "fixed",
@@ -133,6 +145,39 @@ def severity_buckets(findings) -> list[str]:
 # Datenmodell: Finding
 # ======================================================================
 
+def _as_str(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def _as_opt_str(value: Any) -> Optional[str]:
+    return None if value is None else str(value)
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _as_list(value: Any) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _as_findings(value: Any) -> list[dict]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+#: Felder, die ``Finding.from_dict`` uebernimmt (R9-15).
+_FINDING_FIELDS = frozenset({
+    "id", "title", "severity", "category", "file", "line", "column",
+    "description", "evidence", "pattern_id", "suggested_fix", "status",
+    "notes", "created_at", "updated_at",
+})
+
+
 class Finding:
     """Ein einzelnes Bug-Finding."""
 
@@ -159,15 +204,25 @@ class Finding:
         now = datetime.now(timezone.utc).isoformat()
         self.created_at = now
         self.updated_at = now
+        # R9-15: unbekannte Felder aus einer neueren Datei bleiben erhalten.
+        self.extra: dict = {}
 
     def to_dict(self) -> dict:
-        return self.__dict__.copy()
+        d = {k: v for k, v in self.__dict__.items() if k != "extra"}
+        # R9-15: unbekannte Felder wieder herausgeben, sonst gingen sie beim
+        # Speichern verloren (Vorwaerts-Kompatibilitaet mit neueren Dateien).
+        d.update({k: v for k, v in self.extra.items() if k not in d})
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Finding":
+        """Finding aus einem Dict — nur bekannte Felder (R9-15)."""
         f = cls()
-        for k, v in d.items():
-            setattr(f, k, v)
+        for key, value in (d or {}).items():
+            if key in _FINDING_FIELDS:
+                setattr(f, key, value)
+            else:
+                f.extra[key] = value
         return f
 
     @staticmethod
@@ -186,6 +241,28 @@ class Finding:
 class BugHuntSession:
     """Eine Bug-Hunt Session (entspricht einem Scan-Durchlauf)."""
 
+    #: Felder, die ``from_dict`` uebernimmt (R9-15). Alles andere landet in
+    #: ``extra`` — vorher setzte ``setattr`` beliebige Schluessel und eine
+    #: Datei mit ``"findings": "x"`` legte jedes Tool lahm.
+    _LOAD_FIELDS = frozenset({
+        "session_id", "project", "scope", "focus_areas", "findings",
+        "status", "started_at", "closed_at", "summary", "scan_count",
+    })
+
+    #: Typ-Korrekturen beim Laden (R9-15).
+    _COERCE = {
+        "session_id": _as_str,
+        "project": _as_str,
+        "scope": _as_str,
+        "focus_areas": _as_list,
+        "findings": _as_findings,
+        "status": _as_str,
+        "started_at": _as_str,
+        "closed_at": _as_opt_str,
+        "summary": _as_str,
+        "scan_count": _as_int,
+    }
+
     def __init__(self, project: str = "", scope: str = "quick",
                  focus_areas: Optional[list[str]] = None):
         self.session_id = str(uuid.uuid4())[:12]
@@ -198,6 +275,8 @@ class BugHuntSession:
         self.closed_at: Optional[str] = None
         self.summary = ""
         self.scan_count = 0
+        # R9-15: unbekannte Felder aus der Datei bleiben beim Speichern erhalten.
+        self.extra: dict = {}
         # R7-08: Stand beim Laden. Nur damit laesst sich beim Speichern ein
         # Delta statt eines Maximums berechnen — zwei parallele Scans, die
         # beide 0 laden und 1 schreiben, ergaben sonst auf der Platte 1.
@@ -207,13 +286,29 @@ class BugHuntSession:
     def to_dict(self) -> dict:
         d = self.__dict__.copy()
         d.pop("_scan_count_base", None)
+        extra = d.pop("extra", None) or {}
+        # R9-15: unbekannte Felder aus der Datei unveraendert zurueckschreiben.
+        d.update({k: v for k, v in extra.items() if k not in d})
         return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "BugHuntSession":
+        """Session aus einem Dict bauen — nur bekannte Felder, typgeprueft.
+
+        R9-15: ``setattr`` fuer jeden Schluessel machte aus einer Datei mit
+        ``{"__class__": …}`` oder ``{"findings": "x"}`` eine Session, an der
+        danach jedes Tool starb (``'str' object has no attribute 'append'``).
+        Unbekannte Schluessel wandern nach ``extra`` und bleiben erhalten.
+        """
         s = cls()
-        for k, v in d.items():
-            setattr(s, k, v)
+        for key, value in (d or {}).items():
+            if key in cls._LOAD_FIELDS:
+                coerced = cls._COERCE.get(key)
+                if coerced is not None:
+                    value = coerced(value)
+                setattr(s, key, value)
+            else:
+                s.extra[key] = value
         return s
 
     def add_finding_unique(self, finding: Finding) -> tuple[str, bool]:
@@ -303,7 +398,15 @@ class BugHuntSession:
         return counts
 
     def close(self, summary: str = "") -> None:
-        """Session als abgeschlossen markieren."""
+        """Session als abgeschlossen markieren.
+
+        R9-36: idempotent — ein zweiter Aufruf ueberschreibt weder den
+        urspruenglichen Zeitstempel noch eine bereits gesetzte Zusammenfassung.
+        """
+        if str(self.status) == "closed":
+            if summary and not self.summary:
+                self.summary = summary
+            return
         self.status = "closed"
         self.closed_at = datetime.now(timezone.utc).isoformat()
         self.summary = summary

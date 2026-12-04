@@ -30,17 +30,25 @@ BUGHUNT_KEYWORDS = (
     "bug", "bugsuche", "bughunt", "bug hunt", "bug-jagd",
     "sicherheit", "security", "vulnerability", "verwundbarkeit",
     "finding", "audit", "scannen", "durchchecken", "analyse",
-    "untersuch", "prüf", "scan",
+    "untersuch", "prüf", "pruf", "scan",
 )
 
 
+def _ascii(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("utf-8")
+
+
 def _is_bughunt_related(text: str) -> bool:
-    """Check if user message contains bug-hunt keywords."""
+    """Check if user message contains bug-hunt keywords.
+
+    R9-31: die Nachricht wird ASCII-normalisiert, die Keywords muessen es
+    ebenfalls sein — sonst ist ``"prüf"`` nach der Normalisierung (``"pruf"``)
+    tot und matcht nie.
+    """
     if not text:
         return False
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("utf-8")
-    text_lower = text.lower()
-    return any(re.search(kw, text_lower) for kw in BUGHUNT_KEYWORDS)
+    text_lower = _ascii(text).lower()
+    return any(re.search(_ascii(kw), text_lower) for kw in BUGHUNT_KEYWORDS)
 
 
 def _get_cached(key: str) -> Optional[str]:
@@ -66,45 +74,115 @@ def _set_cached(key: str, val: str) -> None:
 # User-Nachricht als Bug-Hunt-Intent erkannt wurde. Kein eigener Hermes-Hook:
 # es gibt genau einen pre_llm_call-Handler pro Plugin.
 
+def _open_sessions(core) -> list:
+    """Offene Sessions von der Platte — die Wahrheit, nicht der Prozesszustand."""
+    out = []
+    try:
+        entries = core.list_sessions()
+    except Exception as e:  # noqa: BLE001
+        logger.debug("session_context: list_sessions: %s", e)
+        return out
+    for entry in entries:
+        sid = entry.get("session_id") if isinstance(entry, dict) else None
+        if not sid:
+            continue
+        try:
+            session = core.load_session(sid)
+        except Exception as e:  # noqa: BLE001
+            logger.debug("session_context: load_session %s: %s", sid, e)
+            continue
+        if session is None:
+            continue
+        if str(getattr(session, "status", "open")) != "open":
+            continue
+        out.append(session)
+    return out
+
+
+def _finding_counts(session) -> tuple[int, str]:
+    counts = session.findings_count(only_open=True)
+    total = sum(counts.values())
+    parts = [
+        f"{sev}={counts[sev]}" for sev in ("P0", "P1", "P2", "P3") if counts.get(sev, 0) > 0
+    ]
+    return total, ", ".join(parts)
+
+
+def _session_line(session) -> str:
+    total, parts = _finding_counts(session)
+    detail = f"{total} offen" + (f" ({parts})" if parts else "")
+    return f"{session.session_id}  {session.project}  {detail}"
+
+
 def session_context() -> str | None:
-    """Session-Block fuer den Intent-Kontext (aktiv oder letzte Sessions)."""
+    """Session-Block fuer den Intent-Kontext (aktiv oder letzte Sessions).
+
+    R9-40: Die offenen Sessions kommen aus den Session-Dateien, nicht aus dem
+    Prozess-Singleton ``get_tracker()``. Der Gateway bedient alle parallelen
+    Hermes-Sessions in einem Prozess; der Singleton stand deshalb auf der
+    Session der *zuletzt gestarteten* Unterhaltung (im Extremfall eine fremde
+    mit hunderten Findings). Der Tracker liefert nur noch die Werkzeugzaehler,
+    und die auch nur, wenn genau eine Session offen ist — dann ist die
+    Zuordnung eindeutig.
+    """
     lines = ["[BUG-HUNT PLUGIN]"]
 
-    # 1. Active session
     try:
         from . import bughunt_core as core  # Hermes Runtime (Package)
     except ImportError:
         import bughunt_core as core  # pytest (top-level Import)
-    tracker = core.get_tracker()
-    if tracker.is_active():
-        ts = tracker.summary()
-        lines.append(f"  Aktive Session: {ts['session_id']}")
-        lines.append(f"  Tools: {ts['tools_used']}, Files: {ts['files_touched']}")
-        session = core.load_session(tracker.active_session_id)
-        if session:
-            # R5-33: abgeschlossene Findings (false_positive/fixed) sind keine
-            # offenen Befunde — der Report zaehlt sie laengst nicht mehr.
-            counts = session.findings_count(only_open=True)
-            open_total = sum(counts.values())
-            parts = [f"{sev}={counts[sev]}" for sev in ["P0", "P1", "P2", "P3"] if counts.get(sev, 0) > 0]
-            if parts:
-                lines.append(f"  Findings: {open_total} offen ({', '.join(parts)})")
-        lines.append("  Nutze bug_hunt_list() für Details oder bug_hunt_finding() für neue Funde.")
+
+    open_sessions = _open_sessions(core)
+
+    if len(open_sessions) == 1:
+        session = open_sessions[0]
+        sid = session.session_id
+        lines.append(f"  Aktive Session: {sid}")
+        tracker = core.get_tracker()
+        if tracker.is_active() and tracker.active_session_id == sid:
+            ts = tracker.summary()
+            lines.append(f"  Tools: {ts['tools_used']}, Files: {ts['files_touched']}")
+        lines.append(f"  Projekt: {session.project}")
+        total, parts = _finding_counts(session)
+        if parts:
+            lines.append(f"  Findings: {total} offen ({parts})")
+        # R9-32: Empfehlung mit session_id — ohne sie raet das Tool.
+        lines.append(
+            f'  Nutze bughunt(op="list", session_id="{sid}") für Details oder '
+            f'bughunt(op="finding", session_id="{sid}", …) für neue Funde.'
+        )
+    elif open_sessions:
+        lines.append(
+            f"  Offene Sessions: {len(open_sessions)} — session_id explizit mitgeben"
+        )
+        for session in open_sessions[:5]:
+            lines.append("    " + _session_line(session))
+        if len(open_sessions) > 5:
+            lines.append(f"    … {len(open_sessions) - 5} weitere")
+        lines.append(
+            "  Ohne session_id nimmt das Tool die zuletzt gestartete Session — bei "
+            "parallelen Sessions die falsche."
+        )
+        lines.append('  Nutze bughunt(op="list") für Details.')
     else:
-        # 2. Recent sessions (cached)
         cached = _get_cached("recent_sessions")
         if cached:
             lines.append(cached)
         else:
-            sessions = core.list_sessions()
+            try:
+                sessions = core.list_sessions()
+            except Exception:  # noqa: BLE001
+                sessions = []
             if sessions:
                 ids = ", ".join(s.get("session_id", "?") for s in sessions[:3])
                 text = f"  Letzte Sessions: {ids}"
                 lines.append(text)
-                lines.append("  Nutze bug_hunt_history(limit=5) für Details.")
+                lines.append('  Nutze bughunt(op="history", limit=5) für Details.')
                 _set_cached("recent_sessions", "\n".join(lines[-2:]))
 
-    return "\n".join(lines) if len(lines) > 1 else "[BUG-HUNT PLUGIN]\n  (keine aktiven Sessions)"
+    if len(lines) == 1:
+        return "[BUG-HUNT PLUGIN]\n  (keine aktiven Sessions)"
+    return "\n".join(lines)
 
 
 # ─── Deduplizierungs-Cache für Auto-Findings (🔴 F3) ─────────────────

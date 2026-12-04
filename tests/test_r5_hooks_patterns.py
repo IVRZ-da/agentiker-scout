@@ -80,6 +80,9 @@ class TestSessionContextCounts:
 
     def test_context_reports_only_open_findings(self, monkeypatch) -> None:
         class FakeSession:
+            session_id = "s1"
+            project = "/proj"
+            status = "open"
             findings = [
                 {"severity": "P0", "status": "false_positive"},
                 {"severity": "P2", "status": "open"},
@@ -104,6 +107,10 @@ class TestSessionContextCounts:
         core = __import__("scout.bughunt.bughunt_core", fromlist=["x"])
         monkeypatch.setattr(core, "get_tracker", lambda: FakeTracker())
         monkeypatch.setattr(core, "load_session", lambda sid: FakeSession())
+        monkeypatch.setattr(
+            core, "list_sessions",
+            lambda *a, **k: [{"session_id": "s1", "status": "open"}],
+        )
 
         text = bughunt_hooks.session_context()
         assert "1 offen" in text

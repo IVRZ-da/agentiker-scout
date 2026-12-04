@@ -126,6 +126,9 @@ class FrameworkDetector:
 
         generic_detector = GenericDependencyDetector()
         generic_results = generic_detector.detect(self.project_root)
+        # R9-29: Parsefehler der Manifeste gehoeren ins Profil, nicht ins Log.
+        for error in generic_detector.errors:
+            self._profile.errors.append(f"GenericDependencyDetector: {error}")
         for result in generic_results:
             if result.name not in existing_names:
                 cat = result.category

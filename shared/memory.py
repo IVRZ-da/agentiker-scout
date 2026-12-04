@@ -368,10 +368,18 @@ def _get_bughunt_session() -> Optional[dict]:
 
 def _get_bughunt_session_obj() -> Any:
     try:
-        from scout.bughunt.bughunt_core import get_tracker, load_session
-        tracker = get_tracker()
-        if tracker.is_active():
-            return load_session(tracker.active_session_id)
+        from scout.bughunt.bughunt_core import list_sessions, load_session
+
+        # R9-40: der Tracker ist prozessweit und bei parallelen Hermes-Sessions
+        # beliebig — die juengste offene Session auf der Platte ist eindeutig.
+        for entry in list_sessions():
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("status") or "open") != "open":
+                continue
+            session = load_session(str(entry.get("session_id") or ""))
+            if session is not None:
+                return session
     except Exception:  # noqa: BLE001
         logger.debug("scout.memory: kein Bughunt-Session-Objekt")
     return None

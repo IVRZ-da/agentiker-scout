@@ -878,6 +878,7 @@
                 "P1",
                 "P2",
                 "P3",
+                "P4",
                 "INFO"
               ],
               "description": "Severity.",
@@ -946,6 +947,7 @@
                 "P1",
                 "P2",
                 "P3",
+                "P4",
                 "INFO"
               ]
             },
@@ -1118,6 +1120,7 @@
                 "P1",
                 "P2",
                 "P3",
+                "P4",
                 "INFO"
               ],
               "description": "New severity for the selected findings (omit to keep)."
@@ -1400,6 +1403,7 @@
                     "P1",
                     "P2",
                     "P3",
+                    "P4",
                     "INFO"
                   ],
                   "description": "Default severity of matches."

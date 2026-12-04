@@ -34,7 +34,7 @@ def _pattern_list(args: dict, core) -> str:
 
 def _pattern_detail(args: dict, core) -> str:
     """Detail eines einzelnen Patterns anzeigen."""
-    pid = args.get("pattern_id", "").strip()
+    pid = str(args.get("pattern_id") or "").strip()
     if not pid:
         return base._err("pattern_id ist erforderlich")
     pat = core.get_pattern(pid)
@@ -47,12 +47,12 @@ def _pattern_save(args: dict, core) -> str:
     """Neues Custom Pattern speichern."""
     try:
         pid = core.save_custom_pattern({
-            "name": args.get("name", "").strip(),
+            "name": str(args.get("name") or "").strip(),
             "category": args.get("category", "other"),
             "severity": args.get("severity", "P2").upper(),
             "description": args.get("description", ""),
             "scan_type": args.get("scan_type", ""),
-            "scan_query": args.get("scan_query", "").strip(),
+            "scan_query": str(args.get("scan_query") or "").strip(),
             "scan_file_glob": args.get("scan_file_glob", ""),
             "scan_language": args.get("scan_language", ""),
             "fix_description": args.get("fix_description", ""),
@@ -71,10 +71,10 @@ def _pattern_save(args: dict, core) -> str:
 
 def _pattern_save_from_session(args: dict, core) -> str:
     """Custom Pattern aus einem Finding extrahieren."""
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    finding_id = args.get("finding_id", "").strip()
+    finding_id = str(args.get("finding_id") or "").strip()
     if not finding_id:
         return base._err("finding_id ist erforderlich")
     auto_deduce = True  # B11/R5: kein Parameter mehr (war default True)
@@ -148,7 +148,7 @@ def _pattern_list_custom(args: dict, core) -> str:
 
 def _pattern_delete_custom(args: dict, core) -> str:
     """Custom Pattern löschen."""
-    pid = args.get("pattern_id", "").strip()
+    pid = str(args.get("pattern_id") or "").strip()
     if not pid:
         return base._err("pattern_id ist erforderlich")
     try:
@@ -163,7 +163,7 @@ def _pattern_delete_custom(args: dict, core) -> str:
 
 def _pattern_import_from_session(args: dict, core) -> str:
     """Bulk-Import von Findings als Custom Patterns."""
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session = core.load_session(session_id)

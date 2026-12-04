@@ -181,8 +181,11 @@ class TestBatchGrepScans:
         ]
         result = batch_grep_scans(patterns, str(tmp_path))
         assert result["auto_count"] > 0  # Secrets als Treffer
-        assert result["manual_count"] == 2  # 1 auto-scan Msg + 1 manual
-        assert len(result["manual_instructions"]) == 2  # 1 auto-scan Msg + 1 manual
+        # R9-34: Notizen (✅/ℹ️/⚠️) stehen in scan_notes, nicht bei den
+        # Handlungsauftraegen.
+        assert result["scan_note_count"] == 2
+        assert len(result["scan_notes"]) == 2
+        assert result["manual_count"] == 0
 
     def test_all_grep_patterns(self, tmp_path):
         from scout.bughunt.bughunt_scanrunner import batch_grep_scans
@@ -268,9 +271,9 @@ class TestBatchScansWithCodeIntel:
         # Kein Crash — entweder Findings oder Hinweis
         assert "auto_findings" in result
         assert "manual_instructions" in result
-        # Wenn Tool nicht verfügbar → Hinweis in manual_instructions
+        # Wenn Tool nicht verfügbar → Hinweis in scan_notes (R9-34)
         if result["auto_count"] == 0:
-            assert any("⚠️" in i or "ℹ️" in i for i in result["manual_instructions"])
+            assert any("⚠️" in i or "ℹ️" in i for i in result["scan_notes"])
 
     def test_code_search_by_error_type_graceful(self, tmp_path):
         """code_search_by_error ist eine ausfuehrbare Instruction, kein Auto-Scan."""
@@ -318,7 +321,8 @@ class TestBatchScansWithCodeIntel:
         ]
         result = batch_grep_scans(patterns, str(tmp_path))
         assert result["auto_count"] >= 0
-        assert len(result["manual_instructions"]) == 2
+        # 1 Treffer-Notiz (grep) + 1 Notiz/Handlungsauftrag (code_intel)
+        assert len(result["scan_notes"]) + len(result["manual_instructions"]) == 2
         assert "auto_findings" in result
 
 
@@ -353,11 +357,12 @@ class TestCodeSearchPatternsAreDispatched:
         (tmp_path / "app.ts").write_text("console.log('x');\nexecSync('ls');\n")
         result = batch_grep_scans(candidates[:3], str(tmp_path))
 
+        # R9-34: die Lauf-Notizen stehen in scan_notes
         status = [
-            m for m in result["manual_instructions"]
+            m for m in result["scan_notes"]
             if "automatisch erfasst" in m or "Keine Treffer (grep)" in m
         ]
-        assert len(status) == len(candidates[:3]), result["manual_instructions"]
+        assert len(status) == len(candidates[:3]), result["scan_notes"]
 
     def test_library_has_no_mislabelled_code_search(self):
         """Regex-Patterns tragen nicht mehr das AST-Label."""

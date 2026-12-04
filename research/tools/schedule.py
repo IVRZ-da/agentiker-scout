@@ -13,7 +13,7 @@ from scout.research.tools.base import _err
 
 def research_schedule(args: dict, **kwargs) -> str:
     """Plant periodische Recherchen via Hermes cronjob."""
-    query = args.get("query", "").strip()
+    query = str(args.get("query") or "").strip()
     if not query:
         return _err("query ist erforderlich")
 

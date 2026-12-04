@@ -1,5 +1,100 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.36] — 2026-12-04
+
+### Welle 4 — Session-Zustand, Robustheit, Kleinbefunde (R9-14 … R9-40)
+
+**R9-40 (P2) — der Kontext-Banner riet die falsche Session.** Die offenen
+Sessions kommen jetzt aus den Session-Dateien, nicht aus dem prozessweiten
+`get_tracker()`. Bei mehreren offenen Sessions nennt der Block sie einzeln
+(ID, Projekt, offene Findings) und verlangt eine explizite `session_id`,
+statt eine „aktive" zu behaupten — im Gateway teilen sich alle parallelen
+Hermes-Sessions einen Prozess. Die Werkzeugzähler erscheinen nur noch, wenn
+genau eine Session offen ist. `shared/memory` nimmt ebenfalls die jüngste
+offene Session von der Platte.
+
+**R9-32 — Banner empfiehlt keine ID-losen Aufrufe mehr.** Die Empfehlung nennt
+`session_id`; die alten Kurznamen (`bug_hunt_list()`) sind gefallen.
+
+**R9-15 — `from_dict` setzt keine beliebigen Schlüssel mehr.** Beide Modelle
+übernehmen nur bekannte Felder, korrigieren Typen (`findings` muss eine Liste
+von Dicts sein, `scan_count` eine Zahl) und legen Unbekanntes in `extra` ab;
+`to_dict` schreibt es unverändert zurück. Vorher machte eine Datei mit
+`{"findings": "x"}` oder `{"__class__": …}` jedes Session-Tool unbrauchbar.
+
+**R9-18 — der Aufräumer hat einen Aufrufer.** `bug-hunt start` ruft
+`cleanup_old_sessions()` auf (nach dem Speichern, die neue Datei ist die
+jüngste). Der Bestand war auf 20+ offene Sessions gewachsen, weil nichts je
+aufräumte.
+
+**R9-22 — kein Phantom-Research mehr.** Fehlt der Plan oder ist er unlesbar,
+setzt `on_session_end` den Tracker zurück, statt ihn stehen zu lassen.
+
+**R9-23 — `null`-Argumente stürzen nicht mehr.** 32 Stellen im Code riefen
+`args.get("x", "").strip()` — bei explizitem `null` flog `AttributeError`.
+Jetzt `str(args.get(...) or "")`, betroffen sind u. a. `research_delete`,
+`research_start`, `bug_hunt_list`, `bug_hunt_scan`, `bug_hunt_history`.
+
+**R9-24 — keine negativen Diagnose-Warnungen.** Ohne `warnings`-Feld rechnete
+`analysis_ask` `0 or 0 - errors` und meldete negative Zahlen; fehlt
+`diagnostic_count`, ist es jetzt 0.
+
+**R9-25 — Trend sagt, warum nichts kommt.** Sortiert der Intent-Filter alle
+Treffer aus, steht das im `warning` („keine Treffer für intent=…"), statt
+„keine Historie" zu behaupten.
+
+**R9-26 — `research_delete` räumt den Schedule mit ab.** Der Eintrag in
+`schedules.json` blieb stehen und meldete danach fällige Aufträge für eine
+gelöschte Recherche (`deleted_schedule` in der Antwort).
+
+**R9-27 — `history(limit)` validiert.** `limit=-5` ergab `count: -5` und einen
+Slice von hinten; jetzt Fehler bei `< 1` und bei Nicht-Zahlen.
+
+**R9-28 — keine Findings in geschlossene Sessions.** Der Aufruf wird mit
+Verweis auf `bughunt(op='start')` abgelehnt; vorher verschwand der Befund
+still (der Report zählt nur offene Sessions).
+
+**R9-29 — kaputtes `package.json` wird gemeldet.** `GenericDependencyDetector`
+sammelt Parsefehler in `errors`; der Loader übernimmt sie ins Framework-Profil
+(`errors`), statt „keine Frameworks erkannt" zu melden.
+
+**R9-30 — `start` prüft pfadartige Projektangaben.** `../etc` wird abgelehnt,
+ein nicht existierendes Verzeichnis erzeugt eine `warning` in der Antwort
+(bewusst kein Fehler: das Projekt darf später entstehen).
+
+**R9-31 — `prüf` ist nicht mehr tot.** Die Nachricht wird ASCII-normalisiert,
+die Keywords waren es nicht — `"prüf"` konnte nie matchen. Beide Seiten laufen
+jetzt durch dieselbe Normalisierung.
+
+**R9-33 — `triage` mit unbekannten IDs meldet das.** Ohne einen einzigen
+Treffer ist es ein Fehler; bei Teiltreffern stehen die unbekannten IDs und
+eine `warning` in der Antwort (vorher `ok` mit `updated: 0`).
+
+**R9-34 — Scan-Antworten widersprechen sich nicht mehr.** Lauf-Notizen
+(„✅ 3 Treffer automatisch erfasst", „ℹ️ keine Treffer", „⚠️ Timeout") stehen
+in `scan_notes`; `manual_scan_instructions` enthält nur noch echte
+Handlungsaufträge. `manual_count` zählte vorher beides.
+
+**R9-35 — eine `validate_path`-Implementierung.** `tracking.validate_path`
+delegiert an `persistence.validate_path`; die Backslash-Behandlung war
+unterschiedlich (`\\` vs `\`).
+
+**R9-36 — `close()` ist idempotent.** Ein zweiter Aufruf überschreibt weder
+`closed_at` noch eine bereits gesetzte Zusammenfassung.
+
+**R9-39 — `P4` wird akzeptiert.** Das Schema führt `P4` (Altbestand) schon
+lange, der Handler wies es ab. `normalize_severity` bildet `P4` auf `INFO` ab;
+die Fehlermeldung nennt das.
+
+**R9-37 — nicht reproduzierbar.** Ein hängender Symlink im Session-Verzeichnis
+lässt sich mit `bughunt(op='delete')` entfernen (Frischprozess geprüft: Datei
+weg, `deleted: true`). Die R9-02/R9-13-Arbeit hat den Fall mit erledigt.
+
+**Tests.** Neu: `tests/test_r9_welle4.py` (30). Sieben Alt-Tests pinnten den
+alten Vertrag (`manual_count` inkl. Notizen, Tracker als Banner-Quelle,
+`status: "open"` als Erfolgsmarker) und wurden nachgezogen. Suite: 3490
+passed, 41 skipped.
+
 ## [0.6.35] — 2026-12-04
 
 ### Welle 3 — Analyse-Vertraege und Detektor (R9-05 … R9-12)

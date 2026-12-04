@@ -139,7 +139,7 @@ def _build_index() -> tuple[list[dict], dict[str, int], float, int]:
 
 def _parse_filters(args: dict) -> tuple:
     """Extrahiere und normalisiere Filter aus args."""
-    query = args.get("query", "").strip()
+    query = str(args.get("query") or "").strip()
     limit = max(1, min(50, int(args.get("limit", 5))))
     filter_tags = args.get("tags", None)
     filter_status = args.get("status", None)
@@ -347,7 +347,7 @@ def research_search(args: dict, **kwargs) -> str:
 
 def research_status(args: dict, **kwargs) -> str:
     """Zeigt Status und Details einer Recherche an."""
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     show_orphans = args.get("show_orphans", False)
 
     if research_id:

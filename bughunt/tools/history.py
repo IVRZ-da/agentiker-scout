@@ -9,7 +9,7 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
     🔴 F3/F4: Erweiterte History mit analysis_timeline + code_git_blame.
     """
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     # Hermes reicht seine eigene Session-ID (Präfix "local-") als Argument durch, auch wenn das
     # Tool ohne sie aufgerufen wird. Das ist keine Bughunt-Session und kein Tippfehler des
     # Nutzers — ohne diese Ausnahme antwortet history immer mit "Session … nicht gefunden".
@@ -28,8 +28,15 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
                 return base._err(f"Session {session_id} unlesbar: {reason}")
             return base._err(f"Session {session_id} nicht gefunden")
         return base._ok({"session": session.to_dict(), "source": "local"})
-    project = args.get("project", "").strip()
-    limit = min(args.get("limit", 10), 50)
+    project = str(args.get("project") or "").strip()
+    # R9-27: ein negativer limit ergab count: -5 und einen Slice von hinten.
+    try:
+        limit = int(args.get("limit", 10))
+    except (TypeError, ValueError):
+        return base._err(f"limit muss eine Zahl sein: {args.get('limit')!r}")
+    if limit < 1:
+        return base._err(f"limit muss >= 1 sein (war {limit})")
+    limit = min(limit, 50)
     # Review-Nit (0.6.33): unlesbare Dateien mit Grund melden, damit
     # `bughunt(op='delete')` erreichbar ist, ohne die ID zu kennen. Der
     # Fallback haelt Test-Fakes und aeltere Core-Staende am Leben, deren
@@ -50,8 +57,8 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
     }
 
     # Timeline/Blame Integration (wenn path angegeben)
-    path = args.get("path", "").strip()
-    symbol = args.get("symbol", "").strip()
+    path = str(args.get("path") or "").strip()
+    symbol = str(args.get("symbol") or "").strip()
     if path:
         try:
             timeline_kwargs = {"path": path}

@@ -287,8 +287,18 @@ def analysis_ask_tool(args: dict, **kwargs) -> str:
                         symbol_count = len(syms)
                     diag = ctx.get("diagnostics", {})
                     if isinstance(diag, dict):
-                        diag_errors = diag.get("errors", 0)
-                        diag_warnings = diag.get("warnings", 0) or diag.get("diagnostic_count", 0) - diag_errors
+                        diag_errors = int(diag.get("errors") or 0)
+                        # R9-24: ohne "warnings" rechnete der Ausdruck
+                        # ``0 or 0 - errors`` und meldete negative Warnungen.
+                        warnings_value = diag.get("warnings")
+                        if warnings_value is None:
+                            total_diag = diag.get("diagnostic_count")
+                            if isinstance(total_diag, (int, float)):
+                                diag_warnings = max(0, int(total_diag) - diag_errors)
+                            else:
+                                diag_warnings = 0
+                        else:
+                            diag_warnings = max(0, int(warnings_value))
                 except Exception as e:
                     logger.warning("analysis_ask context collection error: %s", e)
 

@@ -67,6 +67,17 @@ def _register_schedule(research_id: str, query: str, interval: str) -> None:
     _write_json(_schedules_file(), data)
 
 
+def _unregister_schedule(research_id: str) -> bool:
+    """Schedule-Eintrag entfernen (R9-26). True, wenn einer da war."""
+    path = _schedules_file()
+    data = _read_json(path) or {}
+    if not isinstance(data, dict) or research_id not in data:
+        return False
+    data.pop(research_id, None)
+    _write_json(path, data)
+    return True
+
+
 def due_schedules(now: float | None = None) -> list[dict]:
     """Listet faellige Auftraege (Intervall in h/d abgelaufen oder noch nie lief)."""
     import time
@@ -180,7 +191,7 @@ def research_start(args: dict, **kwargs) -> str:
     Validiert die Query, erzeugt eine research_id und legt eine Plan-Datei an.
     Der Agent führt danach die eigentliche Recherche via Firecrawl durch.
     """
-    query = args.get("query", "").strip()
+    query = str(args.get("query") or "").strip()
     if not query:
         return _err("query ist erforderlich")
 
@@ -478,7 +489,7 @@ def research_save(args: dict, **kwargs) -> str:
 
 def research_delete(args: dict, **kwargs) -> str:
     """Löscht eine Recherche inklusive Plan- und Ergebnis-Dateien."""
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -503,10 +514,15 @@ def research_delete(args: dict, **kwargs) -> str:
     if not deleted_plan and not deleted_result:
         return _err(f"Keine Recherche mit ID '{research_id}' gefunden.")
 
+    # R9-26: der Schedule-Eintrag blieb stehen und meldete danach faellige
+    # Auftraege fuer eine geloeschte Recherche.
+    deleted_schedule = _unregister_schedule(research_id)
+
     return _ok({
         "research_id": research_id,
         "deleted_plan": deleted_plan,
         "deleted_result": deleted_result,
+        "deleted_schedule": deleted_schedule,
         "message": f"Recherche {research_id} gelöscht.",
     })
 
@@ -573,7 +589,7 @@ def research_cleanup(args: dict, **kwargs) -> str:
 
 def research_tag(args: dict, **kwargs) -> str:
     """Verwaltet Tags für eine Recherche (add/remove/set/clear)."""
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -738,7 +754,7 @@ def research_update(args: dict, **kwargs) -> str:
         if "sources" in nested_append and "append_sources" not in args:
             args["append_sources"] = nested_append["sources"]
 
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -869,7 +885,7 @@ def research_verify(args: dict, **kwargs) -> str:
     Führt HTTP HEAD/GET-Checks für alle Quellen-URLs durch
     und meldet tote oder nicht erreichbare Quellen.
     """
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -971,7 +987,7 @@ def research_auto(args: dict, **kwargs) -> str:
     der selbstständig: firecrawl_search → firecrawl_scrape → synthesize → save
     durchführt.
     """
-    query = args.get("query", "").strip()
+    query = str(args.get("query") or "").strip()
     if not query:
         return _err("query ist erforderlich")
 

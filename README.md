@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.35-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3500%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.36-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3531%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.35
+**Version:** 0.6.36
 
-**Tests:** 3500 tests
+**Tests:** 3531 tests
 
 **Tools (51):**
 
@@ -156,6 +156,23 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.36] — 2026-12-04
+
+### Welle 4 — Session-Zustand, Robustheit, Kleinbefunde (R9-14 … R9-40)
+
+**R9-40 (P2) — der Kontext-Banner riet die falsche Session.** Die offenen
+Sessions kommen jetzt aus den Session-Dateien, nicht aus dem prozessweiten
+`get_tracker()`. Bei mehreren offenen Sessions nennt der Block sie einzeln
+(ID, Projekt, offene Findings) und verlangt eine explizite `session_id`,
+statt eine „aktive" zu behaupten — im Gateway teilen sich alle parallelen
+Hermes-Sessions einen Prozess. Die Werkzeugzähler erscheinen nur noch, wenn
+genau eine Session offen ist. `shared/memory` nimmt ebenfalls die jüngste
+offene Session von der Platte.
+
+**R9-32 — Banner empfiehlt keine ID-losen Aufrufe mehr.** Die Empfehlung nennt
+`session_id`; die alten Kurznamen (`bug_hunt_list()`) sind gefallen.
+
+
 ## [0.6.35] — 2026-12-04
 
 ### Welle 3 — Analyse-Vertraege und Detektor (R9-05 … R9-12)
@@ -191,20 +208,6 @@ ein ungueltiger Glob wird wie bisher behandelt: Filter faellt weg, Status
 `_STATUS_PRECEDENCE` + `_set_status`: `partial`/`timeout` ueberschreiben den
 Glob-Status nicht mehr (Vertrag R5-10). `regex_batch` kennt den Status jetzt
 auch, statt bei `[a-` stumm 0 Treffer zu melden.
-
-
-## [0.6.33] — 2026-12-04
-
-### Welle 4 — die fünf Review-Restrisiken, plus vier Must-fix aus dem Review
-
-**R1 — eine kaputte Session ist keine Sackgasse mehr.** Neu
-`bughunt(op="delete")`: loescht die Session-Datei, auch eine unlesbare. Ohne
-`session_id` oder bei einem Pfad ausserhalb des Session-Verzeichnisses (auch
-ueber einen Symlink) wird abgelehnt, und die Ablehnung steht als `error` und
-`message` in der Antwort. `bug_hunt_list` meldet die Datei vorher mit
-`loadable:false` und dem Grund; `history` zeigt unlesbare Dateien jetzt
-ebenfalls (`loadable:false`, `reason`) statt sie zu verschweigen — vorher war
-die ID nur ueber das Dateisystem zu finden.
 
 
 <!-- END README_AUTO -->

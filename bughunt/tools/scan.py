@@ -215,6 +215,9 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         "findings_truncated": truncated,
         "auto_findings_not_stored": not_stored,
         "auto_findings": scan_result["auto_findings"][:20],
+        # R9-34: Notizen zum Lauf (automatisch erfasst) getrennt von den
+        # echten Handlungsauftraegen — vorher zaehlten beide als "manuell".
+        "scan_notes": scan_result.get("scan_notes") or [],
         "manual_scan_instructions": scan_result["manual_instructions"],
         # R4-19: Statuskanal durchreichen. `incomplete` ist die Kurzfassung
         # fuer Aufrufer, die die Details nicht auswerten wollen.
@@ -252,7 +255,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     - auto_add_findings: Findings automatisch zur Session hinzufügen (Default: True)
     """
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     session = core.load_session(session_id)
@@ -311,8 +314,8 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
 def bug_hunt_verify(args: dict, **kwargs) -> str:
     """Verify if a finding's bug still exists."""
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
-    finding_id = args.get("finding_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
+    finding_id = str(args.get("finding_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
     if not finding_id:
@@ -393,10 +396,10 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
     manual fix instructions.
     """
     core = base._get_core()
-    session_id = args.get("session_id", "").strip()
+    session_id = str(args.get("session_id") or "").strip()
     if not session_id:
         return base._err("session_id ist erforderlich")
-    finding_id = args.get("finding_id", "").strip()
+    finding_id = str(args.get("finding_id") or "").strip()
     if not finding_id:
         return base._err("finding_id ist erforderlich")
     fix_override = args.get("fix_instruction", "")

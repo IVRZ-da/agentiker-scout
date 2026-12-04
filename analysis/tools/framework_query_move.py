@@ -16,7 +16,7 @@ from scout._fmt import fmt_err, fmt_ok
 def analysis_framework_tool(args: dict, **kwargs) -> str:
     """Handler für analysis_framework — Framework-Profil anzeigen."""
 
-    path = args.get("path", "").strip()
+    path = str(args.get("path") or "").strip()
     if not path:
         return fmt_err("path ist erforderlich")
 

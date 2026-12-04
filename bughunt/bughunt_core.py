@@ -15,6 +15,7 @@ from scout.bughunt.core.model import (  # noqa: F401
     SEVERITY_VALUES,
     BugHuntSession,
     Finding,
+    normalize_severity,
 )
 from scout.bughunt.core.patterns import (  # noqa: F401
     ALL_PATTERNS,

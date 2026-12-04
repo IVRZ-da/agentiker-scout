@@ -32,7 +32,7 @@ def research_export(args: dict, **kwargs) -> str:
         # Ersetzt das frueher eigene Tool research_export_all (0.6.0).
         return research_export_all(args)
 
-    research_id = args.get("research_id", "").strip()
+    research_id = str(args.get("research_id") or "").strip()
     if not research_id:
         return _err("research_id ist erforderlich")
 
@@ -239,7 +239,7 @@ def research_synthesize(args: dict, **kwargs) -> str:
     Agent daraus eine Antwort baut (das fts5-memory ist eine Volltextsuche
     und synthetisiert nicht selbst).
     """
-    query = args.get("query", "").strip()
+    query = str(args.get("query") or "").strip()
     if not query:
         return _err("query ist erforderlich")
 

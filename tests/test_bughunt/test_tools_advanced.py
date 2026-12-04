@@ -203,9 +203,12 @@ class TestBugHuntScan:
             "patterns": ["S001"],
         }))
         assert "instruction" in result
-        # code_search-Patterns landen in manual_scan_instructions
-        assert "manual_scan_instructions" in result
-        assert any("execSync" in instr for instr in result["manual_scan_instructions"])
+        # Lauf-Notizen stehen seit R9-34 in scan_notes, Handlungsauftraege in
+        # manual_scan_instructions — der Pattern-Name muss in einer von beiden stehen.
+        assert any(
+            "execSync" in entry
+            for entry in result["manual_scan_instructions"] + result["scan_notes"]
+        )
 
     def test_scan_generates_grep_instruction(self, monkeypatch, tmp_path):
         sessions, patterns, _ = _mock_core(monkeypatch, tmp_path)

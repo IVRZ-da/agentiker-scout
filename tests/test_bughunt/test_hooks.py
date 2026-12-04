@@ -14,6 +14,20 @@ def clear_cache():
     _hook_cache.clear()
 
 
+def _close_all_open() -> None:
+    """Nur eine offene Session im Testverzeichnis lassen (sonst Mehrfachmodus)."""
+    import bughunt_core as core
+
+    for entry in core.list_sessions():
+        sid = entry.get("session_id") if isinstance(entry, dict) else None
+        if not sid:
+            continue
+        session = core.load_session(sid)
+        if session is not None and str(getattr(session, "status", "open")) == "open":
+            session.close()
+            core.save_session(session)
+
+
 # ======================================================================
 # Keyword Detection Tests
 # ======================================================================
@@ -66,6 +80,7 @@ class TestSessionContext:
     def test_active_session_in_context(self):
         clear_cache()
         import bughunt_core as core
+        _close_all_open()
         tracker = core.get_tracker()
         s = core.BugHuntSession(project="/test")
         core.save_session(s)
@@ -74,12 +89,15 @@ class TestSessionContext:
             result = session_context()
             assert s.session_id in result
             assert "Aktive Session" in result
+            # R9-32: die Empfehlung nennt die session_id.
+            assert f'session_id="{s.session_id}"' in result
         finally:
             tracker.reset()
 
     def test_active_session_with_findings(self):
         clear_cache()
         import bughunt_core as core
+        _close_all_open()
         tracker = core.get_tracker()
         s = core.BugHuntSession(project="/test")
         s.add_finding(core.Finding(title="P0 Bug", severity="P0"))
@@ -89,6 +107,33 @@ class TestSessionContext:
             assert "P0=1" in session_context()
         finally:
             tracker.reset()
+
+    def test_multiple_open_sessions_are_listed_not_guessed(self):
+        """R9-40: zwei offene Sessions — kein geratener 'aktiver' Eintrag."""
+        clear_cache()
+        import bughunt_core as core
+        _close_all_open()
+
+        own = core.BugHuntSession(project="/own")
+        own.add_finding(core.Finding(title="eigener Fund", severity="P2"))
+        core.save_session(own)
+
+        other = core.BugHuntSession(project="/fremd")
+        other.add_finding(core.Finding(title="fremder Fund", severity="P0"))
+        core.save_session(other)
+
+        # Der Tracker steht (prozessweit) auf der fremden Session.
+        core.get_tracker().start(other.session_id)
+        try:
+            result = session_context()
+            assert "Aktive Session" not in result
+            assert "Offene Sessions: 2" in result
+            assert own.session_id in result
+            assert other.session_id in result
+            assert "/own" in result and "/fremd" in result
+            assert "session_id explizit" in result
+        finally:
+            core.get_tracker().reset()
 
 
 # ======================================================================

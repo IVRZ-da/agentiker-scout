@@ -26,7 +26,7 @@ def _baseline_path(url: str) -> Path:
 
 def analysis_ui_inspect_tool(args: dict, **kwargs) -> str:
     """Handler fuer analysis_ui_inspect — UI-Element-Analyse einer Webseite."""
-    url = args.get("url", "").strip()
+    url = str(args.get("url") or "").strip()
     if not url:
         return fmt_err("url ist erforderlich")
 

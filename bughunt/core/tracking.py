@@ -99,31 +99,13 @@ INVALID_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 def validate_path(path: str, allowed_base=None) -> Optional[str]:
     """Returns error string or None if valid.
 
-    Args:
-        path: The path string to validate.
-        allowed_base: Optional base directory. If set, the resolved path
-                      must be within this directory (catches symlink bypasses).
+    R9-35: es gab zwei Implementierungen (hier und in ``persistence``) mit
+    unterschiedlicher Backslash-Behandlung. Die Fassung in ``persistence``
+    ist die gepruefte; hier nur der Name, den ``bughunt_core`` exportiert.
     """
-    from pathlib import Path
+    from .persistence import validate_path as _impl
 
-    if not path or not isinstance(path, str):
-        return "Path is empty or not a string"
-    if len(path) > 4096:
-        return f"Path too long ({len(path)} chars, max 4096)"
-    if INVALID_CHARS.search(path):
-        return "Path contains control characters or null bytes"
-    if TRAVERSAL.search(path):
-        return "Path traversal detected"
-    try:
-        resolved = Path(path).resolve()
-    except (OSError, ValueError):
-        return "Path cannot be resolved"
-    if allowed_base is not None:
-        try:
-            resolved.relative_to(Path(allowed_base).resolve())
-        except ValueError:
-            return "Path traversal detected (outside allowed directory)"
-    return None  # path is valid
+    return _impl(path, allowed_base)
 
 
 def generate_markdown_report(session: BugHuntSession,
@@ -183,8 +165,14 @@ def generate_markdown_report(session: BugHuntSession,
                 for f in findings:
                     lines += _finding_md(f)
     elif group_by == "category":
-        for cat in FINDING_CATEGORIES:
-            findings = [f for f in open_findings if f.get("category") == cat]
+        # R9-14: nicht-kanonische Kategorien fielen still aus dem Report (nur
+        # FINDING_CATEGORIES wurde durchlaufen). Erst die bekannten in fester
+        # Reihenfolge, dann der Rest alphabetisch.
+        present = {str(f.get("category") or "other") for f in open_findings}
+        ordered = [cat for cat in FINDING_CATEGORIES if cat in present]
+        ordered += sorted(present - set(ordered))
+        for cat in ordered:
+            findings = [f for f in open_findings if str(f.get("category") or "other") == cat]
             if findings:
                 lines += [f"## {cat.title()} ({len(findings)})", ""]
                 for f in findings:
