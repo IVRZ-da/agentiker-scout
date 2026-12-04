@@ -5,10 +5,11 @@ Basis-Linie: v0.6.29 (Runde 8 endete mit 0.6.33)
 
 ## Ergebnis
 
-**38 Befunde: 12 × P2, 17 × P3, 9 × P4, kein P0/P1.** 6 Kandidaten geprüft und verworfen.
+**39 Befunde: 13 × P2, 17 × P3, 9 × P4, kein P0/P1** (38 aus dem Hunt, +1 Nachtrag R9-40 aus
+dem Fix-Lauf). 6 Kandidaten geprüft und verworfen.
 Alle Befunde sind mit einem Reproducer im Frischprozess belegt und in der Session erfasst
-(12 P2 / 17 P3 / 9 INFO — das Tool-Schema kennt kein P4, die P4-Befunde sind als `[P4]` im
-Titel markiert).
+(13 P2 / 17 P3 / 9 INFO — das Tool-Schema kennt kein P4, die P4-Befunde sind als `[P4]` im
+Titel markiert; 10 davon inzwischen auf `fixed`).
 
 Begleitdokumente:
 * `bughunt-runde9-verifiziert.md` — je Befund Datei/Zeile, Root Cause, Belegart, Fix-Skizze
@@ -132,5 +133,14 @@ gesetzt (28 offen).
 
 Suite: 3429 passed, 41 skipped; Pre-Commit 14/14 gruen (Coverage-Gate ≥ 69 %); live auf 0.6.34.
 
-**Offen (28):** Analyse-Verträge R9-05…R9-12 (Welle 3), Datenintegritaet R9-10/15/22/26,
-Kleinkram R9-14/18/23…R9-38.
+**Nachtrag R9-40 (P2, nach dem Fix-Lauf beobachtet):** `bughunt.core.tracking` haelt den
+Tracker als prozessweites Singleton (`tracking.py:68`). Der Gateway bedient alle parallelen
+Hermes-Sessions in einem Prozess, deshalb ueberschreibt `bug_hunt_start` der einen Session die
+`active_session_id` fuer alle: der Kontext-Banner dieser Runde zeigte
+`Aktive Session: cad6cefb-fb0, Findings: 365 offen (P0=38, P1=5, P2=322)` — das ist die parallele
+unitos-planer-Session, nicht die eigene (`915bcc5f-b0a`, 38 Findings). Werkzeugzaehler
+(`Tools`/`Files`) stammen entsprechend aus fremden Laeufen. Damit sind es **39 Befunde**
+(13 × P2, 17 × P3, 9 × P4); offen: 29.
+
+**Offen (29):** R9-40 (Tracker-Leak), Analyse-Verträge R9-05…R9-12 (Welle 3),
+Datenintegritaet R9-10/15/22/26, Kleinkram R9-14/18/23…R9-38.
