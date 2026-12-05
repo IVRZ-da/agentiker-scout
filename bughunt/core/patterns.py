@@ -142,10 +142,22 @@ def _next_custom_id(existing: Optional[list[dict]] = None) -> str:
 
 
 def _validate_custom_pattern(data: dict) -> Optional[str]:
-    """Validierung eines Custom Pattern. Returns error string or None."""
-    if not data.get("name", "").strip():
+    """Validierung eines Custom Pattern. Returns error string or None.
+
+    S1-05: Nicht-String-Felder liefen in ``.strip()``/``.upper()`` und liessen
+    ``save_from_session``/``import_from_session`` mit ``AttributeError``
+    sterben — die Tools fangen nur ``ValueError``. Jetzt typgeprueft.
+    """
+    name = data.get("name")
+    if name is None:
+        return "name ist erforderlich"
+    if not isinstance(name, str):
+        return "name muss ein String sein"
+    if not name.strip():
         return "name ist erforderlich"
     scan_type = data.get("scan_type", "")
+    if not isinstance(scan_type, str):
+        return "scan_type muss ein String sein"
     # code_search bleibt als Altform gueltig (Alt-Patterns in user-Daten), wird
     # aber als grep ausgefuehrt. code_duplicates/code_unused_finder gehen an
     # code_intel (code_review op=duplicates|unused_finder) und brauchen keine
@@ -154,12 +166,19 @@ def _validate_custom_pattern(data: dict) -> Optional[str]:
                          "code_duplicates", "code_unused_finder"):
         return ("scan_type muss eine sein von: grep, code_search, code_diagnostics, "
                 "code_duplicates, code_unused_finder")
-    if scan_type in ("grep", "code_search") and not data.get("scan_query", "").strip():
-        return "scan_query ist erforderlich für grep/code_search"
-    sev = data.get("severity", "P2").upper()
+    scan_query = data.get("scan_query", "")
+    if scan_type in ("grep", "code_search"):
+        if not isinstance(scan_query, str) or not scan_query.strip():
+            return "scan_query ist erforderlich für grep/code_search (String)"
+    sev_raw = data.get("severity", "P2")
+    if not isinstance(sev_raw, str):
+        return f"Ungültige severity: {sev_raw!r} (String erwartet)"
+    sev = sev_raw.upper()
     if sev not in SEVERITY_VALUES:
         return f"Ungültige severity: {sev}"
     cat = data.get("category", "")
+    if cat and not isinstance(cat, str):
+        return "category muss ein String sein"
     if cat and cat not in FINDING_CATEGORIES and cat not in ("custom",):
         return f"Ungültige category: {cat}"
     return None
@@ -204,8 +223,14 @@ def save_custom_pattern(pattern_data: dict) -> str:
                 pid = ep["pattern_id"]
                 old_category = str(ep.get("category") or "other")
                 for k, v in pattern_data.items():
-                    if k not in ("pattern_id", "created_at", "source"):
-                        ep[k] = v
+                    if k in ("pattern_id", "created_at", "source"):
+                        continue
+                    # S1-05: der Tool-Pfad (save_from_session/import) liefert
+                    # fuer nicht uebergebene Felder ''/[]-Defaults. Die haben
+                    # hier bestehende Metadaten geloescht.
+                    if v is None or v == "" or v == [] or v == {}:
+                        continue
+                    ep[k] = v
                 ep["updated_at"] = datetime.now(timezone.utc).isoformat()
                 _atomic_write_json(CUSTOM_PATTERNS_FILE, existing)
                 # R9-16: ein Kategorie-Wechsel muss den Index mitziehen,

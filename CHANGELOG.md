@@ -1,5 +1,44 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.39] — 2026-12-05
+
+### Welle 3 — Persistenz (S1-01…06)
+
+**S1-02 (P2) — eine nicht hashbare Finding-`id` machte `save_session` dauerhaft
+unmöglich.** `_payload_defect` prüfte nur, ob `findings` eine Liste ist. Eine
+Liste/Dict als `id` ließ danach den id-Merge mit `TypeError` sterben — ohne
+Store-Defekt-Meldung, also ohne Grund für den Aufrufer, die Session zu
+reparieren. Jetzt nennt `session_load_error()` den Defekt und `save_session`
+bricht mit `SessionUnreadableError` ab (Datei bleibt unverändert).
+
+**S1-06 (INFO) — `int`-IDs aus Altbestand waren über `triage` unerreichbar.**
+`update_finding` verglich `123 == "123"`. Beim Laden werden IDs jetzt nach
+`str` normalisiert.
+
+**S1-03 (P3) — `_apply_payload` verdeckte Methoden.** Jedes Top-Level-Feld lief
+durch `setattr`; `"close": ...` in einer Datei überschrieb die Methode. Jetzt
+werden nur Attribute des Session-Objekts gesetzt, unbekannte Schlüssel landen in
+`extra` (und kommen via `to_dict` wieder heraus).
+
+**S1-01 (P3) — der id-Merge verlor die Fundstelle.** `_MERGE_FILL_FIELDS` zog
+nur Textfelder nach. `line`, `column`, `file`, `category`, `pattern_id` gehören
+dazu — sonst legt der nächste Scan denselben Treffer als Dublette neu an, weil
+`is_same_finding` gleiche `line` verlangt.
+
+**S1-04 (P3) — Cleanup räumte nur `*.json`.** Ein `.lock` pro jemals angelegter
+Session blieb liegen, verwaiste `mkstemp`-Reste aus Crashes wurden nie entfernt.
+Jetzt wird der Lock gelöschter Sessions entfernt (`flock` probeweise — ein
+gehaltener Lock bleibt unangetastet) und `.*.tmp` älter als eine Stunde.
+
+**S1-05 (P3) — Pattern-Update löschte Metadaten.** Der Tool-Pfad liefert für
+nicht übergebene Felder `''`/`[]`-Defaults; die überschrieben `description`,
+`tags` und `source_*`. Leere Werte überschreiben jetzt nichts. Nicht-String-
+Felder (`name=123`, `severity=5`) enden als `ValueError` statt `AttributeError` —
+nur `ValueError` wird von den Tools gefangen.
+
+Teststand: **3538 passed, 41 skipped** (12 neue Regressionstests).
+
+
 ## [0.6.38] — 2026-12-05
 
 ### Welle 2 — Scan-Wahrheit & Engine (R11-11/13/14, S2-01/03/04, S3-02/04)

@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.38-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3567%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.39-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3579%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.38
+**Version:** 0.6.39
 
-**Tests:** 3567 tests
+**Tests:** 3579 tests
 
 **Tools (51):**
 
@@ -156,6 +156,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.39] — 2026-12-05
+
+### Welle 3 — Persistenz (S1-01…06)
+
+**S1-02 (P2) — eine nicht hashbare Finding-`id` machte `save_session` dauerhaft
+unmöglich.** `_payload_defect` prüfte nur, ob `findings` eine Liste ist. Eine
+Liste/Dict als `id` ließ danach den id-Merge mit `TypeError` sterben — ohne
+Store-Defekt-Meldung, also ohne Grund für den Aufrufer, die Session zu
+reparieren. Jetzt nennt `session_load_error()` den Defekt und `save_session`
+bricht mit `SessionUnreadableError` ab (Datei bleibt unverändert).
+
+**S1-06 (INFO) — `int`-IDs aus Altbestand waren über `triage` unerreichbar.**
+`update_finding` verglich `123 == "123"`. Beim Laden werden IDs jetzt nach
+`str` normalisiert.
+
+**S1-03 (P3) — `_apply_payload` verdeckte Methoden.** Jedes Top-Level-Feld lief
+durch `setattr`; `"close": ...` in einer Datei überschrieb die Methode. Jetzt
+werden nur Attribute des Session-Objekts gesetzt, unbekannte Schlüssel landen in
+`extra` (und kommen via `to_dict` wieder heraus).
+
+
 ## [0.6.38] — 2026-12-05
 
 ### Welle 2 — Scan-Wahrheit & Engine (R11-11/13/14, S2-01/03/04, S3-02/04)
@@ -190,23 +211,6 @@ im Schema. Er wird jetzt automatisch gesetzt, wenn der Pfad ein Verzeichnis ist.
 Die Sektion konnte nie Befunde liefern. Sie braucht jetzt `error=<text>`; ohne
 Angabe erscheint sie als `skipped` im Report statt als Vertragsfehler.
 `error` steht als Schema-Property zur Verfügung.
-
-
-## [0.6.36] — 2026-12-04
-
-### Welle 4 — Session-Zustand, Robustheit, Kleinbefunde (R9-14 … R9-40)
-
-**R9-40 (P2) — der Kontext-Banner riet die falsche Session.** Die offenen
-Sessions kommen jetzt aus den Session-Dateien, nicht aus dem prozessweiten
-`get_tracker()`. Bei mehreren offenen Sessions nennt der Block sie einzeln
-(ID, Projekt, offene Findings) und verlangt eine explizite `session_id`,
-statt eine „aktive" zu behaupten — im Gateway teilen sich alle parallelen
-Hermes-Sessions einen Prozess. Die Werkzeugzähler erscheinen nur noch, wenn
-genau eine Session offen ist. `shared/memory` nimmt ebenfalls die jüngste
-offene Session von der Platte.
-
-**R9-32 — Banner empfiehlt keine ID-losen Aufrufe mehr.** Die Empfehlung nennt
-`session_id`; die alten Kurznamen (`bug_hunt_list()`) sind gefallen.
 
 
 <!-- END README_AUTO -->

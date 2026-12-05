@@ -135,9 +135,14 @@ def _int_or_zero(value: Any) -> int:
         return 0
 
 
-#: Textfelder, die beim Feld-Merge aus dem Zwilling nachgezogen werden, wenn
+#: Felder, die beim Feld-Merge aus dem Zwilling nachgezogen werden, wenn
 #: der Gewinner sie leer hat (B-03).
-_MERGE_FILL_FIELDS = ("evidence", "description", "suggested_fix")
+#: S1-01: ``line``/``column``/``file`` gehoeren dazu — sonst verliert der
+#: Merge die Fundstelle des reicheren Stands, und weil ``is_same_finding``
+#: gleiche ``line`` verlangt, legt der naechste Scan denselben Treffer ein
+#: zweites Mal an.
+_MERGE_FILL_FIELDS = ("evidence", "description", "suggested_fix",
+                      "line", "column", "file", "category", "pattern_id")
 
 
 def _severity_rank(value: Any) -> Optional[int]:
@@ -331,9 +336,26 @@ def _read_payload(path: Path) -> Optional[dict]:
 
 
 def _payload_defect(data: dict) -> Optional[str]:
-    """Grund, warum ein geladenes Payload nicht als Session taugt (oder None)."""
-    if not isinstance(data.get("findings", []), list):
+    """Grund, warum ein geladenes Payload nicht als Session taugt (oder None).
+
+    S1-02: Frueher wurde nur ``findings`` als Liste geprueft. Eine nicht
+    hashbare ``id`` (Liste/Dict) liess danach den id-Merge in ``save_session``
+    mit ``TypeError`` sterben — ohne Store-Defekt-Meldung, also ohne Grund fuer
+    den Aufrufer, die Session zu reparieren. Hier faellt sie als Defekt auf,
+    ``save_session`` bricht mit ``SessionUnreadableError`` ab und der Aufrufer
+    sieht ``session_load_error()``.
+    """
+    findings = data.get("findings", [])
+    if not isinstance(findings, list):
         return "'findings' ist keine Liste"
+    for index, item in enumerate(findings):
+        # R5-15/R7-10: Nicht-Objekt-Elemente werden beim Laden verworfen
+        # (die Tools sehen sie nie), das ist kein Store-Defekt.
+        if not isinstance(item, dict):
+            continue
+        fid = item.get("id")
+        if isinstance(fid, (list, dict, set)):
+            return f"'findings[{index}].id' ist nicht hashbar ({type(fid).__name__})"
     return None
 
 
@@ -381,12 +403,22 @@ def _apply_payload(session: BugHuntSession, payload: dict) -> BugHuntSession:
     ``save_session`` haelt den Lock nur um Merge+Write. Der Aufrufer arbeitet
     danach mit dem Stand weiter, der tatsaechlich auf der Platte steht — nicht
     mit seinem lokalen, den ein paralleler Schreiber ueberstimmt haben kann.
+
+    S1-03: Frueher lief jedes Top-Level-Feld durch ``setattr``. Eine Datei mit
+    ``"close": ...`` verdeckte damit die Methode ``close()`` dauerhaft. Jetzt
+    werden nur Attribute des Session-Objekts gesetzt; unbekannte Schluessel
+    landen in ``extra`` (von dort kommen sie via ``to_dict`` auch wieder heraus).
     """
+    known = set(getattr(session, "__dict__", {}) or {})
     for key, value in payload.items():
         if key == "findings":
             session.findings = [f for f in (value or []) if isinstance(f, dict)]
-        else:
+        elif key in known and not key.startswith("_"):
             setattr(session, key, value)
+        elif key != "extra":
+            extra = dict(getattr(session, "extra", None) or {})
+            extra[key] = value
+            session.extra = extra
     session.scan_count = _int_or_zero(session.scan_count)
     session._scan_count_base = session.scan_count
     return session
@@ -465,6 +497,12 @@ def load_session(session_id: str) -> Optional[BugHuntSession]:
                 "Session %s: %d ungueltige Finding-Eintraege verworfen",
                 session_id, len(raw_findings) - len(clean))
             data["findings"] = clean
+        # S1-06: int-ids aus Altbestand waren ueber triage unerreichbar
+        # (update_finding verglich 123 == "123"). Beim Laden vereinheitlichen.
+        for finding in clean:
+            fid = finding.get("id")
+            if fid is not None and not isinstance(fid, str):
+                finding["id"] = str(fid)
         # R5-16: scan_count als String machte die Session dauerhaft
         # unscannbar ("5" + 1 → TypeError). Beim Laden normalisieren.
         data["scan_count"] = _int_or_zero(data.get("scan_count", 0))
@@ -627,6 +665,36 @@ def validate_path(path: str, allowed_base: Optional[Path] = None) -> Optional[st
 # ======================================================================
 
 
+def _unlink_session_lock(json_path: Path) -> bool:
+    """Loescht ``<sid>.lock``, wenn kein Prozess ihn haelt (S1-04).
+
+    Der Lock gehoert zur Session-Datei. ``cleanup_old_sessions`` raeumte nur
+    ``*.json`` — ein Lock pro jemals angelegter Session blieb liegen (100er-
+    Limit greift dort nicht). Ein gehaltener Lock wird nicht angefasst:
+    ``flock(LOCK_NB)`` entscheidet, und ein Fehlschlag heisst "aktiv".
+    """
+    lock = json_path.with_suffix(".lock")
+    try:
+        fd = os.open(str(lock), os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    try:
+        lock.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
                          max_age_days: int = SESSION_TTL_DAYS) -> int:
     """Remove old session files beyond limits.
@@ -638,6 +706,7 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
     Returns:
         Number of deleted files.
     """
+    _ensure_dirs()
     before = len(list(SESSIONS_DIR.glob("*.json")))
     now = time.time()
     cutoff = now - (max_age_days * 86400)
@@ -653,6 +722,9 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
                 deleted += 1
             except OSError:
                 pass
+            else:
+                # S1-04: der Lock gehoert zur geloeschten Session.
+                _unlink_session_lock(f)
 
     # Remove by count (keep newest max_sessions)
     remaining = sorted(SESSIONS_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
@@ -660,6 +732,20 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
         try:
             f.unlink()
             deleted += 1
+        except OSError:
+            pass
+        else:
+            _unlink_session_lock(f)
+
+    # S1-04: verwaiste mkstemp-Reste. Sie entstehen, wenn ein Prozess zwischen
+    # mkstemp und os.replace stirbt; _atomic_write_json raeumt nur im
+    # except-Zweig auf. Aelter als eine Stunde = kein laufender Write.
+    stale = now - 3600
+    for tmp in SESSIONS_DIR.glob(".*.tmp"):
+        try:
+            if tmp.stat().st_mtime < stale:
+                tmp.unlink()
+                deleted += 1
         except OSError:
             pass
 
