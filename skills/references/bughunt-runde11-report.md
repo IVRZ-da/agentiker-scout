@@ -313,3 +313,37 @@ Teststand: **3538 passed, 41 skipped** (12 neue Regressionstests in
 
 Offen aus Runde 11 (10): R11-04/07/08/09/12 (Analyse/Scanner), S2-02 (Fixture-Filter
 bei Wurzel-conftest), S3-03/07/08/09 (Dispatcher/Memory/Intent).
+
+## Fix-Status Welle 4 — 0.6.40 (`bddb14b`, Tag `v0.6.40`)
+
+Geschlossen (10): R11-04, R11-07, R11-08, R11-09, R11-12, S2-02, S3-03, S3-07,
+S3-08, S3-09. Zusätzlich 2 P0 aus der Session als `false_positive` triagiert —
+das waren die Auto-Findings, die R11-04/R11-12 beschreiben.
+
+| Befund | Fix |
+|---|---|
+| R11-09 | inspect auf Verzeichnis: bis 50 Quelldateien, Symbole mit Herkunft, Datei-Layer mit `scope`/`note` ausgewiesen |
+| R11-04 | Hook-Gegenprobe: `subprocess.run([...])` ohne `shell=True` ist keine Command Injection |
+| R11-12 | Hook schreibt nur in `scope="auto"`-Sessions; Findings tragen `notes="auto: analysis(op=security)"` |
+| R11-07 | Framework-Filter: leerer Name matcht nicht, Namenslisten werden erkannt, Vergleich normalisiert |
+| R11-08 | Sprachfilter trimmt/kleinschreibt; unbekannte Sprache wird geloggt |
+| S2-02 | Wurzel-`conftest.py`/`test_*.py` sind Fixtures; Marker im Docstring gilt nicht als Import |
+| S3-03 | `None` aus dem Host-Dispatch ist im Parallel-Dispatch ein Fehler |
+| S3-07 | `on_session_end` warnt für jede ausgefallene Persistenz-Domain |
+| S3-08 | Intent verlangt den Wortanfang (`(?<!\w)`) statt Substring |
+| S3-09 | `_expand()` fällt auf den Rohpfad zurück — `~tippfehler` killt den Import nicht mehr |
+
+E2E-Beleg S3-09: `SCOUT_DATA_DIR='~gibtsnicht12345'` → `DATA_ROOT:
+.../~gibtsnicht12345`, Plugin-Import OK.
+
+Teststand: **3570 passed, 41 skipped** (32 neue Regressionstests in
+`tests/test_r11_rest.py`). Alle 14 Pre-Commit-Checks grün, deployt.
+
+**Runde 11 vollständig: 33 von 33 Befunden geschlossen** (plus 2 P0 als
+False Positive geklärt).
+
+Angepasste Alt-Tests (bewusste Verhaltensänderung, nicht Test-Fixerei):
+`test_coverage_inspect_layers.py` (Fixture liefert jetzt eine Datei),
+`test_analysis_tools.py` (Verzeichnis-Vertrag statt Datei-Layer),
+`test_hooks_coverage.py`/`test_r7_bughunt_kern.py` (Hunt-Sessions tragen
+`scope="auto"` für den Auto-Finding-Hook).
