@@ -18,6 +18,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -265,15 +266,26 @@ _FIXTURE_DIRS = {
 # Marker, die wie eine Import-Zeile aussehen, gelten nur am Zeilenanfang.
 _LINE_MARKER = re.compile(r"^(from|import|require|use)\b")
 
+# S2-02: Dateien in der Projektwurzel (conftest.py, test_*.py) haben keine
+# Verzeichnis-Segmente — ueber ``_FIXTURE_DIRS`` waren sie nicht zu fassen und
+# machten ein Projekt ohne FastAPI zum FastAPI-Projekt.
+_FIXTURE_FILE = re.compile(
+    r"^(conftest\.py|test_.*\.py|.*_test\.py|.*\.spec\.[jt]sx?|.*\.test\.[jt]sx?)$",
+    re.IGNORECASE,
+)
+
 # Die Marker-Tabelle selbst enthaelt die Suchstrings als Literale. Ohne diesen
 # Ausschluss findet jeder Detector sich selbst.
 _DETECTOR_DIR = Path(__file__).resolve().parent
 
 
 def _is_fixture_content(rel_path: str, fpath: Path) -> bool:
-    """Datei ist Fixture/Beispiel oder Teil der Detektor-Tabelle (R9-12)."""
-    parts = {part.lower() for part in Path(rel_path).parts[:-1]}
+    """Datei ist Fixture/Beispiel oder Teil der Detektor-Tabelle (R9-12/S2-02)."""
+    path = Path(rel_path)
+    parts = {part.lower() for part in path.parts[:-1]}
     if parts & _FIXTURE_DIRS:
+        return True
+    if _FIXTURE_FILE.match(path.name):
         return True
     try:
         return _DETECTOR_DIR in Path(fpath).resolve().parents
@@ -281,12 +293,54 @@ def _is_fixture_content(rel_path: str, fpath: Path) -> bool:
         return False
 
 
+@lru_cache(maxsize=4)
+def _string_spans(content: str) -> tuple[tuple[int, int], ...]:
+    """Bereiche von ``content``, die in String-Literalen liegen (S2-02).
+
+    Nur Triple-Quotes und einzeilige Quotes — es geht darum, einen Marker im
+    Docstring nicht als Import zu lesen. Der Cache haelt den Scan pro Datei
+    einmal fest; ``_marker_hit`` laeuft fuer jede Datei und jeden Marker.
+    """
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(content)
+    while i < n:
+        ch = content[i]
+        if ch not in ('"', "'"):
+            i += 1
+            continue
+        triple = ch * 3
+        if content.startswith(triple, i):
+            end = content.find(triple, i + 3)
+            if end == -1:
+                spans.append((i, n))
+                break
+            spans.append((i, end + 3))
+            i = end + 3
+            continue
+        j = i + 1
+        while j < n and content[j] != ch and content[j] != "\n":
+            j += 2 if content[j] == "\\" else 1
+        spans.append((i, min(j + 1, n)))
+        i = j + 1
+    return tuple(spans)
+
+
+def _in_string_literal(content: str, pos: int) -> bool:
+    return any(start <= pos < end for start, end in _string_spans(content))
+
+
 def _marker_hit(content: str, marker: str) -> bool:
     """Kommt ``marker`` als Code vor — nicht bloss als String-Literal (R9-12)."""
     text = marker.strip()
     if _LINE_MARKER.match(text):
         pattern = re.compile(r"(?m)^[ \t]*" + re.escape(text))
-        return pattern.search(content) is not None
+        has_strings = '"""' in content or "'''" in content
+        for match in pattern.finditer(content):
+            # S2-02: ein Marker im Docstring ist kein Import.
+            if has_strings and _in_string_literal(content, match.start()):
+                continue
+            return True
+        return False
     return marker in content
 
 

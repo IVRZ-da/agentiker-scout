@@ -1305,24 +1305,27 @@ class TestAnalysisInspectDepth:
     """Tests für analysis_inspect mit höheren Depth-Stufen."""
 
     def test_inspect_depth_4_with_directory(self):
-        """Depth 4 aktiviert Layer 4 (Graphen + Zyklen)."""
+        """R11-09: Verzeichnis aggregiert Symbole, Datei-Layer entfallen sichtbar."""
         with tempfile.TemporaryDirectory() as tmpdir:
             result = json.loads(tools.analysis_inspect_tool({
                 "path": tmpdir,
                 "depth": 4,
             }))
             assert result["depth"] == 4
-            assert "6_deadcode" in result["layers"]
+            assert result["scope"] == "directory"
+            assert "note" in result["layers"]
+            assert "1_symbols" in result["layers"]
 
     def test_inspect_depth_5_with_directory(self):
-        """Depth 5 aktiviert Layer 5 (Tiefenanalyse)."""
+        """R11-09: auch depth 5 ueberspringt Datei-Layer bei einem Verzeichnis."""
         with tempfile.TemporaryDirectory() as tmpdir:
             result = json.loads(tools.analysis_inspect_tool({
                 "path": tmpdir,
                 "depth": 5,
             }))
             assert result["depth"] == 5
-            assert "7_complexity" in result["layers"]
+            assert result["scope"] == "directory"
+            assert "7_complexity" not in result["layers"]
 
     def test_inspect_depth_4_with_file(self):
         """Depth 4 mit single File — cycle_detector wird nicht dispatched (kein dir)."""

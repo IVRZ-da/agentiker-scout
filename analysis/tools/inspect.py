@@ -58,15 +58,48 @@ def analysis_inspect_tool(args: dict, **kwargs) -> str:
         "summary": {},
     }
 
+    # R11-09: ``code_symbols`` kennt nur eine Datei. Bei einem Verzeichnis wurde
+    # bisher die erste Datei (__init__.py) inspiziert — 24 Symbole, keine
+    # Rekursion, kein Hinweis. Jetzt werden die Quelldateien gesammelt und die
+    # Symbole aggregiert; dateibezogene Layer entfallen sichtbar.
+    is_dir = os.path.isdir(path)
+    report["scope"] = "directory" if is_dir else "file"
+
     # Layer 1: Basis-Informationen (immer)
-    try:
-        sym_result = _call_tool("code_symbols", path=path, kind="all", max_results=200)
-        layer1 = {"symbols": _summarize_symbols(sym_result), "count": 0}
-        if isinstance(layer1["symbols"], list):
-            layer1["count"] = len(layer1["symbols"])
-        report["layers"]["1_symbols"] = layer1
-    except Exception as e:
-        report["layers"]["1_symbols"] = {"error": str(e)}
+    if is_dir:
+        files = _collect_source_files(path, limit=50)
+        symbols, truncated = _symbols_for_directory(files, path)
+        report["files_considered"] = len(files)
+        report["layers"]["1_symbols"] = {
+            "symbols": symbols,
+            "count": len(symbols),
+            "symbols_truncated": truncated,
+            "files": [os.path.relpath(f, path) for f in files[:20]],
+            "files_total": len(files),
+        }
+    else:
+        try:
+            sym_result = _call_tool("code_symbols", path=path, kind="all", max_results=200)
+            layer1 = {"symbols": _summarize_symbols(sym_result), "count": 0}
+            if isinstance(layer1["symbols"], list):
+                layer1["count"] = len(layer1["symbols"])
+            report["layers"]["1_symbols"] = layer1
+        except Exception as e:
+            report["layers"]["1_symbols"] = {"error": str(e)}
+
+    if is_dir:
+        # Dateibezogene Layer brauchen genau eine Datei. Sie werden nicht
+        # stillschweigend auf eine beliebige Datei angewandt.
+        report["layers"]["note"] = (
+            "path ist ein Verzeichnis — Datei-Layer (diagnostics, overview, "
+            "capsule, call hierarchy, deadcode, complexity) werden uebersprungen. "
+            "Fuer diese Layer den Pfad einer Datei uebergeben."
+        )
+        report["summary"] = _build_summary(report["layers"])
+        report["instruction"] = _build_report_instruction(report, path)
+        if persist:
+            _persist_analysis("analysis_inspect", args, report)
+        return fmt_ok(report)
 
     if depth >= 1:
         try:
@@ -290,4 +323,57 @@ def _build_report_instruction(report: dict, path: str) -> str:
     if "diagnostics" in s:
         d = s["diagnostics"]
         lines.append(f"  {d['errors']} Errors, {d['warnings']} Warnings")
+    if report.get("scope") == "directory":
+        lines.append(f"  Verzeichnis: {report.get('files_considered', 0)} Quelldateien, "
+                     "Datei-Layer uebersprungen")
     return "\n".join(lines)
+
+
+# ─── Verzeichnis-Inspect (R11-09) ────────────────────────────────────
+
+
+_SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs"}
+_SKIP_DIRS = {
+    "node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build",
+    "site-packages", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox",
+}
+
+
+def _collect_source_files(root: str, limit: int = 50) -> list[str]:
+    """Quelldateien unter ``root`` — sortiert, ohne Vendor-Verzeichnisse."""
+    files: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        for name in sorted(filenames):
+            if os.path.splitext(name)[1].lower() in _SOURCE_EXTS:
+                files.append(os.path.join(dirpath, name))
+                if len(files) >= limit:
+                    return files
+    return files
+
+
+def _symbols_for_directory(
+    files: list[str], root: str, max_symbols: int = 200,
+) -> tuple[list[dict], bool]:
+    """Symbole ueber mehrere Dateien sammeln, mit Herkunft und Cap."""
+    symbols: list[dict] = []
+    truncated = False
+    for fpath in files:
+        if len(symbols) >= max_symbols:
+            truncated = True
+            break
+        try:
+            result = _call_tool("code_symbols", path=fpath, kind="all", max_results=200)
+        except Exception:  # noqa: BLE001 — eine kaputte Datei stoppt nicht den Rest
+            continue
+        syms = _summarize_symbols(result)
+        if not isinstance(syms, list):
+            continue
+        rel = os.path.relpath(fpath, root)
+        for sym in syms:
+            symbols.append({**sym, "file": rel} if isinstance(sym, dict)
+                           else {"name": str(sym), "file": rel})
+            if len(symbols) >= max_symbols:
+                truncated = True
+                break
+    return symbols, truncated

@@ -390,6 +390,12 @@ def _parallel_dispatch(
             # Warten begrenzt (R11/S3-02: kein gemeinsamer Pool mehr, also
             # kein Kollateral-Timeout fuer fremde Aufrufer).
             result = future.result(timeout=timeout)
+            if result is None:
+                # S3-03: registry.dispatch liefert None, wenn kein Host-Tool
+                # erreichbar ist (oder der Context-Dispatch wirft). Das ist ein
+                # Ausfall, kein leeres Ergebnis — vorher zaehlte es als
+                # ``completed`` und die Sektion galt als erfolgreich.
+                raise RuntimeError(f"{name}: kein Host-Ergebnis (Tool nicht verfuegbar)")
             if isinstance(result, dict) and result.get("error"):
                 results[f"{key}_error"] = str(result["error"])
                 logger.warning("parallel tool call %s failed: %s", name, result["error"])

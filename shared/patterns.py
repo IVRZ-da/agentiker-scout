@@ -100,6 +100,7 @@ def get_patterns_for_analysis(scan_language: str = "") -> list[dict]:
     Returns:
         List of pattern dicts with scan_pattern, category, language, etc.
     """
+    scan_language = str(scan_language or "").strip().lower()
     patterns = _load_patterns()
     if not scan_language:
         return patterns
@@ -117,10 +118,18 @@ def get_patterns_for_analysis(scan_language: str = "") -> list[dict]:
         "rust": {"rs"},
     }
     valid_exts = lang_map.get(scan_language, set())
+    if not valid_exts:
+        # R11-08: Frueher lief ein nicht normalisierter Wert still durch und
+        # ergab 0 Patterns ('python ' mit Leerzeichen, 'PHP' gross). Normalisiert
+        # wird oben; bleibt die Sprache unbekannt, ist das Ergebnis weiter leer,
+        # aber die Ursache ist jetzt benannt.
+        logger.info("get_patterns_for_analysis: unbekannte Sprache %r", scan_language)
+        return [p for p in patterns
+                if str(p.get("scan_language") or "").strip().lower() == scan_language]
 
     return [
         p for p in patterns
-        if p.get("scan_language") == scan_language
+        if str(p.get("scan_language") or "").strip().lower() == scan_language
         or _glob_matches_language(p.get("scan_file_glob", ""), valid_exts)
     ]
 
@@ -149,18 +158,37 @@ def get_patterns_for_frameworks(
     # Extrahiere Framework-Namen aus dem Profil
     detected_names: set[str] = {"*"}  # "*" = generische Patterns immer laden
     for fw_list in frameworks.values():
+        if isinstance(fw_list, dict):
+            fw_list = [fw_list]
+        if not isinstance(fw_list, (list, tuple, set)):
+            continue
         for fw in fw_list:
             if isinstance(fw, dict):
-                detected_names.add(fw.get("name", ""))
+                name = fw.get("name", "")
+            elif isinstance(fw, str):
+                # R11-07: eine reine Namensliste ({"backend": ["django"]}) ist
+                # gueltig — vorher fiel sie auf getattr("django", "name") = ""
+                # zurueck und filterte alles weg.
+                name = fw
             else:
-                detected_names.add(getattr(fw, "name", ""))
+                name = getattr(fw, "name", "")
+            # R11-07: ein leerer Name ist kein Framework — er matchte sonst
+            # Patterns, deren frameworks-Liste "" enthaelt, und die Antwort
+            # sah gefiltert aus, obwohl sie es nicht war.
+            name = str(name or "").strip().lower()
+            if name:
+                detected_names.add(name)
 
     filtered: list[dict] = []
     for p in patterns:
-        p_frameworks = p.get("frameworks", ["*"])
-        # Pattern gilt wenn: "*" in p_frameworks (generisch) ODER
-        # eins der Pattern-Frameworks im detected Namespace
-        if "*" in p_frameworks or any(fw in detected_names for fw in p_frameworks):
+        p_frameworks = p.get("frameworks") or ["*"]
+        if isinstance(p_frameworks, str):
+            p_frameworks = [p_frameworks]
+        p_frameworks = [str(fw).strip().lower() for fw in p_frameworks if str(fw).strip()]
+        # Pattern gilt wenn: kein Framework-Eintrag oder "*" (generisch) ODER
+        # eins der Pattern-Frameworks im detected Namespace.
+        if not p_frameworks or "*" in p_frameworks or any(
+                fw in detected_names for fw in p_frameworks):
             filtered.append(p)
 
     return filtered

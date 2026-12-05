@@ -8,6 +8,7 @@ zusammen. Vermeidet 3× Hook-Overhead + dedupliziert Keywords.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Optional
 
@@ -256,6 +257,21 @@ _INTENT_CONTEXTS: dict[str, str] = _build_contexts()
 _DOMAIN_PRIORITY = ["bug", "research", "framework", "db", "debug", "web", "code"]
 _DOMAIN_PRIORITY_WEIGHTS = {"bug": 10, "research": 8, "framework": 7, "db": 6, "debug": 5, "web": 4, "code": 2}
 
+# S3-08: Substring-Treffer im Wortinneren ('suche' in 'untersuche', 'table' in
+# 'stable', 'api' in 'Capital', 'bug' in 'debugge') waehlten das falsche
+# Domaenen-Kontext. Die Keywords sind Wortstaemme ('analysier', 'recherchier'),
+# deshalb wird der Wortanfang verlangt, nicht das ganze Wort.
+_KEYWORD_RE_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _keyword_pattern(keyword: str) -> re.Pattern[str]:
+    pattern = _KEYWORD_RE_CACHE.get(keyword)
+    if pattern is None:
+        pattern = re.compile(r"(?<!\w)" + re.escape(keyword))
+        _KEYWORD_RE_CACHE[keyword] = pattern
+    return pattern
+
+
 def _detect_intent(message: str) -> str | None:
     """Detect which domain(s) a message belongs to. Returns most specific domain.
 
@@ -268,7 +284,7 @@ def _detect_intent(message: str) -> str | None:
 
     for domain, keywords in INTENT_MAP.items():
         for kw in keywords:
-            if kw in msg_lower:
+            if _keyword_pattern(kw).search(msg_lower):
                 score = _DOMAIN_PRIORITY_WEIGHTS.get(domain, 1)
                 if score > best_score:
                     best_score = score

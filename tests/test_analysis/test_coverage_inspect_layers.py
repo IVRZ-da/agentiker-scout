@@ -46,8 +46,15 @@ def _run(args: dict) -> dict:
 
 @pytest.fixture()
 def project(tmp_path: Path) -> Path:
-    (tmp_path / "mod.py").write_text("def foo():\n    return 1\n")
-    return tmp_path
+    """Eine echte Quelldatei.
+
+    ``analysis_inspect_tool`` behandelt ein Verzeichnis seit R11-09 anders
+    (aggregiert alle Quelldateien, Datei-Layer entfallen) — diese Tests
+    pruefen die Datei-Layer, also muss der Pfad eine Datei sein.
+    """
+    target = tmp_path / "mod.py"
+    target.write_text("def foo():\n    return 1\n")
+    return target
 
 
 # ── Layer-Fehlerpfade im Gesamt-Tool ─────────────────────────────────

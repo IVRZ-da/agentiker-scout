@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.39-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3579%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.40-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3611%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.39
+**Version:** 0.6.40
 
-**Tests:** 3579 tests
+**Tests:** 3611 tests
 
 **Tools (51):**
 
@@ -156,6 +156,23 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.40] — 2026-12-05
+
+### Welle 4 — Rest aus Runde 11 (R11-04/07/08/09/12, S2-02, S3-03/07/08/09)
+
+**R11-09 (P3) — `analysis(op=inspect)` auf ein Verzeichnis inspizierte nur
+`__init__.py`.** `code_symbols` kennt genau eine Datei; der Handler gab das
+Verzeichnis weiter und meldete 24 Symbole aus der ersten Datei, ohne Hinweis.
+Jetzt werden bis zu 50 Quelldateien gesammelt und die Symbole mit Herkunft
+aggregiert (Cap 200, `symbols_truncated`); die Datei-Layer entfallen sichtbar
+mit `scope: "directory"` und einer `note`.
+
+**R11-04 (P3) — `subprocess.run([...])` wurde als CRITICAL Command Injection
+gemeldet.** Der Auto-Finding-Hook prüft jetzt die Fundstelle: Nur `shell=True`
+oder eine String-Konkatenation zählen; eine Liste ohne Shell bleibt liegen.
+Ohne lesbare Fundstelle bleibt der Befund stehen (im Zweifel nicht verwerfen).
+
+
 ## [0.6.39] — 2026-12-05
 
 ### Welle 3 — Persistenz (S1-01…06)
@@ -191,26 +208,6 @@ damit die Bewertung am tatsächlichen Ergebnis hängt).
 `start` prüfte mit `expanduser`, speicherte aber das Rohargument; der Scan
 expandiert nicht und lief in `missing_path`. Beide Seiten normalisieren jetzt
 denselben Pfad.
-
-
-## [0.6.37] — 2026-12-04
-
-### Welle 1 — Analyse-Verträge (R11-01/02/03/10, S3-01/05/06)
-
-**R11-01 (P2) — `architecture.dependency_graph` fiel immer aus.**
-`analysis_architecture` reichte sein `format` ungefiltert an
-`code_dependency_graph`, das nur `mermaid|tree|json` kennt. Der Default `text`
-erzeugte bei *jedem* Aufruf einen Vertragsfehler. Jetzt wird `text` auf `json`
-abgebildet, explizite Graph-Formate bleiben erhalten.
-
-**R11-02 (P2) — `performance.complexity` war für Verzeichnisse tot.**
-`code_complexity` verlangt `directory=true`; der Parameter fehlte im Aufruf und
-im Schema. Er wird jetzt automatisch gesetzt, wenn der Pfad ein Verzeichnis ist.
-
-**R11-03 (P2) — `security.errors` rief `search_by_error` ohne Pflichtparameter.**
-Die Sektion konnte nie Befunde liefern. Sie braucht jetzt `error=<text>`; ohne
-Angabe erscheint sie als `skipped` im Report statt als Vertragsfehler.
-`error` steht als Schema-Property zur Verfügung.
 
 
 <!-- END README_AUTO -->

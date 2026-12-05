@@ -53,6 +53,20 @@ def legacy_root() -> Path:
     return _hermes_home() / "data" / "scout"
 
 
+def _expand(raw: str) -> Path:
+    """``Path.expanduser`` ohne Import-Risiko (S3-09).
+
+    ``expanduser`` wirft ``RuntimeError``, wenn der Benutzer nicht existiert
+    (``SCOUT_DATA_DIR=~tippfehler``). Der Aufruf stand auf Modulebene — der
+    ganze Plugin-Import starb, alle drei Namespaces und jedes Tool verschwanden.
+    Im Fehlerfall bleibt der Rohpfad stehen.
+    """
+    try:
+        return Path(raw).expanduser()
+    except (RuntimeError, ValueError, OSError):
+        return Path(raw)
+
+
 def _hermes_home() -> Path:
     """Hermes-Home: ``$HERMES_HOME`` vor Host-Modul, sonst ``~/.hermes``.
 
@@ -68,7 +82,7 @@ def _hermes_home() -> Path:
     """
     raw = os.environ.get("HERMES_HOME", "").strip()
     if raw:
-        return Path(raw).expanduser().resolve()
+        return _expand(raw).resolve()
     try:  # noqa: PLC0415 - Host-Modul, im Standalone-Betrieb nicht vorhanden
         from hermes_constants import get_hermes_home
     except Exception:  # noqa: BLE001 - kein Host = Default
@@ -93,7 +107,7 @@ def resolve_data_root() -> Path:
     """
     raw = os.environ.get(ENV_DATA_DIR, "").strip()
     if raw:
-        return Path(raw).expanduser().resolve()
+        return _expand(raw).resolve()
     return (_hermes_home() / "plugin-data" / PLUGIN_SLUG).resolve()
 
 

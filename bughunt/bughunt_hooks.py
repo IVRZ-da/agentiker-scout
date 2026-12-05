@@ -249,13 +249,19 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     active_id = getattr(core.get_tracker(), "active_session_id", None)
     if active_id:
         candidate = core.load_session(active_id)
-        # R5-14: nur uebernehmen, wenn der Scan zu diesem Projekt gehoert.
-        if candidate is not None and _same_project(getattr(candidate, "project", ""), path):
+        # R11-12: nur Sessions, die dieser Hook selbst angelegt hat. Ein
+        # fremder Analyse-Lauf hat in einer Hunt-Session nichts zu suchen —
+        # vorher veraenderte er deren Bilanz und P0-Zahl ohne Triage.
+        if (candidate is not None
+                and getattr(candidate, "scope", "") == "auto"
+                and _same_project(getattr(candidate, "project", ""), path)):
             session = candidate
 
     if session is None:
         for s_data in sessions:
-            if s_data.get("project") == path and s_data.get("status") == "open":
+            if (s_data.get("scope") == "auto"
+                    and s_data.get("status") == "open"
+                    and _same_project(s_data.get("project", ""), path)):
                 sid = s_data.get("session_id", "")
                 if sid:
                     session = core.load_session(sid)
@@ -271,6 +277,11 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
         new_auto_session = True
 
     for finding in findings_list[:20]:
+        # R11-04: der Scanner meldet ``subprocess.run([...])`` als CRITICAL
+        # Command Injection, obwohl ohne shell=True kein Interpreter im Spiel
+        # ist. Die Gegenprobe entscheidet am Fundort.
+        if not _verify_command_injection(finding):
+            continue
         title = f"🔴 {finding.get('severity', 'MEDIUM')}: {finding.get('title', finding.get('description', 'Security Finding'))[:80]}"
         if session and title in existing_titles:
             continue
@@ -285,6 +296,9 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
                 pattern_id=str(finding.get("rule") or finding.get("pattern_id") or "SECURITY_SCAN")[:40],
                 description=str(finding.get("description", ""))[:200],
             )
+            # R11-12: Herkunft ist sichtbar — auto-Findings sind von
+            # Hunt-Befunden unterscheidbar (Triage per notes-Filter).
+            f.notes = "auto: analysis(op=security)"
             session.add_finding(f)
         except Exception:
             pass
@@ -294,6 +308,39 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
         # R7-13: die neue Auto-Session wird die aktive Session, damit sie in
         # Status-Zeile/History sichtbar ist (vorher: Datei ohne Besitzer).
         tracker.start(session.session_id)
+
+
+def _verify_command_injection(finding: dict) -> bool:
+    """True = Befund behalten (R11-04).
+
+    Der Scanner meldet ``subprocess.run(["grep", ...])`` als CRITICAL Command
+    Injection, obwohl eine Liste ohne ``shell=True`` keinen Shell-String bildet.
+    Die Gegenprobe liest die Fundstelle: nur ``shell=True`` oder eine
+    String-Konkatenation zaehlen. Ohne lesbare Fundstelle bleibt der Befund
+    stehen (im Zweifel nicht verwerfen).
+    """
+    rule = str(finding.get("rule") or finding.get("pattern_id") or "").upper()
+    if "COMMAND" not in rule and "SHELL" not in rule:
+        return True
+    file = finding.get("file") or ""
+    line = finding.get("line") or 0
+    if not file or not line:
+        return True
+    try:
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return True
+    try:
+        line = int(line)
+    except (TypeError, ValueError):
+        return True
+    snippet = "".join(lines[max(0, line - 3):line + 3])
+    if "shell=True" in snippet or "shell = True" in snippet:
+        return True
+    if "subprocess." in snippet and "[" in snippet and "shell" not in snippet:
+        return False
+    return True
 
 
 def _map_security_severity(sev: str) -> str:

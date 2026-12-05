@@ -193,7 +193,8 @@ def test_r7_10_save_session_drops_non_dict_findings(core):
 
 def test_r7_11_broken_result_does_not_poison_the_auto_finding_cache(hook_core):
     core = hook_core
-    s = core.BugHuntSession(project="/projA")
+    # R11-12: der Hook schreibt nur in auto-Sessions.
+    s = core.BugHuntSession(project="/projA", scope="auto")
     core.save_session(s)
     core.get_tracker().start(s.session_id)
 

@@ -539,5 +539,10 @@ def on_session_end(**kwargs: Any) -> None:
     # nur den alten Stand. Deshalb IMMER schliessen, unabhaengig vom Ergebnis.
     if not analysis_written and _get_analysis_session() is not None:
         _warn_once("Analyse-Persistenz fehlgeschlagen — Session ohne Retry verworfen")
+    # S3-07: der Ausfall war im Tool-Ergebnis unsichtbar. Ohne Warnung blieb
+    # ``persist() == False`` eine debug-Zeile; der Endstand liegt nur auf Platte.
+    for domain in DOMAINS:
+        if not written.get(domain, False):
+            _warn_once(f"{domain}-Persistenz fehlgeschlagen — Endstand nur auf Platte")
     _reset_analysis_session()
     logger.debug("scout.memory: on_session_end abgeschlossen")

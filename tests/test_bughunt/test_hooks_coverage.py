@@ -275,7 +275,7 @@ class TestAutoCreateFindingsFromSecurity:
         tracker = core.get_tracker()
         import uuid
         project = f"/test-{uuid.uuid4().hex[:8]}"
-        s = core.BugHuntSession(project=project)
+        s = core.BugHuntSession(project=project, scope="auto")
         core.save_session(s)
         tracker.start(s.session_id)
 
@@ -367,7 +367,7 @@ class TestAutoCreateFindingsFromSecurity:
         tracker = core.get_tracker()
         import uuid
         project = f"/unrelated-{uuid.uuid4().hex[:8]}"
-        s = core.BugHuntSession(project=project)
+        s = core.BugHuntSession(project=project, scope="auto")
         core.save_session(s)
         tracker.start(s.session_id)
         clear_cache()
@@ -387,7 +387,8 @@ class TestAutoCreateFindingsFromSecurity:
         """Findings with already-existing titles are skipped."""
         import bughunt_core as core
         tracker = core.get_tracker()
-        s = core.BugHuntSession(project="/test")
+        # R11-12: der Hook schreibt nur in auto-Sessions.
+        s = core.BugHuntSession(project="/test", scope="auto")
         # Add a finding with the same title that would be created
         s.add_finding(core.Finding(
             title="🔴 HIGH: Hardcoded API Key",
@@ -430,7 +431,7 @@ class TestPostToolCallCoverage:
         tracker = core.get_tracker()
         import uuid
         project = f"/test-{uuid.uuid4().hex[:8]}"
-        s = core.BugHuntSession(project=project)
+        s = core.BugHuntSession(project=project, scope="auto")
         core.save_session(s)
         tracker.start(s.session_id)
         clear_cache()
@@ -795,7 +796,7 @@ class TestImportFallbackPaths:
         tracker = core.get_tracker()
         import uuid
         project = f"/test-exc-{uuid.uuid4().hex[:8]}"
-        s = core.BugHuntSession(project=project)
+        s = core.BugHuntSession(project=project, scope="auto")
         core.save_session(s)
         tracker.start(s.session_id)
         clear_cache()

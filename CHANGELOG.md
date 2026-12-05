@@ -1,5 +1,64 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.40] — 2026-12-05
+
+### Welle 4 — Rest aus Runde 11 (R11-04/07/08/09/12, S2-02, S3-03/07/08/09)
+
+**R11-09 (P3) — `analysis(op=inspect)` auf ein Verzeichnis inspizierte nur
+`__init__.py`.** `code_symbols` kennt genau eine Datei; der Handler gab das
+Verzeichnis weiter und meldete 24 Symbole aus der ersten Datei, ohne Hinweis.
+Jetzt werden bis zu 50 Quelldateien gesammelt und die Symbole mit Herkunft
+aggregiert (Cap 200, `symbols_truncated`); die Datei-Layer entfallen sichtbar
+mit `scope: "directory"` und einer `note`.
+
+**R11-04 (P3) — `subprocess.run([...])` wurde als CRITICAL Command Injection
+gemeldet.** Der Auto-Finding-Hook prüft jetzt die Fundstelle: Nur `shell=True`
+oder eine String-Konkatenation zählen; eine Liste ohne Shell bleibt liegen.
+Ohne lesbare Fundstelle bleibt der Befund stehen (im Zweifel nicht verwerfen).
+
+**R11-12 (P3) — Analysis-Security veränderte fremde Hunt-Sessions.** Der Hook
+schrieb seine Treffer in die aktive Session, auch wenn dort ein Hunt lief —
+Bilanz und P0-Zahl änderten sich ohne Triage. Jetzt schreibt er nur in
+`scope="auto"`-Sessions (eigene anlegen, falls keine existiert) und markiert
+jedes Finding mit `notes="auto: analysis(op=security)"`.
+
+**R11-07 (P3) — Framework-Filter griff nie.** Ein leerer Framework-Name landete
+in der Trefferliste (er „matchte" Patterns mit leerem Eintrag), eine reine
+Namensliste (`{"backend": ["django"]}`) fiel auf `getattr(str, "name")` zurück.
+Beides behoben; Namen werden getrimmt und kleingeschrieben verglichen.
+
+**R11-08 (P3) — Sprachfilter ohne Normalisierung.** `'python '` (Leerzeichen)
+und `'PHP'` lieferten still 0 Patterns. Eingaben werden jetzt getrimmt und
+kleingeschrieben; eine unbekannte Sprache wird geloggt statt verschwiegen.
+
+**S2-02 (P3) — Fixture-Filter kannte nur Verzeichnisnamen.** `conftest.py` und
+`test_*.py` in der Projektwurzel haben keine Verzeichnis-Segmente und machten
+ein Projekt ohne FastAPI zum FastAPI-Projekt. Zusätzlich gilt ein Import-Marker
+im Docstring/Triple-Quote nicht mehr als Import (`_string_spans`, pro Datei
+gecacht).
+
+**S3-03 (P3) — `None` aus dem Host-Dispatch zählte als Erfolg.** Ein nicht
+erreichbares Tool lieferte `{'symbols': None}` mit `sections_completed: 1`. Im
+Parallel-Dispatch ist `None` jetzt ein Fehler (`<key>_error`).
+
+**S3-07 (P3) — Persistenz-Ausfall blieb unsichtbar.** `persist() == False` war
+eine debug-Zeile; der Endstand lag nur auf Platte. `on_session_end` warnt jetzt
+für jede ausgefallene Domain (statt nur für `analysis`).
+
+**S3-08 (P3) — Intent matchte Wortinneres.** `'suche' in 'untersuche'`,
+`'table' in 'stable'`, `'api' in 'Capital'`, `'bug' in 'debugge'` wählten den
+falschen Kontext. Keywords sind Wortstämme — jetzt wird der Wortanfang
+verlangt (`(?<!\w)`).
+
+**S3-09 (P3) — `SCOUT_DATA_DIR=~tippfehler` killte den Plugin-Import.**
+`expanduser` wirft `RuntimeError` bei unbekanntem Benutzer; der Aufruf stand
+auf Modulebene, danach verschwanden alle drei Namespaces. `_expand()` fällt auf
+den Rohpfad zurück (auch für `HERMES_HOME`).
+
+Teststand: **3570 passed, 41 skipped** (32 neue Regressionstests). Damit ist
+Runde 11 vollständig: **33 von 33 Befunden geschlossen**.
+
+
 ## [0.6.39] — 2026-12-05
 
 ### Welle 3 — Persistenz (S1-01…06)
