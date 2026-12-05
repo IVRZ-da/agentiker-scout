@@ -290,7 +290,7 @@ class TestParallelDispatch:
     def test_text_result_is_an_error_not_a_section(self, monkeypatch):
         from scout.analysis.tools import base
 
-        monkeypatch.setattr(base, "_call_tool", lambda name, timeout=0, **kw: "Panel-Text")
+        monkeypatch.setattr(base, "_run_tool", lambda name, **kw: "Panel-Text")
         result = base._parallel_dispatch(
             [{"key": "a", "name": "code_a", "kwargs": {}},
              {"key": "b", "name": "code_b", "kwargs": {}}], timeout=5)
@@ -301,12 +301,12 @@ class TestParallelDispatch:
     def test_partial_failure_keeps_the_good_section(self, monkeypatch):
         from scout.analysis.tools import base
 
-        def fake(name, timeout=0, **kwargs):
+        def fake(name, **kwargs):
             if name == "code_b":
                 return {"error": "boom"}
             return {"tool": name}
 
-        monkeypatch.setattr(base, "_call_tool", fake)
+        monkeypatch.setattr(base, "_run_tool", fake)
         result = base._parallel_dispatch(
             [{"key": "a", "name": "code_a", "kwargs": {}},
              {"key": "b", "name": "code_b", "kwargs": {}}], timeout=5)
@@ -320,11 +320,11 @@ class TestParallelDispatch:
 
         seen: dict = {}
 
-        def fake(name, timeout=0, **kwargs):
+        def fake(name, **kwargs):
             seen[name] = kwargs
             return {}
 
-        monkeypatch.setattr(base, "_call_tool", fake)
+        monkeypatch.setattr(base, "_run_tool", fake)
         base._parallel_dispatch(
             [{"key": "a", "name": "code_graph", "kwargs": {"path": "/x", "depth": 2}}],
             timeout=5)

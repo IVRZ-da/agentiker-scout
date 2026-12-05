@@ -122,6 +122,41 @@ def _shutdown_executors() -> None:
 atexit.register(_shutdown_executors)
 
 
+def _run_tool(name: str, **kwargs: Any) -> Any:
+    """Dispatch + JSON-Normalisierung — ohne eigene Thread-Warteschlange.
+
+    R11/S3-02: Der gemeinsame 4-Thread-Pool machte jeden Timeout zur
+    Kollateralschädigung: vier haengende Calls belegten den Pool, danach lief
+    ein instant antwortender Handler in den Timeout seines Aufrufers und wurde
+    beschuldigt. ``_parallel_dispatch`` startet diese Funktion deshalb in
+    seinem eigenen Executor, ``_call_tool`` in einem Einzel-Thread.
+    """
+    from scout.shared.registry import registry
+    from scout.shared.tool_alias import registry_is_available, resolve_tool_call
+
+    # code_intel 0.6.25: alte Einzelnamen auf die Namespace-Dispatcher
+    # umschreiben (code_security_scan -> code_review/op=security_scan).
+    tool_name, args = resolve_tool_call(name, kwargs, registry_is_available())
+
+    # code_intel liefert ohne JSON-Modus ein rich-Panel (fuer Menschen). Das
+    # ist kein JSON, ``json.loads`` scheitert und die Aufrufer sehen leere
+    # Listen. Ab 0.6.42 heisst der Schalter ``format="json"``; aeltere
+    # Versionen und der Legacy-Modus kennen nur ``_raw=True``.
+    wants_json = "format" not in args and "_raw" not in args
+    if wants_json:
+        args["format"] = "json"
+
+    result = registry.dispatch(tool_name, args)
+    result = _retry_for_json_support(tool_name, args, result, wants_json)
+
+    if isinstance(result, str):
+        try:
+            return json.loads(result)
+        except (json.JSONDecodeError, TypeError):
+            return result
+    return result
+
+
 def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -> Any:
     """Ruft ein Tool aus dem globalen Registry auf.
 
@@ -137,38 +172,13 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
         Tool-Ergebnis (dict/list/str) oder {"error": ...} bei Fehler/Timeout.
     """
     try:
-        from scout.shared.registry import registry
-        from scout.shared.tool_alias import registry_is_available, resolve_tool_call
-
-        # code_intel 0.6.25: alte Einzelnamen auf die Namespace-Dispatcher
-        # umschreiben (code_security_scan -> code_review/op=security_scan).
-        tool_name, args = resolve_tool_call(name, kwargs, registry_is_available())
-
-        # code_intel liefert ohne JSON-Modus ein rich-Panel (fuer Menschen). Das
-        # ist kein JSON, ``json.loads`` scheitert und die Aufrufer sehen leere
-        # Listen. Ab 0.6.42 heisst der Schalter ``format="json"``; aeltere
-        # Versionen und der Legacy-Modus kennen nur ``_raw=True``. Deshalb wird
-        # zuerst ``format`` gesendet und bei Bedarf stufenweise zurueckgefallen.
-        wants_json = "format" not in args and "_raw" not in args
-        if wants_json:
-            args["format"] = "json"
-
         # Dispatch in Thread mit Timeout
-        future = _timeout_executor.submit(registry.dispatch, tool_name, args)
+        future = _timeout_executor.submit(_run_tool, name, **kwargs)
         try:
-            result = future.result(timeout=timeout)
+            return future.result(timeout=timeout)
         except FuturesTimeout:
-            logger.warning("tool call %s timed out after %ds", tool_name, timeout)
+            logger.warning("tool call %s timed out after %ds", name, timeout)
             return {"error": f"timeout after {timeout}s", "tool": name}
-
-        result = _retry_for_json_support(tool_name, args, result, wants_json)
-
-        if isinstance(result, str):
-            try:
-                return json.loads(result)
-            except (json.JSONDecodeError, TypeError):
-                return result
-        return result
     except Exception as e:
         logger.warning("tool call %s failed: %s", name, e)
         return {"error": str(e), "tool": name}
@@ -349,25 +359,37 @@ def _parallel_dispatch(
     results: Dict[str, Any] = {}
     futures = {}
 
+    # R11/S3-02: ein Executor je Dispatch statt modulweit. Vorher belegten
+    # vier haengende Calls den gemeinsamen 4er-Pool, und der naechste Aufruf
+    # im Prozess — auch ein instant antwortender — meldete "timeout".
+    executor = ThreadPoolExecutor(
+        max_workers=max(1, len(calls)), thread_name_prefix="scout-parallel")
+
     for call in calls:
-        key = call["key"]
-        name = call["name"]
-        kwargs = dict(call.get("kwargs") or {})
-        # R9-11: ueber ``_call_tool`` gehen, nicht direkt ueber
-        # ``registry.dispatch``. Nur dort wird ``format="json"`` gesendet (und
-        # bei Bedarf zurueckgefallen), Alias-Namen werden aufgeloest und der
-        # Panel-String geparst. Ohne das kam der rich-Panel-Text zurueck, der
-        # Aufrufer sah ``isinstance(x, dict)`` scheitern und meldete "ok" mit
-        # lauter leeren Sektionen.
-        future = _parallel_executor.submit(_call_tool, name, timeout, **kwargs)
+        # R11/S3-04: Struktur vor dem Submit pruefen. Ein fehlendes ``key``
+        # riss bisher den ganzen Dispatch ab, nachdem schon Futures eingeplant
+        # waren — deren Ergebnisse gingen verloren.
+        key = call.get("key")
+        name = call.get("name")
+        if not key or not name:
+            logger.warning("parallel dispatch: call ohne key/name uebersprungen: %r", call)
+            continue
+        try:
+            kwargs = dict(call.get("kwargs") or {})
+        except (TypeError, ValueError):
+            results[f"{key}_error"] = "kwargs ist kein Mapping"
+            logger.warning("parallel dispatch: kwargs von %s ist kein Mapping", name)
+            continue
+        future = executor.submit(_run_tool, name, **kwargs)
         futures[future] = (key, name)
 
     for future in futures:
         key, name = futures[future]
         try:
-            # _call_tool bringt sein eigenes Timeout mit; der Puffer deckt nur
-            # dessen Nachbearbeitung ab.
-            result = future.result(timeout=timeout + 10)
+            # ``_run_tool`` laeuft im Dispatch-Executor; hier wird nur das
+            # Warten begrenzt (R11/S3-02: kein gemeinsamer Pool mehr, also
+            # kein Kollateral-Timeout fuer fremde Aufrufer).
+            result = future.result(timeout=timeout)
             if isinstance(result, dict) and result.get("error"):
                 results[f"{key}_error"] = str(result["error"])
                 logger.warning("parallel tool call %s failed: %s", name, result["error"])
@@ -401,6 +423,9 @@ def _parallel_dispatch(
             f"alle {len(calls)} Tool-Calls fehlgeschlagen ({first})")
         logger.warning("parallel dispatch: total failure — %s", first)
 
+    # Eigener Executor: nicht auf haengende Worker warten (ihr Timeout liegt
+    # in future.result), aber neue Arbeit ablehnen.
+    executor.shutdown(wait=False, cancel_futures=True)
     return results
 
 

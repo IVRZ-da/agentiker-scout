@@ -1,5 +1,8 @@
 """Bug-Hunt Scan Tools — Scan, Verify, Fix + internal helpers."""
 
+import os
+from pathlib import Path
+
 from . import base  # noqa: F401
 
 try:  # R5-16: dieselbe Normalisierung wie beim Laden (Altbestand: "5")
@@ -21,6 +24,45 @@ _SETTLED_STATUSES = frozenset({"fixed", "false_positive", "wont_fix"})
 #: ein grosses Repo legte sonst Tausende Eintraege an und machte die Session
 #: (und jeden Report daraus) unbrauchbar.
 MAX_AUTO_FINDINGS = 500
+
+#: R11-11: Verzeichnisse, in denen ein Treffer Test-/Fixture-Kontext hat.
+#: Dort ist ein hartcodiertes Secret oder ein subprocess-Aufruf selten ein
+#: P0 — trotzdem bleibt der Treffer sichtbar, nur die Severity wird gedeckelt.
+_FIXTURE_DIRS = frozenset({
+    "tests", "test", "fixtures", "__fixtures__", "testdata", "test_data",
+    "spec", "specs", "e2e", "integration_tests", "examples",
+})
+#: Hoechste Severity, die ein Fixture-Treffer behaelt.
+_FIXTURE_SEVERITY_CAP = "P3"
+
+
+def _is_fixture_file(path: str) -> bool:
+    """True, wenn der Pfad in einem Test-/Fixture-Verzeichnis liegt."""
+    if not path:
+        return False
+    p = Path(str(path))
+    segments = {part.lower() for part in p.parts[:-1]}
+    if segments & _FIXTURE_DIRS:
+        return True
+    name = p.name.lower()
+    return (
+        name.startswith(("test_", "conftest"))
+        or name.endswith(("_test.py", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx"))
+    )
+
+
+def _capped_severity(severity: str, path: str) -> str:
+    """Deckelt P0/P1 aus Test-/Fixture-Pfaden auf P3 (R11-11).
+
+    Die Pattern-Severity ist kontextfrei: ``S023 Command Injection`` ist P0,
+    auch wenn der "Treffer" ein String-Literal in einer Test-Fixture ist. Ohne
+    Deckel meldet ein einziger Lauf ueber ``tests/`` 25 P0 und macht jede
+    Session-Bilanz unbrauchbar.
+    """
+    sev = str(severity or "").strip().upper()
+    if sev in {"P0", "P1"} and _is_fixture_file(path):
+        return _FIXTURE_SEVERITY_CAP
+    return severity
 
 # ======================================================================
 # Phase 4: Advanced Tools
@@ -138,16 +180,23 @@ def _add_auto_findings(session, scan_result: dict, core,
     except ImportError:  # pragma: no cover — importlib-Fallback
         is_same_finding = None
     for f_data in (scan_result.get("auto_findings") or []):
+        raw_severity = f_data.get("severity", "")
+        severity = _capped_severity(raw_severity, f_data.get("file", ""))
+        description = f_data.get("description", "")
+        if severity != raw_severity:
+            description = (
+                f"{description} (Fixture-Pfad: Severity {raw_severity} -> {severity})"
+            ).strip()
         f = core.Finding(
             title=f_data["title"],
-            severity=f_data["severity"],
+            severity=severity,
             category=f_data.get("category", "other"),
             file=f_data.get("file", ""),
             line=f_data.get("line", 0),
             column=f_data.get("column", 0),
             evidence=f_data.get("evidence", ""),
             pattern_id=f_data.get("pattern_id", ""),
-            description=f_data.get("description", ""),
+            description=description,
             suggested_fix=f_data.get("suggested_fix", ""),
         )
         # R7-17: die Dublettenpruefung laeuft fuer ALLE Kandidaten. Vorher
@@ -214,7 +263,10 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # verschwiegen — und nur der Cap, nicht "auto_add war aus".
         "findings_truncated": truncated,
         "auto_findings_not_stored": not_stored,
-        "auto_findings": scan_result["auto_findings"][:20],
+        "auto_findings": list(scan_result["auto_findings"])[:20],
+        # R11/S2-04: die Antwort listet hoechstens 20 Kandidaten, die Summary
+        # nannte aber die volle Zahl — die Differenz war unsichtbar.
+        "auto_findings_omitted": max(0, len(scan_result.get("auto_findings") or []) - 20),
         # R9-34: Notizen zum Lauf (automatisch erfasst) getrennt von den
         # echten Handlungsauftraegen — vorher zaehlten beide als "manuell".
         "scan_notes": scan_result.get("scan_notes") or [],
@@ -262,12 +314,25 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     if not session:
         return base._err(f"Session {session_id} nicht gefunden")
     pattern_ids = args.get("patterns", [])
-    preset_name = args.get("preset", "")
+    # R11/S2-03: ein Skalar ("security") wurde von list() zeichenweise
+    # zerlegt und dann als unbekannte ID gemeldet, obwohl die Kategorie
+    # existiert. Erst typnormalisieren, dann aufloesen.
+    if isinstance(pattern_ids, str):
+        pattern_ids = [pattern_ids]
+    elif pattern_ids is None:
+        pattern_ids = []
+    elif not isinstance(pattern_ids, (list, tuple, set)):
+        pattern_ids = [pattern_ids]
+    pattern_ids = [str(p).strip() for p in pattern_ids if str(p).strip()]
+    preset_name = str(args.get("preset", "") or "").strip()
     if not pattern_ids and not preset_name:
         # Ohne diese Pruefung war die Preset-Faehigkeit tot: der Dispatcher
         # verlangte 'patterns', das Preset greift aber nur ohne Pattern-Liste.
         return base._err("patterns oder preset erforderlich")
-    scan_path = args.get("path", session.project)
+    scan_path = str(args.get("path") or session.project or "").strip()
+    scan_path = os.path.expanduser(scan_path)
+    if not scan_path:
+        return base._err("Scan-Pfad ist leer (weder path noch session.project gesetzt)")
     auto_add = args.get("auto_add_findings", True)
     fw_list = args.get("frameworks", [])
 
@@ -290,6 +355,16 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
 
     pattern_dicts = [p.to_dict() if hasattr(p, 'to_dict') else p.__dict__ for p in resolved]
     scan_result = runner.batch_grep_scans(pattern_dicts, scan_path)
+
+    # R11-13: ein nicht existierender Pfad lief durch beide Engines und endete
+    # als "status: ok / keine Treffer" — ein Ausfall sah wie ein sauberes
+    # Ergebnis aus. Die Pruefung steht nach dem Lauf, damit sie das tatsaechliche
+    # Ergebnis bewertet (und nicht jeden gemockten Test pfadvalidierend macht).
+    if not os.path.exists(scan_path) and not (scan_result.get("auto_findings") or []):
+        return base._err(
+            f"Scan-Pfad existiert nicht: {scan_path} — keine Aussage möglich. "
+            "Tippfehler oder Session mit unexpandiertem Pfad (z.B. '~')?"
+        )
 
     # Auto-Findings
     added_findings = []

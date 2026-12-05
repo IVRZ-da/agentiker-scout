@@ -487,6 +487,40 @@ def _without_null_flag(cmd: list[str]) -> list[str]:
     return out
 
 
+def _split_grep_records(stdout: str) -> list[str]:
+    """Zerlegt die grep-Ausgabe NUL-bewusst in Treffer-Records.
+
+    ``grep -Z`` setzt ein NUL nach dem Dateinamen, Records bleiben durch
+    ``\\n`` getrennt. ``str.splitlines()`` zerschneidet aber einen Dateinamen,
+    der selbst ein ``\\n`` enthaelt: der Treffer ging dann verloren oder
+    landete unter einem Phantompfad (R11/S2-01). Hier wird erst am NUL
+    geschnitten, das Record-Ende ist das naechste ``\\n`` danach.
+
+    Laeuft ohne NUL (grep ohne ``-Z``) wie bisher ueber ``splitlines()``.
+    """
+    if not stdout:
+        return []
+    if "\0" not in stdout:
+        return stdout.splitlines()
+
+    records: list[str] = []
+    pos = 0
+    while pos < len(stdout):
+        nul = stdout.find("\0", pos)
+        if nul < 0:
+            rest = stdout[pos:]
+            if rest.strip():
+                records.append(rest)
+            break
+        nl = stdout.find("\n", nul + 1)
+        if nl < 0:
+            records.append(stdout[pos:])
+            break
+        records.append(stdout[pos:nl])
+        pos = nl + 1
+    return records
+
+
 def _run_grep(cmd: list[str], timeout: int,
               queries: list[str] | None = None,
               fixed_string: bool = False,
@@ -518,8 +552,8 @@ def _run_grep(cmd: list[str], timeout: int,
         if isinstance(partial, bytes):
             partial = partial.decode("utf-8", errors="replace")
         logger.warning("grep batch timeout nach %ds (%d Teiltreffer)",
-                       timeout, len(partial.splitlines()))
-        return partial.splitlines(), "timeout"
+                       timeout, len(_split_grep_records(partial)))
+        return _split_grep_records(partial), "timeout"
     except FileNotFoundError:
         logger.warning("grep nicht gefunden")
         return [], "error"
@@ -553,9 +587,9 @@ def _run_grep(cmd: list[str], timeout: int,
         gap = bool(_unreadable_paths(stderr))
         if proc.stdout:
             logger.debug("grep rc=2 mit %d Treffern (Datei-Fehler%s): %s",
-                         len(proc.stdout.splitlines()),
+                         len(_split_grep_records(proc.stdout)),
                          ", unvollstaendig" if gap else "", stderr[:200])
-            return proc.stdout.splitlines(), ("partial" if gap else "")
+            return _split_grep_records(proc.stdout), ("partial" if gap else "")
         # R7-07: rc=2 mit leerem stdout ist nur dann ein Syntaxfehler, wenn
         # mindestens ein Muster nicht kompiliert. Ein haengender Symlink oder
         # eine unlesbare Datei erzeugt denselben Exit-Code — vorher endete
@@ -580,7 +614,7 @@ def _run_grep(cmd: list[str], timeout: int,
     if proc.returncode not in (0, 1):  # 1 = keine Treffer, kein Fehler
         logger.warning("grep exit %d: %s", proc.returncode, (proc.stderr or "")[:200])
         return [], "error"
-    return proc.stdout.splitlines(), ""
+    return _split_grep_records(proc.stdout), ""
 
 
 def grep_batch(

@@ -54,6 +54,11 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
     project = str(args.get("project") or "").strip()
     if not project:
         return base._err("project ist erforderlich — Pfad oder Name des zu scannenden Projekts")
+    # R11-14: start prueft mit expanduser, speicherte aber das Rohargument.
+    # Ein '~' landete unexpandiert in der Session, der Scan expandiert nicht
+    # und meldete "Projektpfad existiert nicht". Beide Seiten sehen jetzt
+    # denselben Pfad.
+    project = str(Path(project).expanduser())
     scope = args.get("scope", "quick")
     valid_scopes = {"quick", "comprehensive", "custom"}
     if scope not in valid_scopes:

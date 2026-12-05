@@ -11,6 +11,7 @@ from scout.analysis.tools.base import (
     _clear_symbol_line_cache,
     _find_symbol_line,
     _parallel_dispatch,
+    _run_tool,
     _summarize_diagnostics,
     _summarize_symbols,
     _validate_and_resolve_path,
@@ -133,27 +134,20 @@ class TestCallTool:
             assert isinstance(result, dict)
             assert "error" in result
 
-    def test_json_result_is_parsed(self) -> None:
-        with patch(
-            "scout.analysis.tools.base._timeout_executor"
-        ) as mock_executor:
-            future = MagicMock()
-            future.result.return_value = '{"key": "value"}'
-            mock_executor.submit.return_value = future
+    def test_json_result_is_parsed(self, monkeypatch) -> None:
+        """``_run_tool`` parst JSON-Strings (der Worker, nicht _call_tool)."""
+        monkeypatch.setattr(
+            "tools.registry.registry.dispatch",
+            lambda name, args: '{"key": "value"}',
+        )
+        assert _run_tool("code_x") == {"key": "value"}
 
-            result = _call_tool("test_tool")
-            assert result == {"key": "value"}
-
-    def test_string_result_not_json_returns_raw(self) -> None:
-        with patch(
-            "scout.analysis.tools.base._timeout_executor"
-        ) as mock_executor:
-            future = MagicMock()
-            future.result.return_value = "plain string"
-            mock_executor.submit.return_value = future
-
-            result = _call_tool("test_tool")
-            assert result == "plain string"
+    def test_string_result_not_json_returns_raw(self, monkeypatch) -> None:
+        monkeypatch.setattr(
+            "tools.registry.registry.dispatch",
+            lambda name, args: "plain string",
+        )
+        assert _run_tool("code_x") == "plain string"
 
 
 # ── _call_tool_direct ────────────────────────────────────────────────
@@ -208,33 +202,31 @@ class TestParallelDispatch:
             results = _parallel_dispatch(calls)
             assert results.get("k1") == {"result": "ok"}
 
-    def test_timeout_returns_error_key(self) -> None:
+    def test_timeout_returns_error_key(self, monkeypatch) -> None:
+        """Ein haengender Call bekommt seinen eigenen Timeout-Fehler."""
+        import time
+
+        calls = [{"key": "k1", "name": "tool1", "kwargs": {}}]
+        monkeypatch.setattr(
+            "scout.analysis.tools.base._run_tool",
+            lambda name, **kwargs: time.sleep(0.3) or {"late": True},
+        )
+
+        results = _parallel_dispatch(calls, timeout=0.05)
+        assert "k1_error" in results
+        assert "timeout" in results["k1_error"]
+
+    def test_exception_returns_error_key(self, monkeypatch) -> None:
         calls = [{"key": "k1", "name": "tool1", "kwargs": {}}]
 
-        with patch(
-            "scout.analysis.tools.base._parallel_executor"
-        ) as mock_exec:
-            future = MagicMock()
-            from concurrent.futures import TimeoutError as FuturesTimeout
+        def boom(name, **kwargs):
+            raise RuntimeError("parallel boom")
 
-            future.result.side_effect = FuturesTimeout()
-            mock_exec.submit.return_value = future
+        monkeypatch.setattr("scout.analysis.tools.base._run_tool", boom)
 
-            results = _parallel_dispatch(calls, timeout=1)
-            assert "k1_error" in results
-
-    def test_exception_returns_error_key(self) -> None:
-        calls = [{"key": "k1", "name": "tool1", "kwargs": {}}]
-
-        with patch(
-            "scout.analysis.tools.base._parallel_executor"
-        ) as mock_exec:
-            future = MagicMock()
-            future.result.side_effect = RuntimeError("parallel boom")
-            mock_exec.submit.return_value = future
-
-            results = _parallel_dispatch(calls)
-            assert "k1_error" in results
+        results = _parallel_dispatch(calls)
+        assert "k1_error" in results
+        assert "parallel boom" in results["k1_error"]
 
     def test_json_result_parsed(self) -> None:
         calls = [{"key": "k1", "name": "tool1", "kwargs": {}}]

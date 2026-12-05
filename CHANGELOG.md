@@ -1,5 +1,53 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.38] — 2026-12-05
+
+### Welle 2 — Scan-Wahrheit & Engine (R11-11/13/14, S2-01/03/04, S3-02/04)
+
+**R11-13 (P2) — fehlender Projektpfad endete als „sauberes Ergebnis".**
+`bug_hunt_scan` lief mit einem nicht existierenden Pfad durch beide Engines und
+antwortete `status: ok` + „Keine automatischen Treffer". Jetzt kommt der Fehler
+*„Scan-Pfad existiert nicht — keine Aussage möglich"* (geprüft nach dem Lauf,
+damit die Bewertung am tatsächlichen Ergebnis hängt).
+
+**R11-14 (P3) — `~` blieb unexpandiert in der Session.**
+`start` prüfte mit `expanduser`, speicherte aber das Rohargument; der Scan
+expandiert nicht und lief in `missing_path`. Beide Seiten normalisieren jetzt
+denselben Pfad.
+
+**S2-01 (P2) — Dateiname mit `\n` zerlegte die grep-Ausgabe.**
+`grep -Z` liefert `pfad\0zeile:inhalt`, der Parser schnitt aber vorher mit
+`splitlines()`. Ein Dateiname mit Newline wurde zerschnitten, der Treffer ging
+verloren oder landete unter einem Phantompfad. Neu: `_split_grep_records()`
+schneidet am NUL, das Record-Ende ist das nächste `\n`. Beleg: echte Datei
+`we\nird.py` → alt 2 Fragmente, neu 1 korrekter Record.
+
+**S2-03 (P3) — `patterns="security"` wurde zeichenweise zerlegt.**
+`list("security")` ergab `s,e,c,u,r,i,t,y` und die Fehlermeldung nannte eine
+gültige Kategorie als unbekannt. Der Handler normalisiert jetzt Typ und trimmt.
+
+**S2-04 (P3) — `auto_findings` stumm auf 20 gekappt.**
+Die Antwort listet weiter 20, nennt die Differenz aber in
+`auto_findings_omitted`.
+
+**R11-11 (P3) — 25 P0 aus `tests/` in einem Lauf.**
+Auto-Findings erben die Pattern-Severity (S023 Command Injection = P0). Treffer
+in Test-/Fixture-Pfaden werden jetzt auf P3 gedeckelt, mit Vermerk in der
+Beschreibung; der Treffer bleibt sichtbar.
+
+**S3-02 (P2) — vier hängende Calls legten jeden Folge-Dispatch lahm.**
+Der modulglobale 4-Thread-Pool wurde durch einen Executor je Dispatch ersetzt
+(`_run_tool` ohne eigene Warteschlange). Ein Timeout trifft nur noch die Calls
+des eigenen Laufs. Test: 4 Hänger, danach antwortet der nächste Dispatch in
+unter 1 s.
+
+**S3-04 (P3) — fehlendes `key`/`kwargs` riss den Dispatch ab.**
+Die Call-Struktur wird vor dem Submit geprüft; ungültige Einträge landen als
+`<key>_error`, die restlichen Calls laufen weiter.
+
+Teststand: **3526 passed, 41 skipped** (16 neue Regressionstests).
+
+
 ## [0.6.37] — 2026-12-04
 
 ### Welle 1 — Analyse-Verträge (R11-01/02/03/10, S3-01/05/06)

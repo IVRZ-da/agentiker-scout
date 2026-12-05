@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.37-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3551%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.38-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3567%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.37
+**Version:** 0.6.38
 
-**Tests:** 3551 tests
+**Tests:** 3567 tests
 
 **Tools (51):**
 
@@ -156,6 +156,22 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.38] — 2026-12-05
+
+### Welle 2 — Scan-Wahrheit & Engine (R11-11/13/14, S2-01/03/04, S3-02/04)
+
+**R11-13 (P2) — fehlender Projektpfad endete als „sauberes Ergebnis".**
+`bug_hunt_scan` lief mit einem nicht existierenden Pfad durch beide Engines und
+antwortete `status: ok` + „Keine automatischen Treffer". Jetzt kommt der Fehler
+*„Scan-Pfad existiert nicht — keine Aussage möglich"* (geprüft nach dem Lauf,
+damit die Bewertung am tatsächlichen Ergebnis hängt).
+
+**R11-14 (P3) — `~` blieb unexpandiert in der Session.**
+`start` prüfte mit `expanduser`, speicherte aber das Rohargument; der Scan
+expandiert nicht und lief in `missing_path`. Beide Seiten normalisieren jetzt
+denselben Pfad.
+
+
 ## [0.6.37] — 2026-12-04
 
 ### Welle 1 — Analyse-Verträge (R11-01/02/03/10, S3-01/05/06)
@@ -191,25 +207,6 @@ offene Session von der Platte.
 
 **R9-32 — Banner empfiehlt keine ID-losen Aufrufe mehr.** Die Empfehlung nennt
 `session_id`; die alten Kurznamen (`bug_hunt_list()`) sind gefallen.
-
-
-## [0.6.35] — 2026-12-04
-
-### Welle 3 — Analyse-Vertraege und Detektor (R9-05 … R9-12)
-
-**R9-05 — `analysis_trend` bewirbt, was der Code schreibt.** Das Schema-Enum
-kannte vier Intents, der Handler erzeugte zehn (`db`, `performance`, `security`,
-`bug`, `web` entstanden in `analysis_core`). Der Dispatcher wies die eigenen
-Werte mit `Wertfehler` ab — die Historie war nicht filterbar. Die Liste liegt
-jetzt in `analysis/tools/intents.py`; `schemas.py` setzt das Enum beim Laden
-daraus und die JSON wurde nachgezogen.
-
-**R9-06 — `analysis_diff` verkraftet `findings` als Liste.** `_diff_dicts` rief
-`.keys()` auf dem Feld und starb mit `AttributeError: 'list' object has no
-attribute 'keys'`; jeder Diff zwischen zwei echten Reports scheiterte. Neu:
-`_diff_any` dispatcht auf Dict, Liste oder Skalar, `_diff_lists` paart
-Eintraege ueber `id`/`name`/`path` (ein eingefuegter Befund verschiebt nicht
-alles danach).
 
 
 <!-- END README_AUTO -->

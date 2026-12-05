@@ -28,7 +28,7 @@ def core(bh, monkeypatch):
 
 
 def _write_session(core, sid: str, **extra) -> None:
-    data = {"session_id": sid, "project": "/test", "status": "open",
+    data = {"session_id": sid, "project": str(core.PLUGIN_DIR), "status": "open",
             "findings": [], "scan_count": 0}
     data.update(extra)
     (core.SESSIONS_DIR / f"{sid}.json").write_text(

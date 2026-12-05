@@ -225,7 +225,7 @@ class TestBugHuntListExtra:
         """list mit severity/status/category/file Filtern."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="P0 Security", severity="P0", category="security",
                               status="open", file="src/a.ts"))
         s.add_finding(Finding(title="P1 Code", severity="P1", category="code-quality",
@@ -285,7 +285,7 @@ class TestBugHuntTriageExtra:
         """Triage mit gültiger severity und status auf existierendem Finding."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Bug", severity="P0"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
@@ -301,7 +301,7 @@ class TestBugHuntTriageExtra:
         """Triage nur mit notes (keine severity/status)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Bug"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
@@ -315,7 +315,7 @@ class TestBugHuntTriageExtra:
         """Ungültige severity die nicht validiert (z.B. 'p0' statt 'P0')."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Bug"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
@@ -374,7 +374,7 @@ class TestBugHuntScanExtra:
         """Teste den Fallback-Import-Pfad für bughunt_scanrunner."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         # Runner-Modul aus sys.modules entfernen + relativen Import blockieren
@@ -437,7 +437,7 @@ class TestBugHuntVerifyExtra:
         """Verify mit Finding-ID die nicht in Session ist."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="Existing", file="x.ts"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_verify({
@@ -450,7 +450,7 @@ class TestBugHuntVerifyExtra:
         """Verify wo ein Finding gefunden wird (line 497)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Found Bug", file="src/test.ts", line=42))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_verify({
@@ -473,7 +473,7 @@ class TestBugHuntVerifyExtra:
         for mod_name in ("scout.bughunt.bughunt_core", "bughunt_core"):
             monkeypatch.setattr(f"{mod_name}.get_pattern", lambda pid: pat if pid == "S001" else None)
 
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="execSync", file="src/stt.ts", line=78,
                                      pattern_id="S001"))
         sessions[s.session_id] = s.to_dict()
@@ -517,7 +517,7 @@ class TestBugHuntFix:
         """fix mit Finding-ID die nicht in Session ist (line 551)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="Other Bug"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_fix({
@@ -531,7 +531,7 @@ class TestBugHuntFix:
         """fix mit gültigen Parametern (kompletter Durchlauf)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Bug", severity="P0", file="src/test.ts",
                                      description="test", suggested_fix="fix it"))
         sessions[s.session_id] = s.to_dict()
@@ -553,7 +553,7 @@ class TestBugHuntFix:
         """fix mit fix_instruction override."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Bug", severity="P0"))
         sessions[s.session_id] = s.to_dict()
 
@@ -590,7 +590,7 @@ class TestBugHuntReportExtra:
         """Report im Markdown-Format mit group_by."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_report({
             "session_id": s.session_id,
@@ -695,7 +695,7 @@ class TestBugHuntHistoryExtra:
         """History mit path + symbol für Timeline/Blame (lines 670-690)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         # Timeline-Eintrag mocken
@@ -721,7 +721,7 @@ class TestBugHuntHistoryExtra:
         """History mit path aber keinem registry entry."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         mock_registry = MagicMock()
@@ -737,7 +737,7 @@ class TestBugHuntHistoryExtra:
         """History mit path wo timeline eine Exception wirft."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         # Registry-Eintrag existiert, aber handler schlägt fehl
@@ -757,7 +757,7 @@ class TestBugHuntHistoryExtra:
         """History wo _call_tool eine Exception wirft."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         monkeypatch.setattr(
@@ -888,7 +888,7 @@ class TestBugHuntPatternSubActions:
         """save_from_session mit Finding-ID die nicht existiert."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_pattern({
             "action": "save_from_session",
@@ -902,7 +902,7 @@ class TestBugHuntPatternSubActions:
         """save_from_session mit gültigen Parametern."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(
             title="Test Finding", severity="P0", category="security",
             file="src/test.ts", line=42, evidence='execSync(`test`)',
@@ -929,7 +929,7 @@ class TestBugHuntPatternSubActions:
         """save_from_session wenn save_custom_pattern fehlschlägt."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         fid = s.add_finding(Finding(title="Test"))
         sessions[s.session_id] = s.to_dict()
 
@@ -1040,7 +1040,7 @@ class TestBugHuntPatternSubActions:
         """import_from_session mit erfolgreichem Import."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="Bug A", severity="P0", category="security",
                                pattern_id="S001"))
         s.add_finding(Finding(title="Bug B", severity="P1", category="code-quality",
@@ -1068,7 +1068,7 @@ class TestBugHuntPatternSubActions:
         """import_from_session mit pattern_id als Filter (R8: ersetzt filter_pattern_id)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="Bug A", severity="P0", category="security",
                                pattern_id="S001"))
         s.add_finding(Finding(title="Bug B", severity="P1", category="code-quality",
@@ -1092,7 +1092,7 @@ class TestBugHuntPatternSubActions:
         """import_from_session wo einige Findings übersprungen werden."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="Good", severity="P0"))
         s.add_finding(Finding(title="Bad", severity="P2"))
         sessions[s.session_id] = s.to_dict()
@@ -1151,7 +1151,7 @@ class TestBugHuntStatsExtra:
         """Stats mit Findings in verschiedenen Kategorien/Status."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         s.add_finding(Finding(title="A", severity="P0", category="security", status="open"))
         s.add_finding(Finding(title="B", severity="P1", category="code-quality", status="open"))
         s.add_finding(Finding(title="C", severity="P2", category="other", status="closed"))
@@ -1167,7 +1167,7 @@ class TestBugHuntStatsExtra:
         """Stats mit mehreren Findings in derselben Datei."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         for i in range(3):
             s.add_finding(Finding(title=f"Bug{i}", file="src/common.ts"))
         sessions[s.session_id] = s.to_dict()
@@ -1237,7 +1237,7 @@ class TestAddAutoFindings:
         import bughunt_core as core
 
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         added, duplicates = _add_auto_findings(s, {"auto_findings": [], "manual_instructions": []}, core)
         assert added == []
@@ -1249,7 +1249,7 @@ class TestAddAutoFindings:
         import bughunt_core as core
 
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         scan_result = {
             "auto_findings": [
@@ -1286,7 +1286,7 @@ class TestAddAutoFindings:
         import bughunt_core as core
 
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         scan_result = {
             "auto_findings": [
@@ -1479,7 +1479,7 @@ class TestBugHuntScanWithFindings:
         """Scan mit gemocktem Runner der Findings liefert."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         # Pattern mocken - frameworks explizit auf [] setzen
@@ -1533,7 +1533,7 @@ class TestBugHuntScanWithFindings:
         """Scan mit framework-Liste (keine Auto-Detection)."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         pat = MagicMock()
@@ -1566,7 +1566,7 @@ class TestBugHuntScanWithFindings:
         """Scan mit auto_add_findings=False."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
 
         pat = MagicMock()
@@ -1671,7 +1671,7 @@ class TestBugHuntFindingInstruction:
         """P0 Finding → instruction wird gesetzt."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_finding({
             "session_id": s.session_id,
@@ -1685,7 +1685,7 @@ class TestBugHuntFindingInstruction:
         """P2 Finding → instruction ist leer."""
         sessions, _ = _mock_core_full(monkeypatch)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=".")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_finding({
             "session_id": s.session_id,

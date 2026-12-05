@@ -98,7 +98,7 @@ class TestBugHuntScan:
         _add_pattern(patterns, "C001", "Silent Catch", category="code-quality")
         # Session anlegen
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
 
         result = _ok(bug_hunt_scan({
@@ -115,7 +115,7 @@ class TestBugHuntScan:
         _add_pattern(patterns, "S001", "execSync", category="security")
         _add_pattern(patterns, "S002", "Secrets", category="security")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
 
         result = _ok(bug_hunt_scan({
@@ -130,7 +130,7 @@ class TestBugHuntScan:
         _add_pattern(patterns, "S001", "execSync", category="security")
         _add_pattern(patterns, "C001", "Catch", category="code-quality")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
 
         result = _ok(bug_hunt_scan({
@@ -149,7 +149,7 @@ class TestBugHuntScan:
         sessions, patterns, _ = _mock_core(monkeypatch, tmp_path)
         _add_pattern(patterns, "S001", "execSync")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id, "patterns": []
@@ -159,7 +159,7 @@ class TestBugHuntScan:
     def test_scan_invalid_pattern(self, monkeypatch, tmp_path):
         sessions, patterns, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -180,7 +180,7 @@ class TestBugHuntScan:
         sessions, patterns, _ = _mock_core(monkeypatch, tmp_path)
         _add_pattern(patterns, "S001", "execSync")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -196,7 +196,7 @@ class TestBugHuntScan:
         _add_pattern(patterns, "S001", "execSync",
                      scan_type="code_search", scan_query="execSync")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -215,7 +215,7 @@ class TestBugHuntScan:
         _add_pattern(patterns, "S002", "Secrets",
                      scan_type="grep", scan_query="secret", scan_file_glob="**/*.ts")
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_scan({
             "session_id": s.session_id,
@@ -236,7 +236,7 @@ class TestBugHuntTriage:
     def test_triage_single(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         fid = s.add_finding(Finding(title="Bug", severity="P0"))
         sessions[s.session_id] = s.to_dict()
 
@@ -252,7 +252,7 @@ class TestBugHuntTriage:
     def test_triage_multiple(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         f1 = s.add_finding(Finding(title="A", severity="P0"))
         f2 = s.add_finding(Finding(title="B", severity="P2"))
         sessions[s.session_id] = s.to_dict()
@@ -272,7 +272,7 @@ class TestBugHuntTriage:
     def test_triage_no_ids(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({"session_id": s.session_id}))
         assert result["status"] == "error"
@@ -280,7 +280,7 @@ class TestBugHuntTriage:
     def test_triage_invalid_severity(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
             "session_id": s.session_id,
@@ -292,7 +292,7 @@ class TestBugHuntTriage:
     def test_triage_invalid_status(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
             "session_id": s.session_id,
@@ -304,7 +304,7 @@ class TestBugHuntTriage:
     def test_triage_no_updates(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
             "session_id": s.session_id,
@@ -315,7 +315,7 @@ class TestBugHuntTriage:
     def test_triage_notes(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         fid = s.add_finding(Finding(title="Bug"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_triage({
@@ -339,7 +339,7 @@ class TestBugHuntVerify:
         _add_pattern(patterns, "S001", "execSync",
                      scan_query="execSync", scan_file_glob="**/*.ts")
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         fid = s.add_finding(Finding(title="execSync in stt.ts", file="src/stt.ts",
                                      line=78, pattern_id="S001"))
         sessions[s.session_id] = s.to_dict()
@@ -354,7 +354,7 @@ class TestBugHuntVerify:
     def test_verify_no_pattern(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         fid = s.add_finding(Finding(title="Manual finding", file="x.ts"))
         sessions[s.session_id] = s.to_dict()
 
@@ -373,7 +373,7 @@ class TestBugHuntVerify:
     def test_verify_no_finding_id(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_verify({"session_id": s.session_id}))
         assert result["status"] == "error"
@@ -381,7 +381,7 @@ class TestBugHuntVerify:
     def test_verify_nonexistent_finding(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_verify({
             "session_id": s.session_id,
@@ -392,7 +392,7 @@ class TestBugHuntVerify:
     def test_verify_finding_details_in_response(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         fid = s.add_finding(Finding(title="Test Bug", file="src/test.ts"))
         sessions[s.session_id] = s.to_dict()
 
@@ -414,18 +414,18 @@ class TestBugHuntReport:
     def test_report_json_default(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test", scope="comprehensive")
+        s = BugHuntSession(project=str(tmp_path), scope="comprehensive")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_report({"session_id": s.session_id}))
         assert result["status"] == "open"
         assert result["format"] == "json"
         assert "findings" in result
-        assert result["project"] == "/test"
+        assert result["project"] == str(tmp_path)
 
     def test_report_markdown(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         s.add_finding(Finding(title="Bug A", severity="P0"))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_report({
@@ -439,7 +439,7 @@ class TestBugHuntReport:
     def test_report_empty_session(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_report({"session_id": s.session_id}))
         assert result["total_findings"] == 0
@@ -453,7 +453,7 @@ class TestBugHuntReport:
     def test_report_count_by_severity(self, monkeypatch, tmp_path):
         sessions, _, _ = _mock_core(monkeypatch, tmp_path)
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/test")
+        s = BugHuntSession(project=str(tmp_path))
         s.add_finding(Finding(title="P0a", severity="P0"))
         s.add_finding(Finding(title="P0b", severity="P0"))
         s.add_finding(Finding(title="P1", severity="P1"))
@@ -475,7 +475,7 @@ class TestAdvancedWorkflow:
         _add_pattern(patterns, "S001", "execSync")
         _add_pattern(patterns, "C001", "Catch", category="code-quality")
         from scout.bughunt.bughunt_core import BugHuntSession, Finding
-        s = BugHuntSession(project="/myapp", scope="quick")
+        s = BugHuntSession(project=str(tmp_path), scope="quick")
         f1 = s.add_finding(Finding(title="execSync", severity="P0",
                                     pattern_id="S001", file="src/stt.ts"))
         s.add_finding(Finding(title="Silent Catch", severity="P1",
