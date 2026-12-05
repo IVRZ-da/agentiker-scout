@@ -272,3 +272,24 @@ gegenprüfen.
 
 Offen aus Runde 11 (24): R11-04/07/08/09/11/12/13/14 (Welle 2–4), S1-01…06 (Persistenz),
 S2-01…04 (Scan-Engine), S3-02/03/04/07/08/09.
+
+## Fix-Status Welle 2 — 0.6.38 (`f5ad42c`, Tag `v0.6.38`)
+
+Geschlossen (8): R11-11, R11-13, R11-14, S2-01, S2-03, S2-04, S3-02, S3-04.
+
+| Befund | Fix |
+|---|---|
+| R11-13 | fehlender Projektpfad → Fehler „keine Aussage möglich" (Prüfung nach dem Lauf) |
+| R11-14 | `start` speichert den expandierten Pfad; `scan` expandiert ebenfalls |
+| S2-01 | `_split_grep_records()`: NUL-Rahmen statt `splitlines()` (E2E: `we\nird.py` gefunden) |
+| S2-03 | `patterns` wird typnormalisiert (String → eine Kategorie) |
+| S2-04 | `auto_findings_omitted` nennt die gekappte Restmenge |
+| R11-11 | Fixture-Pfade (`tests/`, `conftest.py`, `*.spec.ts`) werden auf P3 gedeckelt |
+| S3-02 | Executor je `_parallel_dispatch`, `_run_tool` ohne globale Warteschlange |
+| S3-04 | Call-Struktur wird vor dem Submit geprüft; Rest läuft weiter |
+
+Teststand: **3526 passed, 41 skipped** (16 neue Regressionstests in
+`tests/test_r11_scan_truth.py`). Alle 14 Pre-Commit-Checks grün, deployt.
+
+Offen aus Runde 11 (16): R11-04/07/08/09/12 (Analyse/Scanner), S1-01…06 (Persistenz),
+S2-02 (Fixture-Filter Wurzel-conftest), S3-03/07/08/09 (Dispatcher/Memory/Intent).
