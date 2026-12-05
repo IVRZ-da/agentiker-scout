@@ -541,6 +541,16 @@ Der Hunt ist die halbe Arbeit; die Fix-Runde hat eigene Fallen:
 - **Ein dritter Status im Fix ist kein Erfolg.** Wandert ein Feld von `ok` auf
   `partial`, weil die Antwort gekürzt ist, gehört die Erwartung im Report angepasst:
   `partial` ist die ehrliche Antwort, `ok` war der Bug.
+- **Ein Fix hinter `except Exception: pass` wird durch die Wirkung belegt, nicht durch den
+  Aufruf.** `core.Finding(...)` nimmt **kein** `notes` (nur title/severity/category/file/
+  line/description/evidence/pattern_id/suggested_fix/status/column); ein `notes=`-Kwarg
+  stirbt im stillen `except` des Auto-Finding-Hooks und der Befund entsteht nie. Neue
+  Finding-Felder per Attribut setzen (`f.notes = …`) und im Test den Zustand prüfen
+  (Finding liegt in der Session, Feld gesetzt) — nie nur, dass der Code-Pfad lief.
+- **Nach Test-Umbauten zuerst Ruff aus dem Plugin-Root.** `env -u PYTHONPATH
+  ~/.hermes/hermes-agent/venv/bin/python -m ruff check .` (im Scout-Root; `ruff check scout`
+  scheitert mit E902, weil das Paket nur über PYTHONPATH existiert). Entfernte Pfade
+  hinterlassen sonst F401-Imports und der Pre-Commit-Hook bricht nach drei Minuten Lauf ab.
 
 → Ablauf, Test-Rezepte (Timeout, Body-Limit 413, Apply-then-Fail) und
 Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round.md)
@@ -886,7 +896,11 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
   ebenfalls tun (nur `local-` schlucken, echte Tippfehler weiter melden).
 - **Plugin-Fixes wirken erst nach einem Hermes-Neustart.** Der laufende Prozess hält die
   alten Module im Speicher; eine grüne Suite belegt den Code, nicht das Live-Verhalten.
-  Dem Nutzer sagen, statt denselben Fehler erneut zu jagen.
+  Dem Nutzer sagen, statt denselben Fehler erneut zu jagen. **Erkennungsmerkmal:**
+  `plugin-deploy` meldet `live now: handlers, hooks, commands`, aber ein NEUES Antwortfeld
+  fehlt (z.B. `auto_findings_omitted`) oder ein neuer Fehlertext kommt nicht — dann ist
+  das Submodul gecacht (`bughunt.tools.scan`, `shared.grep_batch`, `analysis.tools.*`),
+  nicht der Handler. Der Fix ist im Frischprozess belegt, live erst nach Neustart.
 - `bug_hunt_export` schreibt **ausschliesslich** unter `EXPORTS_DIR`
   (`plugin-data/agentiker-scout/bughunt/exports`): relative Pfade werden dorthin
   aufgelöst, `../` und Ziele wie `~/.bashrc` sind gesperrt, und ein absoluter Pfad

@@ -149,6 +149,39 @@ Fix mit einem Probe-Skript gegen eine Kopie reproduzieren (Temp-Store, `sqlite3.
 Read-only-URI `mode=ro`) und den Regressionstest an den reproduzierten Zustand hängen, nicht an
 die Vermutung aus dem Lesen.
 
+## 5b. Tests an bewusst geänderte Semantik anpassen
+
+Wenn ein Fix das Verhalten dreht (Verzeichnis wird aggregiert statt einer Datei
+inspiziert, Hook schreibt nur noch in eigene Sessions, Pfadprüfung greift), sind die
+roten Tests **die Erwartung von gestern**, nicht deine Regression. Drei Regeln:
+
+- **Zentral an der Fixture ändern, nicht an 20 Tests.** Betrifft die Änderung ein
+  geteiltes Fixture (Pfad, Session-Scope), dort einmal umstellen. Im Referenzfall
+  lieferte `project()` ein `tmp_path`-Verzeichnis; die Änderung auf eine echte Datei
+  hielt 9 Layer-Tests grün, ohne eine Assertion anzufassen.
+- **Massen-Ersetzung nur mit Signatur-Guard.** `project="/test"` → `str(tmp_path)`
+  per Textersetzung bricht jeden Test, in dem `tmp_path` nicht in der Signatur steht
+  (NameError, 40 Fails). Vor dem Ersetzen per AST prüfen, welche `FunctionDef` die
+  Variable in `args` hat; oder einen immer existierenden Pfad (`"."`,
+  `core.PLUGIN_DIR`) nehmen. Rollback: `git checkout -- <testdateien>`.
+- **Ein Fix hinter `except Exception: pass` wird durch die Wirkung belegt.** Im
+  bughunt-Hook legt `core.Finding(...)` den Befund an; ein zusätzlicher Kwarg, den der
+  Konstruktor nicht kennt (`notes=`), stirbt dort stumm und ein Test, der nur den
+  Aufruf prüft, bleibt grün. Assertion auf den Zustand (Finding liegt in der Session,
+  Feld gesetzt), nicht auf den Aufruf.
+
+**Validierung hinter den Lauf legen, wenn die Aussage am Ergebnis hängt.** Die
+Pfadprüfung im Scan-Handler stand zuerst vor dem Lauf und brach elf Unit-Tests, die
+einen gemockten Runner mit fiktivem Projekt nutzen. Nach dem Lauf geprüft
+(`not os.path.exists(path) and not auto_findings`) bricht sie nur den echten Ausfall
+und bewertet genau das, was der Aufrufer sieht.
+
+**Einzeln grün, in der Suite rot = Modulidentität.** Lädt eine Fixture das Modul per
+`importlib.util.spec_from_file_location` unter eigenem Namen, schreibt sie
+`sys.modules["scout.bughunt.bughunt_core"]` um; `monkeypatch` am beim Import geholten
+Objekt geht dann ins Leere. Im Test `importlib.import_module("scout.bughunt.bughunt_core")`
+zur Testzeit holen — dann patcht man dasselbe Objekt, das der Handler importiert.
+
 ## 6. Struktur-Änderungen mit `patch`, nicht per String-Replace
 
 Beim Einfügen von Kontrollfluss (`if (…) { … } else {`) per Python-Replace
