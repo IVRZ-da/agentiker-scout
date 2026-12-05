@@ -293,3 +293,23 @@ Teststand: **3526 passed, 41 skipped** (16 neue Regressionstests in
 
 Offen aus Runde 11 (16): R11-04/07/08/09/12 (Analyse/Scanner), S1-01…06 (Persistenz),
 S2-02 (Fixture-Filter Wurzel-conftest), S3-03/07/08/09 (Dispatcher/Memory/Intent).
+
+## Fix-Status Welle 3 — 0.6.39 (`d1ea7a7`, Tag `v0.6.39`)
+
+Geschlossen (6): S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 — die Persistenz-Schicht
+ist damit vollständig abgearbeitet.
+
+| Befund | Fix |
+|---|---|
+| S1-02 | `_payload_defect` prüft Finding-Elemente; unhashbare `id` → `SessionUnreadableError` statt `TypeError` |
+| S1-06 | IDs werden beim Laden nach `str` normalisiert (`triage` erreicht Altbestand) |
+| S1-03 | `_apply_payload` setzt nur bekannte Attribute, Rest nach `extra` — Methoden bleiben Methoden |
+| S1-01 | `_MERGE_FILL_FIELDS` um `line`/`column`/`file`/`category`/`pattern_id` erweitert |
+| S1-04 | Cleanup entfernt `.lock` gelöschter Sessions (flock-Probe) und `.*.tmp` älter als 1 h |
+| S1-05 | Leere Tool-Defaults überschreiben keine Metadaten; Typfehler enden als `ValueError` |
+
+Teststand: **3538 passed, 41 skipped** (12 neue Regressionstests in
+`tests/test_r11_persistence.py`). Alle 14 Pre-Commit-Checks grün, deployt.
+
+Offen aus Runde 11 (10): R11-04/07/08/09/12 (Analyse/Scanner), S2-02 (Fixture-Filter
+bei Wurzel-conftest), S3-03/07/08/09 (Dispatcher/Memory/Intent).
