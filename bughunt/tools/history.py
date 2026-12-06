@@ -71,15 +71,16 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
                 tl_result = entry.handler(timeline_kwargs)
                 if tl_result:
                     result["timeline"] = str(tl_result)[:500]
-        except Exception:
-            pass
+        except Exception as exc:
+            # R12-02: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
+            result["timeline_error"] = f"{type(exc).__name__}: {exc}"[:200]
         try:
             blame = base._call_tool("code_git_blame", path=path)
             if blame and isinstance(blame, dict):
                 result["git_blame"] = {
                     "lines": len(blame.get("blame", blame.get("lines", []))),
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            result["git_blame_error"] = f"{type(exc).__name__}: {exc}"[:200]
 
     return base._ok(result)

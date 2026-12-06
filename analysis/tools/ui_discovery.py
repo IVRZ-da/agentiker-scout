@@ -71,8 +71,9 @@ def _find_page_files(root: str) -> List[str]:
             dirnames[:] = [d for d in dirnames if d != "node_modules" and not d.startswith(".")]
             if "page.tsx" in filenames:
                 matches.append(os.path.relpath(os.path.join(dirpath, "page.tsx"), root))
-    except PermissionError:
-        pass
+    except PermissionError as exc:
+        # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+        logger.warning("Verzeichnis-Scan abgebrochen (%s): %s", root, exc)
     return sorted(matches)
 
 
@@ -85,8 +86,9 @@ def _find_route_files(root: str) -> List[str]:
             for fn in filenames:
                 if fn == "route.ts" or fn == "route.js":
                     matches.append(os.path.relpath(os.path.join(dirpath, fn), root))
-    except PermissionError:
-        pass
+    except PermissionError as exc:
+        # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+        logger.warning("Verzeichnis-Scan abgebrochen (%s): %s", root, exc)
     return sorted(matches)
 
 
@@ -327,8 +329,9 @@ def discover_uis(project_root: str) -> List[UiLayer]:
                 sub_path = os.path.join(apps_dir, sub)
                 if os.path.isdir(sub_path) and not sub.startswith("."):
                     ui_layers.extend(_scan_directory(sub_path, prefix=sub))
-        except PermissionError:
-            pass
+        except PermissionError as exc:
+            # R12 (C009): apps/-Scan bricht ab, Treffer bis dahin bleiben erhalten.
+            logger.warning("apps/-Scan abgebrochen (%s): %s", apps_dir, exc)
 
     # 3️⃣ packages/ subdirectories scannen
     pkgs_dir = os.path.join(project_root, "packages")
@@ -338,8 +341,9 @@ def discover_uis(project_root: str) -> List[UiLayer]:
                 sub_path = os.path.join(pkgs_dir, sub)
                 if os.path.isdir(sub_path) and not sub.startswith("."):
                     ui_layers.extend(_scan_directory(sub_path, prefix=f"packages/{sub}"))
-        except PermissionError:
-            pass
+        except PermissionError as exc:
+            # R12 (C009): packages/-Scan bricht ab, Treffer bis dahin bleiben erhalten.
+            logger.warning("packages/-Scan abgebrochen (%s): %s", pkgs_dir, exc)
 
     # 4️⃣ Bekannte UI-Subdirs im Root (admin/, storefront/, frontend/)
     known_ui_dirs = ["admin", "storefront", "frontend", "dashboard"]

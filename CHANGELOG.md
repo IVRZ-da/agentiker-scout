@@ -1,5 +1,44 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.41] — 2026-12-06
+
+### Welle 5 — Bug-Hunt Runde 12 (R12-01..03, C009)
+
+**R12-01 (P1) — Auto-Findings gingen bei Schreibfehlern still verloren.**
+Der Security-Hook (`_auto_create_findings_from_security`) hatte einen
+`except Exception: pass` um Finding-Konstruktion und `add_finding`. Ein
+fehlgeschlagener Eintrag verschwand ohne Log und ohne Zähler. Jetzt wird jeder
+verworfene Befund mit Titel und Fehlertyp geloggt, am Ende steht eine
+Sammelwarnung mit der Anzahl. Test: `test_r12_auto_finding_errors.py`.
+
+**R12-02 / R12-03 (P3) — Optionale Anreicherung fiel unsichtbar aus.**
+`bug_hunt_history` (Timeline, git blame) und `bug_hunt_stats` (Risk-Score)
+verschluckten Fehler. Jetzt stehen sie im Ergebnis als `timeline_error`,
+`git_blame_error` bzw. `risk_error`. Fehlt das Feld, ist der Ausfall nicht
+mehr von „kein Wert vorhanden“ zu unterscheiden. Test:
+`test_r12_history_session_errors.py`.
+
+**C009 (28 Stellen) — `except …: pass` im Produktionscode.**
+Jede Stelle ist jetzt einzeln entschieden:
+- Logging, wo ein Fehler Daten oder Ergebnisse still wegfallen lässt:
+  Pattern-Backup (`core/patterns.py`), Pattern-Daten-Import, Session-Löschung
+  und Temp-Reste (`core/persistence.py`), Verzeichnis-Scans in `analysis/`
+  (Walk bricht bei `PermissionError` ab), ungültige Umgebungsvariablen in
+  `research/fetcher.py`.
+- Begründeter Verzicht, wo `pass` der richtige Pfad ist: Directory-fsync und
+  Lock-`close()` (Best-Effort), Cleanup nach `raise` (Originalfehler darf nicht
+  überdeckt werden), optionale Versionsfelder, rmdir nur für leere Verzeichnisse,
+  Nicht-IP-Hostnamen in der SSRF-Prüfung.
+
+Jede verbleibende `pass`-Stelle trägt eine `R12`/`C009`-Begründung im Code.
+
+### Triage der Session 77cb7bc5-290
+
+Der Auto-Scan hatte 1.000 Befunde übernommen, davon 965 aus `tests/` und
+`scripts/` (Fixtures und CLI-Ausgabe) — auf `false_positive` gesetzt. Die
+S023-Treffer (`subprocess.run` ohne `shell=True`) und die S024-MD5-Treffer
+(Dateinamen-/Dedupe-Hash, keine Sicherheitsfunktion) ebenfalls verworfen.
+
 ## [0.6.40] — 2026-12-05
 
 ### Welle 4 — Rest aus Runde 11 (R11-04/07/08/09/12, S2-02, S3-03/07/08/09)

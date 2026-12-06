@@ -497,5 +497,6 @@ class _TechDetector:
                 data = json.loads(content)
                 return data.get("version")
             except (json.JSONDecodeError, KeyError):
+                # R12 (C009): bewusst — Version ist optional, Detektor faellt auf andere Marker zurueck.
                 pass
         return None

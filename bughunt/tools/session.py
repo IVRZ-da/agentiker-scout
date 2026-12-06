@@ -581,7 +581,8 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
             if isinstance(risk_result, dict) and risk_result.get("risk_score") is not None:
                 result["risk_score"] = risk_result["risk_score"]
                 result["risk_level"] = risk_result.get("risk_level", "unknown")
-        except Exception:
-            pass
+        except Exception as exc:
+            # R12-03: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
+            result["risk_error"] = f"{type(exc).__name__}: {exc}"[:200]
 
     return base._ok(result)

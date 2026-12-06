@@ -71,8 +71,9 @@ def _find_page_files(root: str) -> List[str]:
             dirnames[:] = [d for d in dirnames if d != "node_modules" and not d.startswith(".")]
             if "page.tsx" in filenames:
                 matches.append(os.path.relpath(os.path.join(dirpath, "page.tsx"), root))
-    except PermissionError:
-        pass
+    except PermissionError as exc:
+        # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+        logger.warning("Verzeichnis-Scan abgebrochen (%s): %s", root, exc)
     return sorted(matches)
 
 

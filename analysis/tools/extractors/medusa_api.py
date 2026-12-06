@@ -44,8 +44,9 @@ def _find_route_files(root: str) -> List[str]:
             for fn in filenames:
                 if fn == "route.ts" or fn == "route.js":
                     matches.append(os.path.relpath(os.path.join(dirpath, fn), root))
-    except PermissionError:
-        pass
+    except PermissionError as exc:
+        # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+        logger.warning("Verzeichnis-Scan abgebrochen (%s): %s", root, exc)
     return sorted(matches)
 
 

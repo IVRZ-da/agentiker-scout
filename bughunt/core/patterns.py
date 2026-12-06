@@ -84,6 +84,9 @@ def _atomic_write_json(path: Path, data: list) -> None:
         try:
             os.unlink(tmp_name)
         except OSError:
+            # R12 (C009): Aufraeumen nach fehlgeschlagenem Write. Der Originalfehler
+            # wird per ``raise`` weitergereicht und darf nicht von einem
+            # Cleanup-Fehler ueberdeckt werden.
             pass
         raise
 
@@ -342,8 +345,10 @@ def _backup_corrupt_patterns() -> None:
     try:
         backup = CUSTOM_PATTERNS_FILE.with_suffix(".json.bak")
         CUSTOM_PATTERNS_FILE.replace(backup)
-    except OSError:
-        pass
+    except OSError as exc:
+        # R12 (C009): vorher ``pass``. Scheitert das Backup, bleibt die
+        # kaputte Datei liegen und wird ueberschrieben — das muss sichtbar sein.
+        logger.warning("Kaputte Pattern-Datei nicht gesichert (%s): %s", CUSTOM_PATTERNS_FILE, exc)
 
 
 def _load_custom_patterns_raw() -> list[dict]:
@@ -446,8 +451,10 @@ def init_patterns() -> None:
         try:
             from bughunt.data.patterns_data import _ensure_loaded as _pd_load
             _pd_load()
-        except ImportError:
-            pass
+        except ImportError as exc:
+            # R12 (C009): vorher ``pass``. Fehlen die Pattern-Daten, laeuft der
+            # Scan mit leerem Katalog — das muss im Log stehen.
+            logger.warning("Pattern-Daten nicht geladen: %s", exc)
 
     try:
         from scout.bughunt import bughunt_patterns as bp2

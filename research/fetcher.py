@@ -154,12 +154,14 @@ class Fetcher:
             try:
                 self.timeout = float(os.environ.get(ENV_TIMEOUT, DEFAULT_TIMEOUT))
             except ValueError:
-                pass
+                # R12 (C009): ungueltiger Wert wurde still durch den Default ersetzt.
+                logger.warning("%s ungueltig, Default %s verwendet", ENV_TIMEOUT, DEFAULT_TIMEOUT)
         if self.budget == DEFAULT_BUDGET:
             try:
                 self.budget = float(os.environ.get(ENV_BUDGET, DEFAULT_BUDGET))
             except ValueError:
-                pass
+                # R12 (C009): ungueltiger Wert wurde still durch den Default ersetzt.
+                logger.warning("%s ungueltig, Default %s verwendet", ENV_BUDGET, DEFAULT_BUDGET)
 
     # -- oeffentliche API -------------------------------------------------
 

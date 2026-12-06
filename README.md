@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.40-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3611%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.41-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3614%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.40
+**Version:** 0.6.41
 
-**Tests:** 3611 tests
+**Tests:** 3614 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.41] — 2026-12-06
+
+### Welle 5 — Bug-Hunt Runde 12 (R12-01..03, C009)
+
+**R12-01 (P1) — Auto-Findings gingen bei Schreibfehlern still verloren.**
+Der Security-Hook (`_auto_create_findings_from_security`) hatte einen
+`except Exception: pass` um Finding-Konstruktion und `add_finding`. Ein
+fehlgeschlagener Eintrag verschwand ohne Log und ohne Zähler. Jetzt wird jeder
+verworfene Befund mit Titel und Fehlertyp geloggt, am Ende steht eine
+Sammelwarnung mit der Anzahl. Test: `test_r12_auto_finding_errors.py`.
+
+**R12-02 / R12-03 (P3) — Optionale Anreicherung fiel unsichtbar aus.**
+`bug_hunt_history` (Timeline, git blame) und `bug_hunt_stats` (Risk-Score)
+verschluckten Fehler. Jetzt stehen sie im Ergebnis als `timeline_error`,
+`git_blame_error` bzw. `risk_error`. Fehlt das Feld, ist der Ausfall nicht
+mehr von „kein Wert vorhanden“ zu unterscheiden. Test:
+`test_r12_history_session_errors.py`.
+
+
 ## [0.6.40] — 2026-12-05
 
 ### Welle 4 — Rest aus Runde 11 (R11-04/07/08/09/12, S2-02, S3-03/07/08/09)
@@ -192,22 +211,6 @@ bricht mit `SessionUnreadableError` ab (Datei bleibt unverändert).
 durch `setattr`; `"close": ...` in einer Datei überschrieb die Methode. Jetzt
 werden nur Attribute des Session-Objekts gesetzt, unbekannte Schlüssel landen in
 `extra` (und kommen via `to_dict` wieder heraus).
-
-
-## [0.6.38] — 2026-12-05
-
-### Welle 2 — Scan-Wahrheit & Engine (R11-11/13/14, S2-01/03/04, S3-02/04)
-
-**R11-13 (P2) — fehlender Projektpfad endete als „sauberes Ergebnis".**
-`bug_hunt_scan` lief mit einem nicht existierenden Pfad durch beide Engines und
-antwortete `status: ok` + „Keine automatischen Treffer". Jetzt kommt der Fehler
-*„Scan-Pfad existiert nicht — keine Aussage möglich"* (geprüft nach dem Lauf,
-damit die Bewertung am tatsächlichen Ergebnis hängt).
-
-**R11-14 (P3) — `~` blieb unexpandiert in der Session.**
-`start` prüfte mit `expanduser`, speicherte aber das Rohargument; der Scan
-expandiert nicht und lief in `missing_path`. Beide Seiten normalisieren jetzt
-denselben Pfad.
 
 
 <!-- END README_AUTO -->

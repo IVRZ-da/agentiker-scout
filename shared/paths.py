@@ -242,10 +242,12 @@ def _merge_legacy_files(src_root: Path, dst_root: Path) -> int:
         try:
             directory.rmdir()
         except OSError:
+            # R12 (C009): bewusst — nicht-leeres Verzeichnis bleibt (Namenskonflikt, siehe oben).
             pass
     try:
         src_root.rmdir()
     except OSError:
+        # R12 (C009): bewusst — src_root ist nur leer wenn alles umgezogen wurde.
         pass
     return moved
 

@@ -111,11 +111,15 @@ def _atomic_write_json(path: Path, data: Any) -> None:
             finally:
                 os.close(dir_fd)
         except OSError:
+            # R12 (C009): Directory-fsync ist Best-Effort. Die Datei ist per
+            # os.replace bereits geschrieben; ein Fehler hier betrifft nur die
+            # Dauerhaftigkeit nach einem Stromausfall, nicht den Inhalt.
             pass
     except BaseException:
         try:
             os.unlink(tmp_name)
         except OSError:
+            # R12 (C009): Cleanup-Fehler darf den Originalfehler nicht ueberdecken.
             pass
         raise
 
@@ -687,6 +691,8 @@ def _unlink_session_lock(json_path: Path) -> bool:
         try:
             os.close(fd)
         except OSError:
+            # R12 (C009): close() auf dem Lock-Deskriptor — ein Fehler hat hier
+            # keine Auswirkung, der Lock-Status ist bereits entschieden.
             pass
     try:
         lock.unlink()
@@ -720,8 +726,9 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
             try:
                 f.unlink()
                 deleted += 1
-            except OSError:
-                pass
+            except OSError as exc:
+                # R12 (C009): vorher ``pass`` — die Datei blieb ohne Hinweis liegen.
+                logger.warning("Session-Datei nicht geloescht (%s): %s", f.name, exc)
             else:
                 # S1-04: der Lock gehoert zur geloeschten Session.
                 _unlink_session_lock(f)
@@ -732,8 +739,8 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
         try:
             f.unlink()
             deleted += 1
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("Session-Datei nicht geloescht (%s): %s", f.name, exc)
         else:
             _unlink_session_lock(f)
 
@@ -746,8 +753,9 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
             if tmp.stat().st_mtime < stale:
                 tmp.unlink()
                 deleted += 1
-        except OSError:
-            pass
+        except OSError as exc:
+            # R12 (C009): vorher ``pass`` — verwaister mkstemp-Rest blieb ohne Hinweis.
+            logger.warning("Verwaisten Temp-Rest nicht geloescht (%s): %s", tmp.name, exc)
 
     after = len(list(SESSIONS_DIR.glob("*.json")))
     if deleted:

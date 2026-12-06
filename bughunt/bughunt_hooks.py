@@ -276,6 +276,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
         session = core.BugHuntSession(project=path or "/unknown", scope="auto")
         new_auto_session = True
 
+    dropped = 0
     for finding in findings_list[:20]:
         # R11-04: der Scanner meldet ``subprocess.run([...])`` als CRITICAL
         # Command Injection, obwohl ohne shell=True kein Interpreter im Spiel
@@ -300,8 +301,18 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
             # Hunt-Befunden unterscheidbar (Triage per notes-Filter).
             f.notes = "auto: analysis(op=security)"
             session.add_finding(f)
-        except Exception:
-            pass
+        except Exception as exc:
+            # R12-01: vorher ``except Exception: pass`` — ein fehlgeschlagener
+            # Finding-Eintrag verschwand ohne Spur. Jetzt: Log mit Titel und
+            # Fehlertyp, Zaehler fuer den Aufrufer.
+            dropped += 1
+            logger.warning(
+                "auto-finding verworfen (%s): %s — %s",
+                type(exc).__name__, exc, title[:80],
+            )
+
+    if dropped:
+        logger.warning("%d auto-finding(s) bei analysis(op=security) verworfen", dropped)
 
     core.save_session(session)
     if new_auto_session:

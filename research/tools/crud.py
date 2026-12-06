@@ -840,6 +840,7 @@ def _fallback_is_safe_url(url: str) -> bool:
         try:
             return _ip_is_public(ipaddress.ip_address(host))
         except ValueError:
+            # R12 (C009): bewusst — kein IP-Literal, also kein Grund es als oeffentlich zu werten.
             pass
         try:
             infos = socket.getaddrinfo(host, parts.port or 80, proto=socket.IPPROTO_TCP)

@@ -67,8 +67,9 @@ def _find_route_files(root: str) -> List[str]:
                 for fn in filenames:
                     if fn.endswith(".go"):
                         files.append(os.path.join(dirpath, fn))
-        except PermissionError:
-            pass
+        except PermissionError as exc:
+            # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+            logger.warning("Go-Scan abgebrochen: %s", exc)
     # Auch handler.go Dateien in internal/core durchsuchen
     core_dir = os.path.join(root, "internal", "core")
     if _has_dir(core_dir):
@@ -78,8 +79,9 @@ def _find_route_files(root: str) -> List[str]:
                 for fn in filenames:
                     if fn.endswith("handler.go") or fn == "routes.go":
                         files.append(os.path.join(dirpath, fn))
-        except PermissionError:
-            pass
+        except PermissionError as exc:
+            # R12 (C009): Walk bricht ab, Treffer bis dahin bleiben erhalten — sichtbar machen.
+            logger.warning("Go-Scan abgebrochen: %s", exc)
     return files
 
 
