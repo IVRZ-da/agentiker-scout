@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.44-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3660%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.45-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3681%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.44
+**Version:** 0.6.45
 
-**Tests:** 3660 tests
+**Tests:** 3681 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.45] — 2026-12-08
+
+### Welle 2 aus Bug-Hunt Runde 14 — Pattern-Store
+
+**R14-01 (P1) — Abgeleitete Patterns vermehrten sich endlos.** Der Kommentar in
+`_auto_deduce_patterns` behauptete eine Prüfung auf „gleicher name +
+scan_query", im Code fehlte sie; `save_pattern` vergab für jeden Aufruf eine
+neue P00N-ID. Ergebnis im Live-Store: **4009 Einträge, 200 eindeutig**, ein
+Pattern 1262-mal. Jetzt prüft der Hook gegen einen einmal geladenen Index
+(name + scan_query + glob), und `save_pattern` erkennt identischen Inhalt
+selbst (Content-Key) und gibt die bestehende ID zurück.
+
+Einmalige Bereinigung des Live-Stores (`scripts`-frei, einmalig gelaufen):
+**4009 → 227 Einträge**, 3782 Kopien zusammengefasst, `match_count` summiert,
+ältestes `created_at` behalten, Backup unter
+`~/.hermes/patterns/backups/`. Datei 3,0 MB → 0,21 MB.
+
+
 ## [0.6.44] — 2026-12-08
 
 ### Welle 1 aus Bug-Hunt Runde 14 — Scan-Ergebnisehrlichkeit
@@ -189,25 +207,6 @@ umschließt Lesen, Ändern, Schreiben in allen Schreibpfaden.
 **R13-C (P1) — Update erhält Statistik.** `save_pattern` behält `created_at`
 und `match_count` aus dem Altbestand; ein Update überschreibt die Zähler nicht
 mehr mit Defaults.
-
-
-## [0.6.41] — 2026-12-06
-
-### Welle 5 — Bug-Hunt Runde 12 (R12-01..03, C009)
-
-**R12-01 (P1) — Auto-Findings gingen bei Schreibfehlern still verloren.**
-Der Security-Hook (`_auto_create_findings_from_security`) hatte einen
-`except Exception: pass` um Finding-Konstruktion und `add_finding`. Ein
-fehlgeschlagener Eintrag verschwand ohne Log und ohne Zähler. Jetzt wird jeder
-verworfene Befund mit Titel und Fehlertyp geloggt, am Ende steht eine
-Sammelwarnung mit der Anzahl. Test: `test_r12_auto_finding_errors.py`.
-
-**R12-02 / R12-03 (P3) — Optionale Anreicherung fiel unsichtbar aus.**
-`bug_hunt_history` (Timeline, git blame) und `bug_hunt_stats` (Risk-Score)
-verschluckten Fehler. Jetzt stehen sie im Ergebnis als `timeline_error`,
-`git_blame_error` bzw. `risk_error`. Fehlt das Feld, ist der Ausfall nicht
-mehr von „kein Wert vorhanden“ zu unterscheiden. Test:
-`test_r12_history_session_errors.py`.
 
 
 <!-- END README_AUTO -->

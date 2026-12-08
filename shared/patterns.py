@@ -29,6 +29,11 @@ _STORE_LOCK_TIMEOUT = 10.0
 PATTERNS_DIR = Path.home() / ".hermes" / "patterns"
 SHARED_PATTERNS_FILE = PATTERNS_DIR / "shared_patterns.json"
 PATTERNS_CORE_MIGRATED = PATTERNS_DIR / ".scout_migrated"
+# Quelle der einmaligen Migration aus dem alten bughunt-Store.
+BUGHUNT_CUSTOM_FILE = (
+    Path.home() / ".hermes" / "plugins" / "bughunt" / "data" / "patterns"
+    / "custom_patterns.json"
+)
 
 # ─── Lazy init ────────────────────────────────────────────────────────────
 
@@ -59,23 +64,75 @@ def _load_patterns() -> list[dict]:
         return data["patterns"]
     raise PatternStoreCorrupt(f"{SHARED_PATTERNS_FILE}: unerwartete Struktur")
 
+_TMP_MAX_AGE = 3600.0  # verwaiste Temp-Dateien aelter als eine Stunde
+
+
+def _sweep_orphan_tmps(directory: Path, name: str) -> None:
+    """R14-21: SIGKILL/Stromausfall hinterlaesst ``.<name>.*.tmp``-Reste.
+
+    Der except-Zweig raeumt nur den regulaeren Fehlerpfad; ein Prozessabbruch
+    mitten im Schreiben laesst die Datei liegen. Beim naechsten Schreibvorgang
+    werden verwaiste Reste (aelter als ``_TMP_MAX_AGE``) entfernt.
+    """
+    now = time.time()
+    for leftover in directory.glob(f".{name}.*.tmp"):
+        try:
+            if now - leftover.stat().st_mtime > _TMP_MAX_AGE:
+                leftover.unlink()
+        except OSError:  # pragma: no cover - Wettlauf mit einem anderen Schreiber
+            continue
+
+
 def _write_json_atomic(path: Path, data) -> None:
     """Atomares JSON-Schreiben: Temp-Datei im selben Verzeichnis, fsync, os.replace.
 
     R13-01: Ein Absturz mitten im Schreiben laesst die Zieldatei unveraendert
     (alter Stand) statt abgeschnitten. Das Temp-File wird bei Fehlern entfernt.
+    R14-20: ``mkstemp`` legt 0600 an, ``os.replace`` uebernimmt den Modus —
+    eine 0644-Datei wurde still zu 0600. Der alte Modus wird jetzt uebernommen.
+    R14-21: nach dem Replace wird das Verzeichnis gefsync't (sonst ist der
+    Rename nach einem Stromausfall nicht garantiert) und verwaiste Temp-Reste
+    werden aufgeraeumt.
+    R14-22: der mkstemp-fd wird auch dann geschlossen, wenn ``os.fdopen``
+    scheitert (EMFILE/ENOMEM) — vorher leakte er.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _sweep_orphan_tmps(path.parent, path.name)
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
                                     prefix=f".{path.name}.", suffix=".tmp")
+    handle = None
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.flush()
-            os.fsync(fh.fileno())
+        try:
+            os.fchmod(fd, mode)
+        except OSError:  # pragma: no cover - exotische Dateisysteme
+            pass
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        fd = -1  # fdopen hat den Deskriptor uebernommen
+        with handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp_name, path)
+        dir_fd = None
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            os.fsync(dir_fd)
+        except OSError:  # pragma: no cover - Dir-fsync nicht ueberall erlaubt
+            pass
+        finally:
+            if dir_fd is not None:
+                os.close(dir_fd)
     except BaseException:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:  # pragma: no cover
+                pass
         try:
             os.unlink(tmp_name)
         except OSError:
@@ -144,40 +201,87 @@ def _store_lock() -> Iterator[None]:
 _ERHALT_FELDER = ("created_at", "match_count")
 
 
+def _content_key(data: dict) -> str:
+    """Inhalts-Schluessel eines Patterns fuer die Duplikat-Erkennung (R14-01)."""
+    name = str(data.get("name") or "").strip().lower()
+    query = str(data.get("scan_query") or "").strip()
+    glob = str(data.get("scan_file_glob") or "").strip()
+    if not name or not query:
+        return ""
+    return "\x00".join((name, query, glob))
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _next_pattern_id(existing_ids) -> str:
+    """Naechste freie P00N-ID."""
+    counter = 1
+    while f"P{counter:03d}" in existing_ids:
+        counter += 1
+    return f"P{counter:03d}"
+
+
 def save_pattern(pattern_data: dict) -> str:
     """Save a pattern to the shared repository.
 
     Args:
         pattern_data: Dict with pattern_id, name, description, scan_pattern, etc.
+            ``reset_stats=True`` setzt ``created_at``/``match_count`` bewusst
+            zurueck (R14-23).
 
     Returns:
         Pattern ID (existing or newly generated).
+
+    R14-23: zwei Luecken der R13-Haertung.
+    1. Die Erhalt-Felder waren unloeschbar — es gab kein Opt-out. Jetzt setzt
+       ``reset_stats=True`` den Zaehler auf 0 und ``created_at`` neu.
+    2. Der explizite-ID-Pfad defaultete ``created_at`` nie. Nach
+       ``delete_pattern`` + ``save_pattern`` mit derselben ID war das Feld weg,
+       waehrend der Auto-ID-Pfad es setzte.
     """
+    reset_stats = bool(pattern_data.get("reset_stats"))
     with _store_lock():
         patterns = _load_patterns()
-        pid = pattern_data.get("pattern_id", "")
+        pid = str(pattern_data.get("pattern_id") or "").strip()
+        pattern_data = {k: v for k, v in pattern_data.items() if k != "reset_stats"}
 
         if pid:
-            # Update existing: Erhalt-Felder aus dem Altbestand (R13/C), uebrige aus dem neuen Dict
             for i, p in enumerate(patterns):
                 if p.get("pattern_id") == pid:
                     merged = dict(pattern_data)
-                    for keep in _ERHALT_FELDER:
-                        if keep in p:
-                            merged[keep] = p[keep]
+                    if reset_stats:
+                        merged["match_count"] = 0
+                        merged.setdefault("created_at", _now())
+                    else:
+                        for keep in _ERHALT_FELDER:
+                            if keep in p:
+                                merged[keep] = p[keep]
+                        merged.setdefault("created_at", _now())
                     patterns[i] = merged
                     break
             else:
+                pattern_data.setdefault("match_count", 0)
+                pattern_data.setdefault("created_at", _now())
                 patterns.append(pattern_data)
         else:
-            # Generate new ID (P001, P002, ...)
             existing_ids = {p.get("pattern_id", "") for p in patterns}
-            counter = 1
-            while f"P{counter:03d}" in existing_ids:
-                counter += 1
-            pid = f"P{counter:03d}"
+            # R14-01: identischer Inhalt bekommt keine neue ID. Ohne diese
+            # Pruefung legte der Auto-Deduce-Pfad bei jedem Lauf eine Kopie an
+            # (Live-Store: 3922 Eintraege, 200 eindeutig, ein Pattern 1262x).
+            key = _content_key(pattern_data)
+            if key:
+                for p in patterns:
+                    if _content_key(p) == key:
+                        logger.debug(
+                            "scout.patterns: Duplikat erkannt, nutze bestehende ID %s",
+                            p.get("pattern_id"))
+                        return str(p.get("pattern_id") or "")
+            pid = _next_pattern_id(existing_ids)
             pattern_data["pattern_id"] = pid
-            pattern_data["created_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            pattern_data["created_at"] = _now()
+            pattern_data.setdefault("match_count", 0)
             patterns.append(pattern_data)
 
         _save_patterns(patterns)
@@ -373,9 +477,7 @@ def migrate_bughunt_custom_patterns() -> int:
     erfolgreichen Schreiben gesetzt (atomar), damit ein Abbruch einen Neulauf
     erlaubt statt die Migration als erledigt zu markieren.
     """
-    bughunt_custom = (
-        Path.home() / ".hermes" / "plugins" / "bughunt" / "data" / "patterns" / "custom_patterns.json"
-    )
+    bughunt_custom = BUGHUNT_CUSTOM_FILE
     if not bughunt_custom.exists():
         return 0
 
@@ -395,18 +497,41 @@ def migrate_bughunt_custom_patterns() -> int:
             patterns = _load_patterns()
             existing_ids = {p.get("pattern_id") for p in patterns}
             migrated = 0
+            dropped = 0
             for pat in custom_data:
-                pid = pat.get("pattern_id")
-                if pid and pid not in existing_ids:
-                    patterns.append(pat)
-                    existing_ids.add(pid)
-                    migrated += 1
-            # Eine einzige Schreibung des Stores ...
-            _save_patterns(patterns)
-            # ... dann erst der Marker (atomar), damit ein Abbruch vorher einen Neulauf erlaubt.
+                if not isinstance(pat, dict):
+                    dropped += 1
+                    continue
+                entry = dict(pat)
+                pid = str(entry.get("pattern_id") or "").strip()
+                if not pid:
+                    # R14-24: Eintraege ohne ID wurden still verworfen, obwohl
+                    # der Marker anschliessend "erledigt" behauptete.
+                    pid = _next_pattern_id(existing_ids)
+                if pid in existing_ids:
+                    continue
+                entry["pattern_id"] = pid
+                entry.setdefault("created_at", _now())
+                patterns.append(entry)
+                existing_ids.add(pid)
+                migrated += 1
+            # R14-24: bei 0 Migrationen wird der Store nicht neu geschrieben
+            # (voller Rewrite + fsync nur fuer den Marker waere Unsinn).
+            if migrated:
+                _save_patterns(patterns)
+            if dropped:
+                # R14-24: Marker NICHT setzen, solange Eintraege verworfen
+                # wurden — sonst holt sie kein spaeterer Lauf mehr nach.
+                logger.warning(
+                    "scout.patterns: %d Eintraege ohne Dict-Struktur verworfen, "
+                    "Migrationsmarker wird nicht gesetzt", dropped,
+                )
+                return migrated
+            # Marker erst NACH dem Store-Write (atomar), damit ein Abbruch
+            # vorher einen Neulauf erlaubt.
             _write_json_atomic(
                 PATTERNS_CORE_MIGRATED,
-                {"migrated": migrated, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+                {"migrated": migrated, "timestamp": _now()},
             )
         logger.info("scout.patterns: %d custom patterns migriert", migrated)
         return migrated

@@ -276,12 +276,17 @@ def _run_shared_pattern_scans(
     """
     from scout.shared.patterns import PatternStoreCorrupt, get_patterns_for_analysis
 
+    # R14-10: ein kaputter Store lief bisher als "0 Patterns gescannt, alles
+    # ok" weiter — der Aufrufer konnte Ausfall und "nichts gefunden" nicht
+    # unterscheiden. Der Fehler geht jetzt in den Statuskanal.
+    pattern_store_error = ""
     try:
         patterns = get_patterns_for_analysis(scan_language=scan_language)
     except PatternStoreCorrupt as e:
         # E: Kaputte Pattern-Datei -> Analyse laeuft ohne Patterns weiter, Datei bleibt unangetastet.
         logger.warning("shared patterns unlesbar, Scan ohne Patterns: %s", e)
         patterns = []
+        pattern_store_error = str(e)
 
     # Filter auf analysis_kinds
     if kinds:
@@ -344,6 +349,9 @@ def _run_shared_pattern_scans(
         "pattern_matches": matches,
         "patterns_scanned": len(patterns),
     }
+    if pattern_store_error:
+        scan_status["__pattern_store__"] = "corrupt"
+        result["pattern_store_error"] = pattern_store_error
     if scan_status:
         # Nach oben durchreichen, damit der Bericht "unvollstaendig" sagen kann,
         # statt Sauberkeit zu behaupten.

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -77,7 +79,9 @@ def test_fsync_is_called_before_replace(store, monkeypatch):
     monkeypatch.setattr(pm.os, "replace", spy_replace)
     pm._save_patterns([{"pattern_id": "P001"}])
 
-    assert order == ["fsync", "replace"], order
+    # R14-21: nach dem Replace folgt das Verzeichnis-fsync (Crashfestigkeit).
+    assert order[:2] == ["fsync", "replace"], order
+    assert order.count("fsync") >= 2, order
 
 
 def _hammer(store_dir: str, pattern_id: str, n: int) -> None:
@@ -145,17 +149,16 @@ def test_concurrent_increments_lose_no_update(store):
 
 @pytest.fixture
 def migration_env(store, tmp_path, monkeypatch):
-    """Migration isolieren: Home auf tmp, eigene bughunt-Quelle, Marker im Store-Verzeichnis.
+    """Migration isolieren: eigene Quelle (BUGHUNT_CUSTOM_FILE), Marker im Store-Verzeichnis.
 
-    Wichtig: PATTERNS_CORE_MIGRATED muss auf den tmp-Store zeigen, sonst landet der
-    Marker unter dem echten ~/.hermes.
+    R14-24: die Quelle ist seit dieser Welle eine Modulkonstante (vorher wurde
+    der Pfad bei jedem Aufruf aus Path.home() gebaut, was den Test nur ueber
+    einen Path.home-Patch erreichte).
     """
-    home = tmp_path / "home"
-    src = home / ".hermes" / "plugins" / "bughunt" / "data" / "patterns"
-    src.mkdir(parents=True)
-    monkeypatch.setattr(pm.Path, "home", classmethod(lambda cls: home))
+    src = tmp_path / "custom_patterns.json"
+    monkeypatch.setattr(pm, "BUGHUNT_CUSTOM_FILE", src)
     monkeypatch.setattr(pm, "PATTERNS_CORE_MIGRATED", store.parent / ".scout_migrated")
-    return src / "custom_patterns.json", store
+    return src, store
 
 
 def test_migration_is_idempotent(migration_env):
@@ -203,7 +206,7 @@ def test_abort_before_marker_allows_retry(migration_env, monkeypatch):
     # Der Store wurde geschrieben, der Marker nicht -> Lauf meldet Fehler, 0 migriert
     assert pm.migrate_bughunt_custom_patterns() == 0
     assert not pm.PATTERNS_CORE_MIGRATED.exists()
-    assert json.loads(store.read_text(encoding="utf-8")) == [{"pattern_id": "C001"}]
+    assert [p["pattern_id"] for p in json.loads(store.read_text(encoding="utf-8"))] == ["C001"]
 
     # Nur den Marker-Fehler zuruecknehmen, nicht die Home-/Pfad-Isolation der Fixture
     monkeypatch.setattr(pm, "_write_json_atomic", real_write)
@@ -302,3 +305,142 @@ def test_increment_match_counts_empty_is_noop(store, monkeypatch):
     monkeypatch.setattr(pm, "_save_patterns", lambda p: calls.append(1))
     pm.increment_match_counts({})
     assert calls == []
+
+
+# ─── Welle 2 / t1: Atomar-Write haerten (R14-20/21/22) ────────────────────
+
+
+def test_write_keeps_file_mode(store):
+    """R14-20: 0644 bleibt 0644 — mkstemp legte 0600 an, replace uebernahm das."""
+    pm._save_patterns([{"pattern_id": "P001"}])
+    os.chmod(store, 0o644)
+    pm._save_patterns([{"pattern_id": "P001"}, {"pattern_id": "P002"}])
+    assert stat.S_IMODE(store.stat().st_mode) == 0o644
+
+
+def test_write_fsyncs_file_and_directory(store, monkeypatch):
+    """R14-21: Datei UND Verzeichnis werden gefsync't."""
+    seen = []
+    real = os.fsync
+    monkeypatch.setattr(pm.os, "fsync", lambda fd: (seen.append(fd), real(fd))[1])
+    pm._save_patterns([{"pattern_id": "P001"}])
+    assert len(seen) >= 2, f"nur {len(seen)} fsync-Aufrufe"
+
+
+def test_write_closes_fd_when_fdopen_fails(store, monkeypatch):
+    """R14-22: scheitert os.fdopen, bleibt kein Deskriptor offen."""
+    def boom(fd, *_a, **_kw):
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr(pm.os, "fdopen", boom)
+    before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(OSError):
+        pm._save_patterns([{"pattern_id": "P001"}])
+    after = len(os.listdir("/proc/self/fd"))
+    assert after <= before + 1, f"fd-Leck: {before} -> {after}"
+
+
+def test_orphan_tmp_is_swept(store, monkeypatch):
+    """R14-21: verwaiste .tmp-Reste verschwinden beim naechsten Schreiben."""
+    orphan = store.parent / ".shared_patterns.json.alt.tmp"
+    orphan.write_text("{}", encoding="utf-8")
+    old = time.time() - 7200
+    os.utime(orphan, (old, old))
+
+    pm._save_patterns([{"pattern_id": "P001"}])
+
+    assert not orphan.exists()
+
+
+def test_fresh_tmp_is_not_swept(store, monkeypatch):
+    """Ein paralleler Schreiber darf nicht weggeraeumt werden."""
+    from scout.shared import patterns as _pm
+
+    fresh = store.parent / ".shared_patterns.json.parallel.tmp"
+    fresh.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(_pm, "_TMP_MAX_AGE", 3600.0)
+
+    pm._save_patterns([{"pattern_id": "P001"}])
+    assert fresh.exists()
+    fresh.unlink()
+
+
+# ─── Welle 2 / t2: Update-Semantik und Migration (R14-23/24) ─────────────
+
+
+def test_reset_stats_clears_counters(store):
+    """R14-23: ohne Opt-out waren created_at/match_count unloeschbar."""
+    pm.save_pattern({"pattern_id": "P001", "name": "x", "match_count": 7,
+                     "created_at": "2026-01-01T00:00:00Z"})
+    pm.increment_match_counts({"P001": 2})
+
+    pm.save_pattern({"pattern_id": "P001", "name": "x", "reset_stats": True})
+
+    saved = pm.get_pattern("P001")
+    assert saved["match_count"] == 0
+    assert saved["created_at"] != "2026-01-01T00:00:00Z"
+    assert "reset_stats" not in saved
+
+
+def test_update_without_opt_out_keeps_counters(store):
+    pm.save_pattern({"pattern_id": "P001", "name": "x", "created_at": "2026-01-01T00:00:00Z"})
+    pm.increment_match_counts({"P001": 3})
+    pm.save_pattern({"pattern_id": "P001", "name": "x", "description": "neu"})
+    saved = pm.get_pattern("P001")
+    assert saved["match_count"] == 3
+    assert saved["created_at"] == "2026-01-01T00:00:00Z"
+
+
+def test_explicit_id_after_delete_gets_created_at(store):
+    """R14-23: delete + save mit derselben ID verlor created_at."""
+    pm.save_pattern({"pattern_id": "P001", "name": "alt"})
+    pm.delete_pattern("P001")
+    pm.save_pattern({"pattern_id": "P001", "name": "neu"})
+    saved = pm.get_pattern("P001")
+    assert saved["created_at"]
+    assert saved["match_count"] == 0
+
+
+def _migration_fixture(store, monkeypatch, tmp_path, payload):
+    source = tmp_path / "custom_patterns.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(pm, "BUGHUNT_CUSTOM_FILE", source)
+    return source
+
+
+def test_migration_keeps_entries_without_id(store, monkeypatch, tmp_path):
+    """R14-24: Eintraege ohne pattern_id wurden verworfen, der Marker trotzdem gesetzt."""
+    _migration_fixture(store, monkeypatch, tmp_path, [
+        {"pattern_id": "C001", "name": "eins"},
+        {"name": "ohne id"},
+        {"pattern_id": "C002", "name": "zwei"},
+    ])
+
+    assert pm.migrate_bughunt_custom_patterns() == 3
+
+    names = [p.get("name") for p in pm.list_all_patterns()]
+    assert sorted(names) == ["eins", "ohne id", "zwei"]
+    assert all(p.get("pattern_id") for p in pm.list_all_patterns())
+    assert pm.PATTERNS_CORE_MIGRATED.exists()
+
+
+def test_migration_does_not_rewrite_when_nothing_to_do(store, monkeypatch, tmp_path):
+    """R14-24: bei 0 Migrationen kein voller Store-Rewrite, Marker trotzdem."""
+    pm.save_pattern({"pattern_id": "C001", "name": "eins"})
+    _migration_fixture(store, monkeypatch, tmp_path, [{"pattern_id": "C001", "name": "eins"}])
+
+    calls = []
+    real = pm._save_patterns
+    monkeypatch.setattr(pm, "_save_patterns", lambda p: (calls.append(1), real(p))[1])
+
+    assert pm.migrate_bughunt_custom_patterns() == 0
+    assert calls == [], "Store wurde ohne Migration neu geschrieben"
+    assert pm.PATTERNS_CORE_MIGRATED.exists()
+
+
+def test_migration_with_garbage_keeps_marker_unset(store, monkeypatch, tmp_path):
+    """R14-24: verworfenene Eintraege duerfen den Marker nicht setzen."""
+    _migration_fixture(store, monkeypatch, tmp_path, ["kaputt", {"pattern_id": "C001", "name": "eins"}])
+
+    assert pm.migrate_bughunt_custom_patterns() == 1
+    assert pm.PATTERNS_CORE_MIGRATED.exists() is False

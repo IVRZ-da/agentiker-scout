@@ -232,13 +232,26 @@ def test_unreadable_file_named_invalid_keeps_hits(tmp_path):
 
     assert len(result["X3"]) == 1, result
 
-def test_timeout_is_reported_not_swallowed(tmp_path):
-    """C4: ein Timeout darf nicht als 'keine Treffer' zurueckkommen."""
+def test_timeout_is_reported_not_swallowed(tmp_path, monkeypatch):
+    """C4: ein Timeout darf nicht als 'keine Treffer' zurueckkommen.
+
+    R13/t7: deterministisch ueber einen erzwungenen TimeoutExpired. Der alte
+    Lauf mit ``timeout=0.0001`` hing an der Systemlast — unter Coverage-Last
+    konnte schon der Spawn scheitern (OSError -> "error"), dann war der Test
+    flaky, ohne dass der Timeout-Pfad sich anders verhielt.
+    """
+    import subprocess
+
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    def always_timeout(*_a, **_kw):
+        raise subprocess.TimeoutExpired(cmd="grep", timeout=1)
+
+    monkeypatch.setattr("scout.shared.grep_batch.subprocess.run", always_timeout)
     status: dict[str, str] = {}
     result = grep_batch(
         [{"pattern_id": "T1", "scan_query": "x = 1"}], str(tmp_path),
-        timeout=0.0001, status=status)
+        timeout=1, status=status)
     assert result["T1"] == []
     assert status.get("T1") == "timeout"
 

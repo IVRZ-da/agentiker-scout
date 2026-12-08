@@ -575,6 +575,29 @@ def _deduce_category_from_severity(severity: str) -> str:
     return "other"
 
 
+def _pattern_key(name, scan_query, scan_file_glob) -> str:
+    """Vergleichsschluessel fuer abgeleitete Patterns (R14-01)."""
+    return "\x00".join((
+        str(name or "").strip().lower(),
+        str(scan_query or "").strip(),
+        str(scan_file_glob or "").strip(),
+    ))
+
+
+def _pattern_content_keys() -> set[str]:
+    """Alle vorhandenen Pattern-Keys — einmal geladen, nicht pro Finding."""
+    from scout.shared.patterns import list_all_patterns
+
+    try:
+        patterns = list_all_patterns()
+    except Exception:  # noqa: BLE001 - Dedupe darf den Hook nicht kippen
+        return set()
+    return {
+        _pattern_key(p.get("name"), p.get("scan_query"), p.get("scan_file_glob"))
+        for p in patterns
+    }
+
+
 def _auto_deduce_patterns(session) -> List[str]:
     """Analysiert alle Findings einer Session und deduziert Shared Patterns.
 
@@ -593,6 +616,10 @@ def _auto_deduce_patterns(session) -> List[str]:
     from scout.shared.patterns import save_pattern
 
     created_patterns = []
+    # R14-01: der Kommentar weiter unten versprach eine Dedupe-Pruefung, die
+    # im Code fehlte — jeder Abschluss schrieb weitere Kopien in denselben
+    # Store (3922 Eintraege, 200 eindeutig). Der Index wird einmal geladen.
+    known_keys = _pattern_content_keys()
 
     for f in session.findings:
         if not isinstance(f, dict):
@@ -640,7 +667,6 @@ def _auto_deduce_patterns(session) -> List[str]:
             final_severity = "P1"
 
         try:
-            # Prüfen ob Pattern bereits existiert (gleicher name + scan_query)
             pattern_data = {
                 "name": title or deduced_name,
                 "category": category or deduced_name[:30],
@@ -660,7 +686,12 @@ def _auto_deduce_patterns(session) -> List[str]:
                 "source_project": source_project,
                 "source_finding_id": f.get("id", "") if isinstance(f, dict) else "",
             }
+            # Prüfen, ob das Pattern schon existiert (name + scan_query + glob).
+            key = _pattern_key(pattern_data["name"], scan_query, scan_file_glob)
+            if key in known_keys:
+                continue
             pid = save_pattern(pattern_data)
+            known_keys.add(key)
             created_patterns.append(pid)
         except ValueError as e:
             import logging

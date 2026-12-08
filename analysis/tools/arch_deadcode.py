@@ -11,6 +11,7 @@ Importiert Basis-Funktionen aus tools/base.py und Schemas aus tools/schemas.py.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import Any, Dict
@@ -209,9 +210,18 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
             if shared.get("pattern_matches"):
                 report["findings"]["shared_patterns"] = shared["pattern_matches"]
                 report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
+            # R14-10: auch ohne Treffer den Umfang nennen — sonst sieht ein
+            # Ausfall (0 Patterns) wie "nichts gefunden" aus.
+            if "patterns_scanned" in shared:
                 report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
+            if shared.get("incomplete"):
+                report["summary"]["degraded"] = True
+                report["summary"]["pattern_scan_status"] = shared.get("scan_status") or {}
+            if shared.get("pattern_store_error"):
+                report["summary"]["pattern_store_error"] = shared["pattern_store_error"]
         except Exception as e:
             logger.debug("shared pattern scan skipped: %s", e)
+            report["summary"]["pattern_scan_error"] = str(e)
 
     # 3. Code Duplicates
     if "all" in kinds or "code-quality" in kinds:
@@ -252,7 +262,13 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
     # R9-09: Resultat der Bruecke steht im Report (auch das Scheitern).
     report.setdefault("integrations", {})["bughunt"] = _json_safe_integration(bridge)
 
-    return fmt_ok(report)
+    out = fmt_ok(report)
+    # R14-10: ein Ausfall des Pattern-Stores ist kein sauberes "ok".
+    if report["summary"].get("pattern_store_error") and isinstance(out, str):
+        data = json.loads(out)
+        data["status"] = "partial"
+        return json.dumps(data, ensure_ascii=False)
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,54 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.45] — 2026-12-08
+
+### Welle 2 aus Bug-Hunt Runde 14 — Pattern-Store
+
+**R14-01 (P1) — Abgeleitete Patterns vermehrten sich endlos.** Der Kommentar in
+`_auto_deduce_patterns` behauptete eine Prüfung auf „gleicher name +
+scan_query", im Code fehlte sie; `save_pattern` vergab für jeden Aufruf eine
+neue P00N-ID. Ergebnis im Live-Store: **4009 Einträge, 200 eindeutig**, ein
+Pattern 1262-mal. Jetzt prüft der Hook gegen einen einmal geladenen Index
+(name + scan_query + glob), und `save_pattern` erkennt identischen Inhalt
+selbst (Content-Key) und gibt die bestehende ID zurück.
+
+Einmalige Bereinigung des Live-Stores (`scripts`-frei, einmalig gelaufen):
+**4009 → 227 Einträge**, 3782 Kopien zusammengefasst, `match_count` summiert,
+ältestes `created_at` behalten, Backup unter
+`~/.hermes/patterns/backups/`. Datei 3,0 MB → 0,21 MB.
+
+**R14-10 (P2) — Kaputter Store endete als „ok mit 0 Patterns".** Der
+`except PatternStoreCorrupt`-Zweig setzte `patterns = []` und lief weiter.
+Ausfall und „nichts gefunden" waren nicht unterscheidbar. Jetzt:
+`scan_status["__pattern_store__"] = "corrupt"`, `incomplete: true`,
+`pattern_store_error`; `analysis_deadcode` meldet `status: partial` und nennt
+`patterns_scanned` auch ohne Treffer.
+
+**R14-20/21/22 (P3) — Atomar-Write gehärtet.** Der Dateimodus wird übernommen
+(`fchmod`, vorher machte `mkstemp` aus 0644 still 0600); nach `os.replace`
+folgt ein Verzeichnis-fsync (Crashfestigkeit); der `mkstemp`-fd wird auch dann
+geschlossen, wenn `os.fdopen` scheitert (EMFILE-Leck); verwaiste
+`.<store>.*.tmp`-Reste älter als eine Stunde werden beim nächsten Schreiben
+entfernt.
+
+**R14-23 (P3) — Update-Semantik vollständig.** `reset_stats=True` setzt
+`created_at`/`match_count` bewusst zurück (vorher war das über die Public API
+unmöglich); der explizite-ID-Pfad setzt `created_at` jetzt ebenfalls — nach
+`delete_pattern` + `save_pattern` mit derselben ID war es vorher verloren.
+
+**R14-24 (P3) — Migration schreibt nicht mehr ins Leere.** Bei 0 Migrationen
+entfällt der volle Store-Rewrite; Einträge ohne `pattern_id` bekommen eine
+generierte ID statt still verworfen zu werden; der Marker wird nicht gesetzt,
+solange Einträge verworfen wurden.
+
+**R14-25 (P3) — Tote Re-Exports entfernt.** `CPP_DETECTOR`, `JAVA_DETECTOR`,
+`RUBY_DETECTOR` waren in `shared/framework_detector.py` importiert, standen
+nicht in `__all__` und hatten keinen Konsumenten; `# ruff: noqa: F401` verdeckte
+das.
+
+Tests: `test_pattern_dedupe.py` (6), `test_pattern_store_signal.py` (4), fünf
+neue Fälle in `test_patterns_atomic.py`.
+
 ## [0.6.44] — 2026-12-08
 
 ### Welle 1 aus Bug-Hunt Runde 14 — Scan-Ergebnisehrlichkeit
