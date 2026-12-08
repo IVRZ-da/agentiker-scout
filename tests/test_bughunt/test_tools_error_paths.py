@@ -1560,7 +1560,8 @@ class TestBugHuntScanWithFindings:
             "patterns": ["S001"],
             "frameworks": ["react"],
         }))
-        assert result["status"] == "ok"
+        # Ohne code_intel-Host meldet der Scan ehrlich "partial" (R14-05).
+        assert result["status"] in ("ok", "partial")
 
     def test_scan_auto_add_disabled(self, monkeypatch):
         """Scan mit auto_add_findings=False."""

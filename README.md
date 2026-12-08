@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.43-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3647%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.44-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3660%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.43
+**Version:** 0.6.44
 
-**Tests:** 3647 tests
+**Tests:** 3660 tests
 
 **Tools (51):**
 
@@ -156,6 +156,21 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.44] — 2026-12-08
+
+### Welle 1 aus Bug-Hunt Runde 14 — Scan-Ergebnisehrlichkeit
+
+Sechs P1-Befunde der Runde 14, alle aus dem Statuskanal des Scans. Das Werkzeug
+meldete Ergebnisse, die es nicht hatte.
+
+**R14-06 (P1) — Scan schrieb in geschlossene Sessions.** `bug_hunt_scan` mit
+`auto_add_findings=true` rief `_add_auto_findings` direkt und umging damit den
+Closed-Guard, den `bug_hunt_finding` seit R9-28 hat. Befunde landeten in einer
+Session, die der Report nicht mehr zählt. Jetzt derselbe Vertrag; reine
+Lese-Scans (`auto_add_findings=false`) bleiben auf geschlossenen Sessions
+erlaubt.
+
+
 ## [0.6.43] — 2026-12-08
 
 Hinweis: 0.6.42 wurde nie veröffentlicht — die Nummer war verplant, die Welle
@@ -193,23 +208,6 @@ verschluckten Fehler. Jetzt stehen sie im Ergebnis als `timeline_error`,
 `git_blame_error` bzw. `risk_error`. Fehlt das Feld, ist der Ausfall nicht
 mehr von „kein Wert vorhanden“ zu unterscheiden. Test:
 `test_r12_history_session_errors.py`.
-
-
-## [0.6.40] — 2026-12-05
-
-### Welle 4 — Rest aus Runde 11 (R11-04/07/08/09/12, S2-02, S3-03/07/08/09)
-
-**R11-09 (P3) — `analysis(op=inspect)` auf ein Verzeichnis inspizierte nur
-`__init__.py`.** `code_symbols` kennt genau eine Datei; der Handler gab das
-Verzeichnis weiter und meldete 24 Symbole aus der ersten Datei, ohne Hinweis.
-Jetzt werden bis zu 50 Quelldateien gesammelt und die Symbole mit Herkunft
-aggregiert (Cap 200, `symbols_truncated`); die Datei-Layer entfallen sichtbar
-mit `scope: "directory"` und einer `note`.
-
-**R11-04 (P3) — `subprocess.run([...])` wurde als CRITICAL Command Injection
-gemeldet.** Der Auto-Finding-Hook prüft jetzt die Fundstelle: Nur `shell=True`
-oder eine String-Konkatenation zählen; eine Liste ohne Shell bleibt liegen.
-Ohne lesbare Fundstelle bleibt der Befund stehen (im Zweifel nicht verwerfen).
 
 
 <!-- END README_AUTO -->

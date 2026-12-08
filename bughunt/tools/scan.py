@@ -151,6 +151,10 @@ def _pattern_matches_frameworks(pat, fw_list: list) -> bool:
     return any(fw in fw_list for fw in pat.frameworks)
 
 
+# R14-04: Rang fuer die Cap-Reihenfolge — P0 vor Testrauschen.
+_SEVERITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "INFO": 4}
+
+
 def _add_auto_findings(session, scan_result: dict, core,
                        max_findings: int = MAX_AUTO_FINDINGS) -> tuple[list, int]:
     """Fügt automatische Findings zur Session hinzu.
@@ -171,6 +175,9 @@ def _add_auto_findings(session, scan_result: dict, core,
     added = []
     duplicates = 0
     created_count = 0
+    dropped = 0
+    dropped_sev: dict[str, int] = {}
+    dropped_patterns: set[str] = set()
     # R7-17: bekannte Eintraege (Session + bereits gepruefte Kandidaten), damit
     # auch Kandidaten hinter dem Cap als Dublette statt als "abgeschnitten"
     # klassifiziert werden.
@@ -179,7 +186,12 @@ def _add_auto_findings(session, scan_result: dict, core,
         from scout.bughunt.core.model import is_same_finding
     except ImportError:  # pragma: no cover — importlib-Fallback
         is_same_finding = None
-    for f_data in (scan_result.get("auto_findings") or []):
+    # R14-04: der Cap lief in Kandidatenreihenfolge — Testrauschen (C011)
+    # verdrangte P0 aus Patterns, die spaeter im Preset stehen. Jetzt zuerst
+    # die schweren Kandidaten.
+    candidates = list(scan_result.get("auto_findings") or [])
+    candidates.sort(key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 9))
+    for f_data in candidates:
         raw_severity = f_data.get("severity", "")
         severity = _capped_severity(raw_severity, f_data.get("file", ""))
         description = f_data.get("description", "")
@@ -216,6 +228,9 @@ def _add_auto_findings(session, scan_result: dict, core,
             # R7-17: trotzdem als bekannt merken, damit ein spaeterer Zwilling
             # als Dublette und nicht als abgeschnitten gilt.
             known.append(f.to_dict())
+            dropped += 1
+            dropped_sev[severity] = dropped_sev.get(severity, 0) + 1
+            dropped_patterns.add(str(f_data.get("pattern_id") or "?"))
             continue
         fid, created = session.add_finding_unique(f)
         added.append(fid)          # Versuche — der Report rechnet Dubletten heraus
@@ -226,6 +241,13 @@ def _add_auto_findings(session, scan_result: dict, core,
             duplicates += 1
     if added:
         core.save_session(session)
+    # R14-03: was der Cap weglies, wird nach Severity und Pattern benannt —
+    # vorher nannte findings_truncated nur eine Zahl.
+    scan_result["cap_dropped"] = {
+        "count": dropped,
+        "by_severity": dropped_sev,
+        "patterns": sorted(dropped_patterns),
+    }
     return added, duplicates
 
 
@@ -262,6 +284,12 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # R4-04/R5-18/R5-38: was der Cap weggelassen hat, wird benannt statt
         # verschwiegen — und nur der Cap, nicht "auto_add war aus".
         "findings_truncated": truncated,
+        "findings_truncated_by_severity": (
+            (scan_result.get("cap_dropped") or {}).get("by_severity") or {}
+        ),
+        "findings_truncated_patterns": (
+            (scan_result.get("cap_dropped") or {}).get("patterns") or []
+        ),
         "auto_findings_not_stored": not_stored,
         "auto_findings": list(scan_result["auto_findings"])[:20],
         # R11/S2-04: die Antwort listet hoechstens 20 Kandidaten, die Summary
@@ -274,7 +302,9 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # R4-19: Statuskanal durchreichen. `incomplete` ist die Kurzfassung
         # fuer Aufrufer, die die Details nicht auswerten wollen.
         "scan_status": scan_result.get("scan_status") or {},
-        "incomplete": bool(scan_result.get("scan_status")),
+        # R14-16: ein Cap, der 18.618 von 19.118 Treffern verwirft, ist
+        # unvollstaendig — vorher kam `incomplete` nur aus scan_status.
+        "incomplete": bool(scan_result.get("scan_status")) or truncated > 0,
         "summary": summary,
         "instruction": (
             f"Automatische Scans: {created} Findings erfasst"
@@ -334,6 +364,16 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     if not scan_path:
         return base._err("Scan-Pfad ist leer (weder path noch session.project gesetzt)")
     auto_add = args.get("auto_add_findings", True)
+    # R14-06: derselbe Vertrag wie bug_hunt_finding — in eine geschlossene
+    # Session schreibt kein Scan. Vorher umging auto_add_findings=true den
+    # Guard und legte Findings in einer Session ab, die der Report ignoriert.
+    if auto_add and str(getattr(session, "status", "open")) != "open":
+        return base._err(
+            f"Session {session_id} ist geschlossen "
+            f"(seit {getattr(session, 'closed_at', None) or 'unbekannt'}). "
+            "Automatische Findings brauchen eine offene Session: "
+            "bughunt(op='start', project=...)."
+        )
     fw_list = args.get("frameworks", [])
 
     # Patterns auflösen (Preset + Framework-Filter)
@@ -360,6 +400,16 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # als "status: ok / keine Treffer" — ein Ausfall sah wie ein sauberes
     # Ergebnis aus. Die Pruefung steht nach dem Lauf, damit sie das tatsaechliche
     # Ergebnis bewertet (und nicht jeden gemockten Test pfadvalidierend macht).
+    # R14-07: eine Datei als Projektpfad lief durch und meldete
+    # "keine Treffer" — die Patterns matchen Globs auf Baeume, das war eine
+    # falsche Sauberkeitsaussage. allow_file=true bleibt expliziter Opt-in.
+    if (os.path.exists(scan_path) and not os.path.isdir(scan_path)
+            and not args.get("allow_file")):
+        return base._err(
+            f"Scan-Pfad ist eine Datei, erwartet wird ein Projektverzeichnis: "
+            f"{scan_path}. Pattern-Globs matchen Verzeichnisbaeume; fuer eine "
+            "einzelne Datei allow_file=true setzen."
+        )
     if not os.path.exists(scan_path) and not (scan_result.get("auto_findings") or []):
         return base._err(
             f"Scan-Pfad existiert nicht: {scan_path} — keine Aussage möglich. "
@@ -375,6 +425,13 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     session.scan_count = _int_or_zero(session.scan_count) + 1
     core.save_session(session)
 
+    # R14-03: Severity EINMAL zentral deckeln. Vorher baute die Summary ihre
+    # Zahlen aus den Roh-Severities, waehrend _add_auto_findings erst beim
+    # Speichern deckelte — eine Antwort nannte 41 P0, die Session hatte 2.
+    for candidate in (scan_result.get("auto_findings") or []):
+        candidate["severity"] = _capped_severity(
+            candidate.get("severity", ""), candidate.get("file", ""))
+
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(
         session_id, pattern_ids, resolved, added_findings,
@@ -383,7 +440,21 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     )
     # R4-13: der Bestand der Session steht getrennt von "in diesem Lauf neu".
     result["auto_findings_in_session"] = len(session.findings)
-    return base._ok(result)
+    # R14-07: effektiver Pfad + Herkunft, damit ein stiller Fallback auf
+    # session.project nachvollziehbar ist.
+    result["scan_path"] = scan_path
+    result["scan_path_source"] = (
+        "arg" if str(args.get("path") or "").strip() else "session_project")
+    out = base._ok(result)
+    # R14-16: `status: partial` macht die Unvollstaendigkeit fuer Aufrufer
+    # sichtbar, die nur auf `status == "ok"` pruefen.
+    if result.get("incomplete") and isinstance(out, str):
+        import json as _json
+
+        data = _json.loads(out)
+        data["status"] = "partial"
+        return _json.dumps(data, ensure_ascii=False)
+    return out
 
 
 def bug_hunt_verify(args: dict, **kwargs) -> str:

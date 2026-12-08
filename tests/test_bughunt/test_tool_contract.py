@@ -110,7 +110,8 @@ def test_scan_accepts_preset_without_patterns(core, tmp_path):
         "auto_add_findings": False,
     })
 
-    assert result["status"] == "ok", result
+    # Ohne code_intel-Host meldet der Scan ehrlich "partial" (R14-05).
+    assert result["status"] in ("ok", "partial"), result
     assert "Pflichtparameter" not in json.dumps(result)
 
 
@@ -151,7 +152,8 @@ def test_dispatcher_accepts_preset_without_patterns(core, tmp_path):
         "path": str(tmp_path), "auto_add_findings": False,
     }))
 
-    assert result["status"] == "ok", result
+    # Ohne code_intel-Host meldet der Scan ehrlich "partial" (R14-05).
+    assert result["status"] in ("ok", "partial"), result
     assert "Pflichtparameter" not in json.dumps(result)
 
 

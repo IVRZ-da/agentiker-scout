@@ -1,5 +1,53 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.44] — 2026-12-08
+
+### Welle 1 aus Bug-Hunt Runde 14 — Scan-Ergebnisehrlichkeit
+
+Sechs P1-Befunde der Runde 14, alle aus dem Statuskanal des Scans. Das Werkzeug
+meldete Ergebnisse, die es nicht hatte.
+
+**R14-06 (P1) — Scan schrieb in geschlossene Sessions.** `bug_hunt_scan` mit
+`auto_add_findings=true` rief `_add_auto_findings` direkt und umging damit den
+Closed-Guard, den `bug_hunt_finding` seit R9-28 hat. Befunde landeten in einer
+Session, die der Report nicht mehr zählt. Jetzt derselbe Vertrag; reine
+Lese-Scans (`auto_add_findings=false`) bleiben auf geschlossenen Sessions
+erlaubt.
+
+**R14-07 (P1) — Eine Datei als Scan-Pfad galt als „sauber“.** Der Pfad wurde
+nur auf `exists` geprüft; Pattern-Globs matchen auf Verzeichnisbäume, der
+Datei-Scan lieferte also 0 Treffer und `status=ok`. Jetzt Fehler mit Hinweis;
+`allow_file=true` bleibt als expliziter Opt-in. Zusätzlich stehen `scan_path`
+und `scan_path_source` (`arg`/`session_project`) im Ergebnis — der stille
+Fallback auf `session.project` war vorher unsichtbar.
+
+**R14-16 (P1) — `incomplete: false` bei 18.618 verworfenen Treffern.**
+`incomplete` kam ausschließlich aus `scan_status`; der 500er-Cap tauchte dort
+nie auf. Jetzt zählt Truncation mit, und der Handler meldet `status: partial`
+statt `ok`.
+
+**R14-05 (P1) — Übersprungene code_intel-Scans waren nur Prosa.** Fehlte
+`code_search`/`code_review` (oder lief ein Timeout), stand das als Notiz in
+`scan_notes`, nicht im Statuskanal — die Antwort behauptete Vollständigkeit.
+Jetzt `scan_status[pattern_id] = "skipped:<tool_status>"`.
+
+**R14-03 (P1) — Summary zählte andere Severities als die Session.** Die
+Summary baute ihre Zahlen aus den Roh-Severities des Runners, gedeckelt wurde
+erst beim Speichern: eine Antwort nannte 41 P0, die Session hatte 2. Jetzt wird
+die Severity einmal zentral gedeckelt, bevor Summary und Speicherung sie sehen.
+
+**R14-04 (P1) — Der 500er-Cap war severity-blind.** Er lief in
+Kandidatenreihenfolge; 6211 `assert`-Treffer aus `tests/` fraßen die Slots,
+P0-Befunde aus späteren Patterns fielen komplett weg (12 P0, darunter 7 in
+`.githooks/pre-commit`). Jetzt werden die Kandidaten nach Severity sortiert,
+bevor gecappt wird — und `findings_truncated_by_severity` /
+`findings_truncated_patterns` benennen, was verloren ging.
+
+Tests: `test_scan_closed_guard.py`, `test_scan_incomplete.py`,
+`test_scan_severity_cap.py` (13 Fälle). Zwei Preset-Vertragstests akzeptieren
+`partial` — im Testprozess ohne code_intel-Host ist der Scan tatsächlich
+unvollständig.
+
 ## [0.6.43] — 2026-12-08
 
 Hinweis: 0.6.42 wurde nie veröffentlicht — die Nummer war verplant, die Welle

@@ -494,7 +494,10 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
                     f"ℹ️ {pattern_id} ({name}): Keine Treffer ({scan_type})"
                 )
             else:
-                # 🔴 F2: Tool nicht verfügbar — kein Abbruch, nur Hinweis
+                # 🔴 F2: Tool nicht verfügbar — kein Abbruch, nur Hinweis.
+                # R14-05: zusaetzlich in den Statuskanal, sonst meldet die
+                # Antwort `incomplete: false`, obwohl das Pattern nie lief.
+                scan_status[pattern_id] = f"skipped:{tool_status}"
                 scan_notes.append(
                     f"⚠️ {pattern_id} ({name}): {tool_status} — Scan übersprungen"
                 )
