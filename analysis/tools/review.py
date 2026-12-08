@@ -4,12 +4,13 @@ Composite aus code_review_assistant + code_security_scan + code_diff_analysis.
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 from scout._fmt import fmt_err, fmt_ok
 
-from .base import _parallel_dispatch, _validate_and_resolve_path
+from .base import _count_completed, _parallel_dispatch, _validate_and_resolve_path
 
 logger = logging.getLogger("analysis")
 
@@ -48,6 +49,12 @@ def analysis_review_tool(args: dict, **kwargs) -> str:
         })
 
     ctx = _parallel_dispatch(review_calls)
+    # R15-03: Totalausfall erkennen. Ohne die Zaehlung war ein reiner
+    # *_error-Kontext nicht von echten Null-Sektionen zu unterscheiden, und
+    # das Tool meldete "0 Dateien | +0 -0, Security: 0 Findings" als Erfolg.
+    completed = _count_completed(ctx)
+    result["sections_completed"] = completed
+    result["degraded"] = completed == 0
 
     # Nur relevante Metriken extrahieren
     diff_data = ctx.get("diff_analysis", {})
@@ -61,8 +68,11 @@ def analysis_review_tool(args: dict, **kwargs) -> str:
                          diff_data.get("summary", {}).get("deletions", 0)),
         }
 
-    sec_data = ctx.get("security_scan", {})
-    if isinstance(sec_data, dict):
+    # R15-09: ohne include_security wurde die Sektion nie angefordert — eine
+    # Aussage "Security: 0 Findings" ist dann erfunden. Leere Trefferlisten
+    # zaehlen ebenfalls nicht als Befund.
+    sec_data = ctx.get("security_scan", {}) if include_security else {}
+    if isinstance(sec_data, dict) and sec_data and "security_scan_error" not in ctx:
         findings = sec_data.get("findings", [])
         result["sections"]["security"] = {
             "total_findings": len(findings) if isinstance(findings, list) else 0,
@@ -81,5 +91,16 @@ def analysis_review_tool(args: dict, **kwargs) -> str:
     if sec:
         parts.append(f"  Security: {sec.get('total_findings', 0)} Findings")
     result["summary"] = "\n".join(parts)
+
+    # R15-03: kein "ok" fuer einen Lauf, in dem keine Sektion geantwortet hat.
+    if completed == 0:
+        data = json.loads(fmt_ok(result))
+        data["status"] = "error"
+        data["ok"] = False
+        data["degraded"] = True
+        data["message"] = (
+            "analysis_review: keine Sektion lieferbar (code_intel nicht verfuegbar?)"
+        )
+        return json.dumps(data, ensure_ascii=False)
 
     return fmt_ok(result)

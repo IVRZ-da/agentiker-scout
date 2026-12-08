@@ -1,10 +1,13 @@
 """Bug-Hunt Scan Tools — Scan, Verify, Fix + internal helpers."""
 
+import logging
 import os
 import time
 from pathlib import Path
 
 from . import base  # noqa: F401
+
+logger = logging.getLogger(__name__)
 
 try:  # R5-16: dieselbe Normalisierung wie beim Laden (Altbestand: "5")
     from ..core.persistence import _int_or_zero
@@ -197,6 +200,29 @@ def _looks_like_command_injection(finding: dict) -> bool:
     return rule.startswith("S023") or "COMMAND INJECTION" in title or "SHELL" in rule
 
 
+def _final_severity(candidate: dict) -> tuple[str, str]:
+    """Endgueltige Severity eines Kandidaten — Fixture-Deckel und Gegenprobe.
+
+    R15-05: Severity wurde an zwei Stellen berechnet; die Gegenprobe wirkte nur
+    im gespeicherten Finding, Antwort und Summary lasen die Roh-Severity. Beide
+    Senken (``_add_auto_findings`` und der zentrale Deckel in ``bug_hunt_scan``)
+    rufen jetzt diese Funktion. Rueckgabe: (severity, grund) mit
+    grund in {"fixture", "gegenprobe", ""}.
+    """
+    raw = candidate.get("severity", "")
+    severity = _capped_severity(raw, candidate.get("file", ""))
+    reason = "fixture" if severity != raw else ""
+    if _looks_like_command_injection(candidate):
+        try:
+            from scout.bughunt.bughunt_hooks import _verify_command_injection
+            if not _verify_command_injection(candidate):
+                severity = "P3"
+                reason = "gegenprobe"
+        except ImportError:  # pragma: no cover — importlib-Pfad
+            pass
+    return severity, reason
+
+
 def _add_auto_findings(session, scan_result: dict, core,
                        max_findings: int = MAX_AUTO_FINDINGS) -> tuple[list, int]:
     """Fügt automatische Findings zur Session hinzu.
@@ -249,22 +275,20 @@ def _add_auto_findings(session, scan_result: dict, core,
         if _is_fixture_file(f_data.get("file", "")):
             fixture_findings += 1
         raw_severity = f_data.get("severity", "")
-        severity = _capped_severity(raw_severity, f_data.get("file", ""))
+        severity, cap_reason = _final_severity(f_data)
+        # R15-05: die finale Severity zurueck in den Kandidaten, damit Antwort,
+        # Summary und Session dieselbe Zahl nennen.
+        f_data["severity"] = severity
+        f_data["severity_reason"] = cap_reason
         description = f_data.get("description", "")
-        # R14-13: die R11-04-Gegenprobe lief nur im analysis-Hook. Ein
-        # S023-Treffer aus dem Preset-Scan wurde ungeprueft als P0 gespeichert,
-        # auch wenn das Muster in einem Kommentar oder String stand.
-        if _looks_like_command_injection(f_data):
-            try:
-                from scout.bughunt.bughunt_hooks import _verify_command_injection
-                if not _verify_command_injection(f_data):
-                    severity = "P3"
-                    description = (
-                        f"{description} (Gegenprobe: kein shell=True im Code)"
-                    ).strip()
-            except ImportError:  # pragma: no cover — importlib-Pfad
-                pass
-        if severity != raw_severity:
+        # R15-18: nur der Grund, der tatsaechlich gegriffen hat, kommt in den
+        # Text — vorher stand bei einem Gegenprobe-Fund zusaetzlich
+        # "Fixture-Pfad", obwohl die Datei in src/ lag.
+        if cap_reason == "gegenprobe":
+            description = (
+                f"{description} (Gegenprobe: kein shell=True im Code)"
+            ).strip()
+        elif cap_reason == "fixture":
             description = (
                 f"{description} (Fixture-Pfad: Severity {raw_severity} -> {severity})"
             ).strip()
@@ -472,6 +496,9 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         timeout = int(args.get("timeout") or _DEFAULT_SCAN_TIMEOUT)
     except (TypeError, ValueError):
         return base._err("timeout muss eine ganze Zahl sein")
+    # R15-08: das Schema deckelt nur im Dispatcher; ein direkter Aufruf mit
+    # timeout=1e9 liess subprocess mit OverflowError sterben.
+    timeout = max(1, min(300, timeout))
     try:
         max_files = int(args.get("max_files") or _DEFAULT_MAX_FILES)
     except (TypeError, ValueError):
@@ -488,7 +515,15 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         )
 
     pattern_dicts = [p.to_dict() if hasattr(p, 'to_dict') else p.__dict__ for p in resolved]
-    scan_result = runner.batch_grep_scans(pattern_dicts, scan_path, timeout=timeout)
+    # R15-01: der Runner darf das Werkzeug nicht mit einer Ausnahme verlassen.
+    # Ein Fehler dort heisst "Scan unvollstaendig", nicht "kein Ergebnis".
+    try:
+        scan_result = runner.batch_grep_scans(pattern_dicts, scan_path, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 — Werkzeuggrenze
+        logger.warning("batch_grep_scans fehlgeschlagen: %s", exc, exc_info=True)
+        return base._err(
+            f"Scan-Lauf abgebrochen: {type(exc).__name__}: {exc}"
+        )
 
     # R11-13: ein nicht existierender Pfad lief durch beide Engines und endete
     # als "status: ok / keine Treffer" — ein Ausfall sah wie ein sauberes
@@ -523,8 +558,8 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # Zahlen aus den Roh-Severities, waehrend _add_auto_findings erst beim
     # Speichern deckelte — eine Antwort nannte 41 P0, die Session hatte 2.
     for candidate in (scan_result.get("auto_findings") or []):
-        candidate["severity"] = _capped_severity(
-            candidate.get("severity", ""), candidate.get("file", ""))
+        # R15-05: derselbe Weg wie beim Speichern (Fixture + Gegenprobe).
+        candidate["severity"], candidate["severity_reason"] = _final_severity(candidate)
 
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(

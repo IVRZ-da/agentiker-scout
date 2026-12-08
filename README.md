@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.47-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3747%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.48-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3759%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.47
+**Version:** 0.6.48
 
-**Tests:** 3747 tests
+**Tests:** 3759 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.48] — 2026-12-08
+
+### Welle 1 aus Bug-Hunt Runde 15 — Scan-Absturz, Gegenprobe, Ausfallsignale
+
+**R15-01 (P1) — Abbruch durch das Gesamtbudget ließ den Scan abstürzen.** Der
+Budget-Zweig im Chunk-Loop kehrte mit nacktem `return` zurück; `grep_batch`
+lieferte `None`, `batch_grep_scans` rief `.get()` darauf und `bug_hunt_scan`
+endete mit `AttributeError`. Jetzt kehrt die Funktion regulär mit `results`
+zurück; zusätzlich fängt der Handler eine Runner-Ausnahme als Fehlerantwort
+statt als Ausnahme.
+
+**R15-07 (P2) — Abgebrochene Patterns galten als „keine Treffer".** Nach dem
+Budget-Ende bekamen die restlichen Glob-Gruppen und die ERE-Sonderfälle nie
+einen Status, der Runner meldete sie als sauber. Jetzt werden alle nicht
+gelaufenen Patterns auf `timeout` gesetzt (über `_set_status`, das einen
+stärkeren Status nicht überschreibt).
+
+
 ## [0.6.47] — 2026-12-08
 
 ### Welle 4 aus Bug-Hunt Runde 14 — Scan-Rauschen und Hooks
@@ -191,24 +209,6 @@ während inspect/architecture/deadcode dieselbe Eingabe ablehnten. Neu:
 stand das nur in `sections[*_error]` und im verschachtelten
 `summary.degraded`. Jetzt `status: error`, `ok: false`, `degraded: true` auf
 der Top-Ebene plus `message`.
-
-
-## [0.6.45] — 2026-12-08
-
-### Welle 2 aus Bug-Hunt Runde 14 — Pattern-Store
-
-**R14-01 (P1) — Abgeleitete Patterns vermehrten sich endlos.** Der Kommentar in
-`_auto_deduce_patterns` behauptete eine Prüfung auf „gleicher name +
-scan_query", im Code fehlte sie; `save_pattern` vergab für jeden Aufruf eine
-neue P00N-ID. Ergebnis im Live-Store: **4009 Einträge, 200 eindeutig**, ein
-Pattern 1262-mal. Jetzt prüft der Hook gegen einen einmal geladenen Index
-(name + scan_query + glob), und `save_pattern` erkennt identischen Inhalt
-selbst (Content-Key) und gibt die bestehende ID zurück.
-
-Einmalige Bereinigung des Live-Stores (`scripts`-frei, einmalig gelaufen):
-**4009 → 227 Einträge**, 3782 Kopien zusammengefasst, `match_count` summiert,
-ältestes `created_at` behalten, Backup unter
-`~/.hermes/patterns/backups/`. Datei 3,0 MB → 0,21 MB.
 
 
 <!-- END README_AUTO -->

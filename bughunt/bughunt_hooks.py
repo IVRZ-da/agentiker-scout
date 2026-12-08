@@ -353,17 +353,43 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
 
 
 def _strip_code_comment(line: str) -> str:
-    """Schneidet einen Zeilenkommentar ab (``#`` / ``//``), ohne Strings zu parsen.
+    """Schneidet einen Zeilenkommentar ab, ohne String-Literale zu zerlegen.
 
-    Reicht fuer die Gegenprobe: ein Befund, der nur in Prosa beschrieben wird,
-    soll sich nicht selbst bestaetigen (R14-13).
+    Zustandsmaschine ueber ``'``, ``"`` und Backtick mit Backslash-Escapes:
+    ``#`` und ``//`` zaehlen nur ausserhalb von Strings, und ``//`` nach einem
+    Doppelpunkt ist Teil einer URL, kein Kommentar.
+
+    R15-04: der erste Fassung schnitt am rohen Text. Ein ``//`` in
+    ``f"curl http://{host}/api"`` oder ein ``#`` in ``--grep=#{issue}`` lag
+    damit VOR dem echten ``shell=True`` derselben Zeile — die Gegenprobe
+    verwarf einen echten Command-Injection-Fund und deckelte P0 auf P3.
     """
-    cut = len(line)
-    for marker in ("#", "//"):
-        idx = line.find(marker)
-        if idx != -1:
-            cut = min(cut, idx)
-    return line[:cut]
+    quote = None
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if ch == "\\" and quote != "`":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            continue
+        if ch == "#":
+            return line[:i]
+        if ch == "/" and i + 1 < n and line[i + 1] == "/":
+            if i > 0 and line[i - 1] == ":":
+                i += 2
+                continue
+            return line[:i]
+        i += 1
+    return line
 
 
 def _verify_command_injection(finding: dict) -> bool:

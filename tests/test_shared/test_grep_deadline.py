@@ -46,3 +46,26 @@ def test_normal_run_still_works(tmp_path):
     )
     assert result["T1"], result
     assert status.get("T1") in (None, "")
+
+
+def test_budget_exhausted_returns_dict_and_status_for_all(monkeypatch, tmp_path):
+    """R15-01/R15-07: bei erschoepftem Budget kommt ein Dict zurueck.
+
+    Vorher verliess der Chunk-Pfad die Funktion mit ``return`` — der Runner
+    rief ``.get()`` auf None (AttributeError) und Patterns ohne Status wurden
+    als "Keine Treffer" gemeldet.
+    """
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.js").write_text("let y = 1;\n", encoding="utf-8")
+
+    monkeypatch.setattr(gb, "_TOTAL_BUDGET_FACTOR", 0)
+    status: dict[str, str] = {}
+    result = gb.grep_batch(
+        [{"pattern_id": "T1", "scan_query": "x", "scan_file_glob": "*.py"},
+         {"pattern_id": "T2", "scan_query": "y", "scan_file_glob": "*.js"}],
+        str(tmp_path), timeout=1, status=status,
+    )
+
+    assert isinstance(result, dict), "Rueckgabe muss ein dict sein, nicht None"
+    assert set(status) == {"T1", "T2"}
+    assert all(v == "timeout" for v in status.values())

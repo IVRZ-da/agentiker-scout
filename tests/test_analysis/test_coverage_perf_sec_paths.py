@@ -77,8 +77,8 @@ class TestPerformanceHotspots:
         with patch(f"{MOD}._parallel_dispatch", return_value=sections):
             data = json.loads(analysis_performance_tool({"path": str(project)}))
 
-        # keine hot_paths => kein findings-Block
-        assert "findings" not in data
+        # R15-13: der findings-Key gehoert zum Vertrag — ohne Hotspots leer.
+        assert data["findings"] == {}
 
     def test_complexity_as_non_dict_cannot_crash(self, project: Path) -> None:
         sections = {"complexity": "kein dict", "hot_paths": "auch kein dict"}
@@ -101,7 +101,10 @@ class TestPerformanceHotspots:
         ):
             data = json.loads(analysis_performance_tool({"path": str(project)}))
 
-        assert data["status"] == "ok"
+        # R15-02: ein geworfener Dispatch ist ein Ausfall, kein "ok".
+        assert data["status"] == "error"
+        assert data["ok"] is False
+        assert data["degraded"] is True
         assert data["summary"]["error"] == "dispatch kaputt"
 
     def test_inlay_hints_only_for_files(self, tmp_path: Path) -> None:

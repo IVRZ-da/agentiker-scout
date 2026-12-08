@@ -1,5 +1,62 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.48] — 2026-12-08
+
+### Welle 1 aus Bug-Hunt Runde 15 — Scan-Absturz, Gegenprobe, Ausfallsignale
+
+**R15-01 (P1) — Abbruch durch das Gesamtbudget ließ den Scan abstürzen.** Der
+Budget-Zweig im Chunk-Loop kehrte mit nacktem `return` zurück; `grep_batch`
+lieferte `None`, `batch_grep_scans` rief `.get()` darauf und `bug_hunt_scan`
+endete mit `AttributeError`. Jetzt kehrt die Funktion regulär mit `results`
+zurück; zusätzlich fängt der Handler eine Runner-Ausnahme als Fehlerantwort
+statt als Ausnahme.
+
+**R15-07 (P2) — Abgebrochene Patterns galten als „keine Treffer".** Nach dem
+Budget-Ende bekamen die restlichen Glob-Gruppen und die ERE-Sonderfälle nie
+einen Status, der Runner meldete sie als sauber. Jetzt werden alle nicht
+gelaufenen Patterns auf `timeout` gesetzt (über `_set_status`, das einen
+stärkeren Status nicht überschreibt).
+
+**R15-04 (P2) — `_strip_code_comment` zerlegte echtes `shell=True`.** Der
+Schnitt am rohen Text kannte keine String-Literale: `//` in einer URL oder `#`
+in `--grep=#{issue}` lag vor dem `shell=True` derselben Zeile, die Gegenprobe
+verwarf einen echten Command-Injection-Fund und deckelte P0 auf P3. Jetzt eine
+Zustandsmaschine über `'`, `"` und Backtick mit Escapes; `://` gilt nicht als
+Kommentar.
+
+**R15-05 (P2) — Antwort nannte P0, die Session speicherte P3.** Die Severity
+wurde an zwei Stellen berechnet; die Gegenprobe wirkte nur im gespeicherten
+Finding. Beide Senken rufen jetzt `_final_severity()`, das Kandidat, Antwort,
+Summary und Session auf dieselbe Zahl bringt.
+
+**R15-18 (P3) — falsche Begründung im Triage-Text.** Ein Gegenprobe-Fund trug
+zusätzlich „(Fixture-Pfad: Severity P0 -> P3)", obwohl er in `src/` lag. Der
+Grund (`fixture` / `gegenprobe`) wird jetzt getrennt geführt.
+
+**R15-02 (P1) — `analysis_performance` meldete „ok", wenn der Dispatch warf.**
+`sections_completed`/`degraded` entstanden erst im Erfolgszweig; im `except`
+fehlten sie, `None == 0` war False und `fmt_ok` lief durch. Jetzt werden die
+Ausfallwerte vor dem `try` gesetzt.
+
+**R15-03 (P1) — `analysis_review` meldete „0 Dateien | +0 -0" als Erfolg.** Ein
+`*_error`-Kontext war von echten Null-Sektionen nicht zu unterscheiden. Jetzt
+zählt `_count_completed`, das Ergebnis trägt `sections_completed`/`degraded`,
+und ein Lauf ohne Sektion endet mit `status: error`.
+
+**R15-06 (P2) — `analysis_security` meldete „0 Vulnerabilities" bei kaputtem
+Pattern-Store.** Die Signale aus R14-10 (`pattern_store_error`, `incomplete`)
+wurden verworfen. Jetzt stehen sie im `summary` und der Lauf endet als
+`status: partial` mit `degraded: true` — dieselbe Form wie `arch_deadcode`.
+
+**R15-09 (P3) — `include_security=false` erfand „Security: 0 Findings".** Die
+Sektion wird nur noch gesetzt, wenn sie angefordert wurde und Daten hat.
+
+**R15-13 (P3) — `findings`-Key fehlte ohne Hotspots.** Der Vertrag gilt jetzt in
+jedem Pfad (`report.setdefault("findings", {})`).
+
+**R15-08 (P3) — `timeout` ungedeckelt.** `timeout=1e9` ließ `subprocess` mit
+`OverflowError` sterben; der Handler klemmt jetzt auf 1…300.
+
 ## [0.6.47] — 2026-12-08
 
 ### Welle 4 aus Bug-Hunt Runde 14 — Scan-Rauschen und Hooks

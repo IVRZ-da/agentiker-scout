@@ -83,6 +83,11 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     path = resolved_path
 
     report: Dict[str, Any] = {"path": path, "sections": {}, "summary": {}}
+    # R15-02: die Ausfallwerte VOR dem try setzen. Vorher entstanden sie erst
+    # im Erfolgszweig — warf der Dispatch, lieferte .get() None, `None == 0`
+    # war False und fmt_ok meldete "ok" fuer einen Totalausfall.
+    report["summary"]["sections_completed"] = 0
+    report["summary"]["degraded"] = True
 
     try:
         # R11-02: code_complexity verlangt bei einem Verzeichnis
@@ -127,6 +132,10 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     except Exception as e:
         logger.warning("performance analysis error: %s", e)
         report["summary"]["error"] = str(e)
+
+    # R15-13: der Key gehoert zum Vertrag, nicht nur zum Erfolgsfall mit
+    # Hotspots — Aufrufer lesen data["findings"] unbedingt.
+    report.setdefault("findings", {})
 
     # D-11: persist war hier ein No-Op (verworfener args.get-Aufruf). Schema
     # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
@@ -232,10 +241,16 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                     path=path,
                     kinds=["security"],
                 )
+                # R15-06: ein kaputter Pattern-Store ist kein "0 Vulnerabilities".
+                # Die Signale von R14-10 wurden hier verworfen.
+                for _key in ("pattern_store_error", "incomplete", "scan_status"):
+                    if shared.get(_key):
+                        report["summary"][_key] = shared[_key]
+                if shared.get("patterns_scanned") is not None:
+                    report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
                 if shared.get("pattern_matches"):
                     report["findings"]["shared_patterns"] = shared["pattern_matches"]
                     report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
-                    report["summary"]["patterns_scanned"] = shared["patterns_scanned"]
             except Exception as e:
                 logger.debug("shared pattern scan skipped: %s", e)
 
@@ -271,6 +286,18 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
             "path": path,
             "finding_count": report["summary"].get("vulnerabilities_found", 0),
         })
+
+    # R15-06: Degradierung sichtbar machen — dieselbe Form wie arch_deadcode.
+    # Ohne Store-Signal sah ein korrupter Store wie "0 Vulnerabilities" aus.
+    if report["summary"].get("pattern_store_error") or report["summary"].get("incomplete"):
+        data = json.loads(fmt_ok(report))
+        data["status"] = "partial"
+        data["degraded"] = True
+        data["message"] = (
+            "analysis_security: Pattern-Store nicht lesbar — "
+            "Vulnerability-Zahl unvollstaendig"
+        )
+        return json.dumps(data, ensure_ascii=False)
 
     return fmt_ok(report)
 

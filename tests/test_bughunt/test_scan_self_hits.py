@@ -56,3 +56,27 @@ def test_scan_path_recognises_command_injection():
     assert _looks_like_command_injection({"pattern_id": "S023"})
     assert _looks_like_command_injection({"title": "P0 Command Injection"})
     assert not _looks_like_command_injection({"pattern_id": "C011", "title": "assert"})
+
+
+def test_url_in_string_does_not_swallow_shell_true(tmp_path):
+    """R15-04: ``//`` in einer URL ist kein Kommentar."""
+    path = _write(tmp_path, (
+        "import subprocess\n"
+        'subprocess.run([f"curl http://{host}/api"], shell=True)\n'
+    ))
+    assert _verify_command_injection({"rule": "S023", "file": path, "line": 2}) is True
+
+
+def test_hash_in_string_does_not_swallow_shell_true(tmp_path):
+    """R15-04: ``#`` innerhalb eines String-Literals ist kein Kommentar."""
+    path = _write(tmp_path, (
+        "import subprocess\n"
+        'subprocess.run([f"git log --grep=#{issue}"], shell=True)\n'
+    ))
+    assert _verify_command_injection({"rule": "S023", "file": path, "line": 2}) is True
+
+
+def test_strip_keeps_strings_intact():
+    assert _strip_code_comment('f"http://{h}"') == 'f"http://{h}"'
+    assert _strip_code_comment("x = 1  # shell=True").strip() == "x = 1"
+    assert _strip_code_comment('const u = "a://b"; // c') == 'const u = "a://b"; '

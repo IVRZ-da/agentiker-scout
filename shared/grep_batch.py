@@ -879,7 +879,14 @@ def grep_batch(
         # wegwerfen (genau der R4-18-Fehler).
         _assign_single(lines, pattern, root)
 
+    # R15-01/R15-07: bei erschoepftem Gesamtbudget darf die Funktion nicht
+    # mitten im Lauf zurueckkehren (das lieferte None und der Runner starb mit
+    # AttributeError). Stattdessen: alle noch offenen Patterns als "timeout"
+    # markieren, Schleifen regulaer verlassen, ``results`` zurueckgeben.
+    budget_exhausted = False
     for pairs, group in by_glob.items():
+        if budget_exhausted:
+            break
         # Reihenfolge beim Kommando wieder herstellen.
         flags = tuple(item for pair in pairs for item in pair)
         for chunk in _chunks(group):
@@ -903,7 +910,8 @@ def grep_batch(
             if budget == 0:
                 for _p in chunk:
                     _set_status(status, _p["pattern_id"], "timeout")
-                return
+                budget_exhausted = True
+                break
             lines, reason = _run_grep(cmd, budget, [p["scan_query"] for p in chunk])
             # M2 (0.6.33): die Luecke gilt je Pattern, nicht fuer den ganzen
             # Chunk — ein Pattern mit fremdem Glob kann die unlesbare Datei
@@ -950,9 +958,18 @@ def grep_batch(
                     outside=outside)
 
     # R4-18: die ERE-Sonderfaelle, jeweils allein.
-    for pattern in singles:
-        flags = tuple(build_include_flags(pattern.get("scan_file_glob", "")))
-        _run_single(pattern, flags, glob_root)
+    if not budget_exhausted:
+        for pattern in singles:
+            flags = tuple(build_include_flags(pattern.get("scan_file_glob", "")))
+            _run_single(pattern, flags, glob_root)
+    else:
+        # R15-07: was nie lief, bekommt einen Status — sonst meldet der Runner
+        # es als "Keine Treffer". _set_status ueberschreibt nichts Staerkeres.
+        for group in by_glob.values():
+            for pattern in group:
+                _set_status(status, pattern["pattern_id"], "timeout")
+        for pattern in singles:
+            _set_status(status, pattern["pattern_id"], "timeout")
 
     # Netz (0.6.20): grep hat Zeilen geliefert, der Glob-Filter hat alle
     # verworfen. Das ist kein "nichts gefunden", sondern ein Verdacht.
