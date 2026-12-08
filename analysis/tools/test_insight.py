@@ -20,7 +20,7 @@ def analysis_test_insight_tool(args: dict, **kwargs) -> str:
     symbol = args.get("symbol", "")
     generate = args.get("generate", False)
 
-    path_error, resolved_path = _validate_and_resolve_path(path)
+    path_error, resolved_path = _validate_and_resolve_path(path, require_exists=True)
     if path_error:
         return fmt_err(f"{path_error} (path: {path})")
     path = resolved_path

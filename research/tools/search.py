@@ -437,7 +437,13 @@ def research_status(args: dict, **kwargs) -> str:
 
     return fmt_research_status({
         "research_id": research_id,
-        "status": "not_found",
+        # R14-32: `status: not_found` war ein drittes Vokabular neben ok/error.
+        # Ein Aufrufer, der auf "ok" prueft, wertete es als Fehler, einer der
+        # auf "error" prueft, als Erfolg. Jetzt error + code.
+        "status": "error",
+        "code": "not_found",
+        "record_status": "not_found",
+        "ok": False,
         "message": f"Keine Recherche mit ID '{research_id}' gefunden.",
     })
 

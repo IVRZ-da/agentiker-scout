@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.45-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3681%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.46-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3721%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.45
+**Version:** 0.6.46
 
-**Tests:** 3681 tests
+**Tests:** 3721 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.46] — 2026-12-08
+
+### Welle 3 aus Bug-Hunt Runde 14 — analysis/research-Verträge
+
+**R14-08 (P1) — Sechs analysis-Ops erfanden Kennzahlen für fehlende Pfade.**
+`_validate_path` prüfte nie `os.path.exists`; performance, security,
+pattern_discover, dependency_risk, review und test_insight antworteten auf
+`/nonexistent/xyz` mit `status: ok`, `risk_level: "low"` und `risk_score: 0.0`,
+während inspect/architecture/deadcode dieselbe Eingabe ablehnten. Neu:
+`_validate_and_resolve_path(..., require_exists=True)` für diese sechs Ops
+(`Path not found: …`).
+
+**R14-09 (P1) — Totalausfall war ein „ok".** `analysis_performance` gab
+`fmt_ok(report)` unbedingt zurück; wenn keine der vier Sektionen antwortete,
+stand das nur in `sections[*_error]` und im verschachtelten
+`summary.degraded`. Jetzt `status: error`, `ok: false`, `degraded: true` auf
+der Top-Ebene plus `message`.
+
+
 ## [0.6.45] — 2026-12-08
 
 ### Welle 2 aus Bug-Hunt Runde 14 — Pattern-Store
@@ -187,26 +206,6 @@ Closed-Guard, den `bug_hunt_finding` seit R9-28 hat. Befunde landeten in einer
 Session, die der Report nicht mehr zählt. Jetzt derselbe Vertrag; reine
 Lese-Scans (`auto_add_findings=false`) bleiben auf geschlossenen Sessions
 erlaubt.
-
-
-## [0.6.43] — 2026-12-08
-
-Hinweis: 0.6.42 wurde nie veröffentlicht — die Nummer war verplant, die Welle
-geht vollständig in 0.6.43 auf.
-
-### Runde 13 — Shared-Pattern-Store sicher
-
-**R13-A (P1) — Atomares Schreiben.** `_write_json_atomic`: Temp-Datei im
-Zielverzeichnis, `fsync`, dann `os.replace`. Ein Absturz mitten im Schreiben
-lässt den alten Stand stehen statt eine abgeschnittene JSON-Datei.
-
-**R13-B (P1) — Lock über den ganzen RMW-Zyklus.** `_store_lock` (flock auf
-`.shared_patterns.lock`, nicht auf dem per `replace` ersetzten Store-Inode)
-umschließt Lesen, Ändern, Schreiben in allen Schreibpfaden.
-
-**R13-C (P1) — Update erhält Statistik.** `save_pattern` behält `created_at`
-und `match_count` aus dem Altbestand; ein Update überschreibt die Zähler nicht
-mehr mit Defaults.
 
 
 <!-- END README_AUTO -->

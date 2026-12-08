@@ -22,7 +22,7 @@ def analysis_review_tool(args: dict, **kwargs) -> str:
     max_files = min(args.get("max_files", 10), 30)
     include_security = args.get("include_security", True)
 
-    path_error, resolved_path = _validate_and_resolve_path(path)
+    path_error, resolved_path = _validate_and_resolve_path(path, require_exists=True)
     if path_error:
         return fmt_err(f"{path_error} (path: {path})")
     path = resolved_path

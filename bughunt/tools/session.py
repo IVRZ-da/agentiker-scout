@@ -114,6 +114,24 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
     })
 
 
+#: R14-18: Feldlaengen. Ein 100-KB-Titel landete ungekuerzt in jeder
+#: Listen-/Report-Antwort (list 225 KB, stats 100 KB).
+_FIELD_LIMITS = {"title": 200, "description": 4000, "evidence": 4000, "file": 1024}
+
+
+def _field_error(args: dict) -> str:
+    """Rueckgabe: Fehlertext oder "" — Laenge und Steuerzeichen pruefen."""
+    for field, limit in _FIELD_LIMITS.items():
+        value = args.get(field)
+        if not isinstance(value, str):
+            continue
+        if len(value) > limit:
+            return f"{field} ist zu lang ({len(value)} > {limit} Zeichen)"
+        if any(ch < " " and ch not in "\n\t" for ch in value):
+            return f"{field} enthaelt Steuerzeichen (z. B. NUL)"
+    return ""
+
+
 def bug_hunt_finding(args: dict, **kwargs) -> str:
     """Add a finding to a session."""
     core = base._get_core()
@@ -141,6 +159,10 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         return base._err(
                 f"Ungültige category: {category} — erlaubt: "
                 f"{', '.join(sorted(core.FINDING_CATEGORIES))}")
+    # R14-18: Laenge/Steuerzeichen VOR dem Anlegen pruefen.
+    field_error = _field_error(args)
+    if field_error:
+        return base._err(f"finding abgelehnt: {field_error}")
     title = str(args.get("title") or "").strip()
     if not title:
         return base._err("title ist erforderlich")

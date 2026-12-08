@@ -1,6 +1,7 @@
 """Bug-Hunt Scan Tools — Scan, Verify, Fix + internal helpers."""
 
 import os
+import time
 from pathlib import Path
 
 from . import base  # noqa: F401
@@ -153,6 +154,30 @@ def _pattern_matches_frameworks(pat, fw_list: list) -> bool:
 
 # R14-04: Rang fuer die Cap-Reihenfolge — P0 vor Testrauschen.
 _SEVERITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "INFO": 4}
+
+
+#: R14-17: Defaults fuer den Scan-Aufwand (vorher gab es gar keine Grenze).
+_DEFAULT_SCAN_TIMEOUT = 30
+_DEFAULT_MAX_FILES = 5000
+
+
+def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, int]:
+    """Zaehlt Dateien bis zur Obergrenze; ``(zu_gross, gezaehlt)``.
+
+    ``deadline`` begrenzt die Zaehlung selbst — bei ``~`` oder ``/`` waere ein
+    vollstaendiger Walk genauso teuer wie der Scan, den er verhindern soll.
+    """
+    if not os.path.isdir(root):
+        return False, 0
+    counted = 0
+    started = time.monotonic()
+    for _dirpath, _dirnames, filenames in os.walk(root):
+        counted += len(filenames)
+        if counted > max_files:
+            return True, counted
+        if time.monotonic() - started > deadline:
+            return False, counted  # unentschieden: nicht blockieren
+    return False, counted
 
 
 def _add_auto_findings(session, scan_result: dict, core,
@@ -393,8 +418,27 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     except ImportError:
         import bughunt_scanrunner as runner
 
+    try:
+        timeout = int(args.get("timeout") or _DEFAULT_SCAN_TIMEOUT)
+    except (TypeError, ValueError):
+        return base._err("timeout muss eine ganze Zahl sein")
+    try:
+        max_files = int(args.get("max_files") or _DEFAULT_MAX_FILES)
+    except (TypeError, ValueError):
+        return base._err("max_files muss eine ganze Zahl sein")
+
+    # R14-17: ein Scan auf '~' oder '/' lief ueber den ganzen Baum — 60 s ohne
+    # Zwischenmeldung und ohne Ergebnis. Die Obergrenze wird VOR dem Lauf
+    # geprueft; der Walk selbst hat ein eigenes Budget.
+    too_big, counted = _tree_too_large(scan_path, max_files, deadline=min(timeout, 10))
+    if too_big:
+        return base._err(
+            f"Scan-Pfad ist zu gross (>{max_files} Dateien, gezaehlt {counted}). "
+            "Bitte ein Unterverzeichnis scannen oder max_files erhoehen."
+        )
+
     pattern_dicts = [p.to_dict() if hasattr(p, 'to_dict') else p.__dict__ for p in resolved]
-    scan_result = runner.batch_grep_scans(pattern_dicts, scan_path)
+    scan_result = runner.batch_grep_scans(pattern_dicts, scan_path, timeout=timeout)
 
     # R11-13: ein nicht existierender Pfad lief durch beide Engines und endete
     # als "status: ok / keine Treffer" — ein Ausfall sah wie ein sauberes

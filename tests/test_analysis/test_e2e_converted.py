@@ -213,14 +213,18 @@ class TestPerformanceOnSampleFile:
                 {"path": os.path.join(tmp_path, "sample.py")}
             )
         )
-        assert result.get("status") != "error", f"Got error: {result}"
+        # Ohne code_intel-Host ist der Lauf unvollstaendig (R14-09:
+        # status=error). Geprueft wird, dass der Report gebaut wird.
+        assert "sections" in result, result
 
     def test_performance_on_subdir(self, tmp_path):
         _create_sample_project(tmp_path)
         result = json.loads(
             analysis_performance_tool({"path": str(tmp_path)})
         )
-        assert result.get("status") != "error", f"Got error: {result}"
+        # Ohne code_intel-Host ist der Lauf unvollstaendig (R14-09:
+        # status=error). Geprueft wird, dass der Report gebaut wird.
+        assert "sections" in result, result
 
 
 # ===========================================================================

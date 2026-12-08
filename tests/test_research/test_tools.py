@@ -408,7 +408,7 @@ class TestResearchStatus:
         """Status einer nicht-existenten Recherche."""
         result = json.loads(research_tools.research_status({"research_id": "nonexistent"}))
 
-        assert result["status"] == "not_found"
+        assert result["status"] == "error" and result["code"] == "not_found"
 
     def test_status_empty_id(self, research_tools):
         """Status ohne research_id."""

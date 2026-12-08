@@ -265,7 +265,7 @@ class TestResearchStatus:
 
     def test_unknown_id_reports_not_found(self, research_dirs):
         payload = json.loads(search_mod.research_status({"research_id": "gibtsnicht"}))
-        assert payload["status"] == "not_found"
+        assert payload["status"] == "error" and payload["code"] == "not_found"
 
     def test_show_orphans_survives_broken_schedule_module(self, research_dirs, monkeypatch):
         plans, _results = research_dirs

@@ -83,7 +83,7 @@
               "all"
             ]
           },
-          "description": "Dead code types: imports, functions, errors, code-quality (duplicated blocks via code_duplicates), all.",
+          "description": "Types: imports, functions, errors, code-quality, all.",
           "default": [
             "all"
           ]
@@ -290,7 +290,7 @@
         },
         "depth": {
           "type": "integer",
-          "description": "Analysis depth:\n  1: symbols + overview + diagnostics\n  2: + capsule + callers + callees\n  3: + call_hierarchy + type_hierarchy + highlight\n  4: + cycle_detector + dependency_graph + hot_paths\n  5: + blast_radius + unused_finder + complexity",
+          "description": "Depth 1-5: 1 symbols+overview, 2 +capsule/callers, 3 +hierarchy, 4 +cycles/graph, 5 +blast/unused/complexity.",
           "default": 2,
           "minimum": 1,
           "maximum": 5
@@ -335,7 +335,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Restrict discovery to framework-specific patterns (e.g. medusa, nextjs, django). Empty = detect frameworks from the path."
+          "description": "Framework filter (medusa, nextjs, django). Empty = auto-detect."
         },
         "min_frequency": {
           "type": "integer",
@@ -389,8 +389,11 @@
           "description": "Scope label."
         },
         "findings": {
-          "type": "object",
-          "description": "Key findings."
+          "type": [
+            "object",
+            "array"
+          ],
+          "description": "Key findings (object or list)."
         },
         "recommendations": {
           "type": "array",

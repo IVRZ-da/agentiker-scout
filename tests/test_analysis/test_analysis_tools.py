@@ -939,7 +939,8 @@ class TestAnalysisPerformance:
     def test_handles_nonexistent_path(self):
         """analysis_performance crasht nicht bei nicht-existierendem Pfad."""
         result = json.loads(tools.analysis_performance_tool({"path": "/nonexistent/path"}))
-        assert result["status"] == "ok"  # Graceful: leeres Report
+        assert result["status"] == "error", result
+        assert "not found" in json.dumps(result).lower(), result
 
     def test_schema_has_required_fields(self):
         """Schema hat die richtigen Felder."""
@@ -971,7 +972,8 @@ class TestAnalysisSecurity:
     def test_handles_nonexistent_path(self):
         """analysis_security crasht nicht bei nicht-existierendem Pfad."""
         result = json.loads(tools.analysis_security_tool({"path": "/nonexistent/path"}))
-        assert result["status"] == "ok"  # Graceful: leeres Report
+        assert result["status"] == "error", result
+        assert "not found" in json.dumps(result).lower(), result
 
     def test_schema_has_kinds_default(self):
         """Schema hat kinds mit default ['all']."""
@@ -1614,7 +1616,7 @@ class TestAnalysisPerformanceEdgeCases:
             result = json.loads(tools.analysis_performance_tool({
                 "path": tmp_path,
             }))
-            assert result["status"] == "ok"
+            assert "Path not found" not in json.dumps(result), result
             assert "sections" in result
         finally:
             os.unlink(tmp_path)
@@ -1628,7 +1630,7 @@ class TestAnalysisPerformanceEdgeCases:
             result = json.loads(tools.analysis_performance_tool({
                 "path": tmp_path,
             }))
-            assert result["status"] == "ok"
+            assert "findings" in result, result
         finally:
             os.unlink(tmp_path)
 
@@ -2068,7 +2070,7 @@ class TestPerformanceErrorPaths:
             result = json.loads(tools.analysis_performance_tool({
                 "path": tmpdir,
             }))
-            assert result["status"] == "ok"
+            assert result["summary"]["sections_completed"] == 0 or result["status"] == "ok"
             assert "sections" in result
 
     def test_performance_with_nonexistent_dir(self):
@@ -2076,7 +2078,8 @@ class TestPerformanceErrorPaths:
         result = json.loads(tools.analysis_performance_tool({
             "path": "/nonexistent_dir_xyz/testing",
         }))
-        assert result["status"] == "ok"
+        assert result["status"] == "error", result
+        assert "not found" in json.dumps(result).lower(), result
 
 
 # ---------------------------------------------------------------------------

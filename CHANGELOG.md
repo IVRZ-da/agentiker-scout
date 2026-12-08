@@ -1,5 +1,57 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.46] — 2026-12-08
+
+### Welle 3 aus Bug-Hunt Runde 14 — analysis/research-Verträge
+
+**R14-08 (P1) — Sechs analysis-Ops erfanden Kennzahlen für fehlende Pfade.**
+`_validate_path` prüfte nie `os.path.exists`; performance, security,
+pattern_discover, dependency_risk, review und test_insight antworteten auf
+`/nonexistent/xyz` mit `status: ok`, `risk_level: "low"` und `risk_score: 0.0`,
+während inspect/architecture/deadcode dieselbe Eingabe ablehnten. Neu:
+`_validate_and_resolve_path(..., require_exists=True)` für diese sechs Ops
+(`Path not found: …`).
+
+**R14-09 (P1) — Totalausfall war ein „ok".** `analysis_performance` gab
+`fmt_ok(report)` unbedingt zurück; wenn keine der vier Sektionen antwortete,
+stand das nur in `sections[*_error]` und im verschachtelten
+`summary.degraded`. Jetzt `status: error`, `ok: false`, `degraded: true` auf
+der Top-Ebene plus `message`.
+
+**R14-17 (P2) — Scan ohne Zeit- und Dateilimit.** `bughunt(op='scan')` auf
+`~` lief über den ganzen Baum: 60 s und mehr ohne Ergebnis, ohne Abbruch. Neu:
+`timeout` (1–300 s, Default 30) und `max_files` (Default 5000); die
+Baumgröße wird VOR dem Lauf geprüft (eigener, gedeckelter Walk), das
+Zeitbudget geht an `batch_grep_scans` → `grep_batch`.
+
+**R14-18 (P2) — Finding-Felder ohne Obergrenze.** Ein 100-KB-Titel machte
+`stats` 100 KB und `list` 225 KB groß. Jetzt: `title` ≤ 200, `description`/
+`evidence` ≤ 4000, `file` ≤ 1024 Zeichen, Steuerzeichen abgelehnt
+(Newline/Tab erlaubt) — mit Typfehler statt stillem Kürzen.
+
+**R14-19 (P2) — Jede Planung legte einen zweiten Cron-Job nahe.**
+`research_schedule` erzeugte bei jedem Aufruf eine neue `research_id`. Jetzt
+deterministisch aus `(name, query, interval)` abgeleitet (uuid5) — derselbe
+Plan, dieselbe ID, keine zweite Planung.
+
+**R14-29 (P3) — Dispatcher ignorierte `minimum`/`maximum`.** Das
+zusammengeführte Schema übernahm nur `type`/`items`/`enum`; Grenzen wurden
+verworfen, zu große Werte im Handler still geklemmt. Neu: `minimum`,
+`maximum`, `minLength`, `maxLength` wandern ins Schema und werden mit
+`Wertfehler` abgelehnt (`_range_errors`).
+
+**R14-31 (P3) — `analysis_report.findings` war nur ein Objekt.** Die
+naheliegende Liste scheiterte am Dispatcher-Typfehler. Schema erlaubt jetzt
+`["object", "array"]`, der Handler normalisiert Listen zu `{"items": […]}` und
+zählt die Einträge (vorher hätte `len()` auf einem String Zeichen gezählt).
+
+**R14-32 (P3) — Drittes Statusvokabular.** `research_status` meldete
+`status: "not_found"`; jetzt einheitlich `status: "error"` + `code:
+"not_found"` + `ok: false` (das Feld `record_status` bleibt für den
+Speicherzustand).
+
+`scout_tool_registry.json` neu erzeugt (Schemas geändert).
+
 ## [0.6.45] — 2026-12-08
 
 ### Welle 2 aus Bug-Hunt Runde 14 — Pattern-Store

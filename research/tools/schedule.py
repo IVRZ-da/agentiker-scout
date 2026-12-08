@@ -35,7 +35,11 @@ def research_schedule(args: dict, **kwargs) -> str:
     }
     cron_schedule = schedule_map[interval]
 
-    research_id = str(uuid.uuid4())[:8]
+    # R14-19: die ID ist aus (name, query, interval) abgeleitet statt zufaellig.
+    # Vorher legte jeder Aufruf mit denselben Angaben eine zweite Planung an und
+    # verlangte einen zweiten Cron-Job fuer dieselbe Recherche.
+    research_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL, f"scout-research|{name}|{query}|{interval}"))[:8]
 
     return fmt_ok({
         "research_id": research_id,

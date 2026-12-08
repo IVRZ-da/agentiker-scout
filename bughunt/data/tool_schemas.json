@@ -242,6 +242,18 @@
             "type": "string",
             "description": "Custom scan path."
           },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "description": "Seconds (default 30)."
+          },
+          "max_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Max files (default 5000)."
+          },
           "auto_add_findings": {
             "type": "boolean",
             "description": "Auto-add findings to session.",
@@ -568,15 +580,15 @@
           },
           "pattern": {
             "type": "object",
-            "description": "Complete pattern definition, required for action=save. Fields: name, category, severity, description, scan_type, scan_query, scan_file_glob, scan_language, fix_description.",
+            "description": "Required for action=save.",
             "properties": {
               "name": {
                 "type": "string",
-                "description": "Human readable pattern name."
+                "description": "Pattern name."
               },
               "category": {
                 "type": "string",
-                "description": "Category, e.g. security or code-quality."
+                "description": "e.g. security."
               },
               "severity": {
                 "type": "string",
@@ -587,31 +599,31 @@
                   "P3",                  "P4",
                   "INFO"
                 ],
-                "description": "Default severity of matches."
+                "description": "Default severity."
               },
               "description": {
                 "type": "string",
-                "description": "What the pattern detects and why it matters."
+                "description": "What it detects."
               },
               "scan_type": {
                 "type": "string",
-                "description": "grep, code_security_scan, code_search, ..."
+                "description": "grep, code_search, ..."
               },
               "scan_query": {
                 "type": "string",
-                "description": "Search expression used by the scanner."
+                "description": "Search expression."
               },
               "scan_file_glob": {
                 "type": "string",
-                "description": "File glob the scan applies to, e.g. **/*.ts."
+                "description": "e.g. **/*.ts."
               },
               "scan_language": {
                 "type": "string",
-                "description": "Optional language filter."
+                "description": "Language filter."
               },
               "fix_description": {
                 "type": "string",
-                "description": "How to fix a match."
+                "description": "How to fix."
               }
             }
           },

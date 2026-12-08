@@ -368,7 +368,7 @@ def _run_code_intel_scan(scan_type: str, scan_path: str) -> dict:
     return {"findings": [], "tool_status": last_error or "keine Antwort"}
 
 
-def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
+def batch_grep_scans(patterns: list[dict], project_root: str, timeout: int | None = None) -> dict:
     """Execute multiple grep scans and collect results.
 
     Args:
@@ -399,8 +399,13 @@ def batch_grep_scans(patterns: list[dict], project_root: str) -> dict:
     # C4/C5/C8: Statuskanal — eine leere Trefferliste darf nicht als "sauber"
     # gelesen werden, wenn der Lauf gar nicht stattfand (Timeout, kaputter Pfad).
     scan_status: dict[str, str] = {}
+    # R14-17: der Aufrufer setzt das Zeitbudget; ohne Angabe bleibt der
+    # bisherige Default von grep_batch.
+    grep_kwargs: dict = {"status": scan_status}
+    if timeout:
+        grep_kwargs["timeout"] = int(timeout)
     grep_results = (
-        grep_batch(grep_patterns, project_root, status=scan_status)
+        grep_batch(grep_patterns, project_root, **grep_kwargs)
         if grep_patterns else {}
     )
 

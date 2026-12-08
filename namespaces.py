@@ -49,7 +49,10 @@ DOMAIN_PREFIXES: dict[str, tuple[str, ...]] = {
 # die Aufzaehlung so viel wie die Einzelschemata, die sie ersetzt.
 # Kurz-Index in der Dispatcher-Beschreibung: der eigentliche Vertrag steht im
 # Schema. 45 Zeichen halten die eager-Summe unter dem 18k-Zeichen-Budget.
-_OP_DESC_LIMIT = 45
+#: R14: 34 statt 45 — das harte Schema-Budget (18.000 Zeichen fuer alle
+#: drei Dispatcher) liess sich sonst nicht halten; die ersten 34 Zeichen
+#: einer Op-Beschreibung unterscheiden die Ops weiterhin.
+_OP_DESC_LIMIT = 34
 _PROP_DESC_LIMIT = 80
 
 
@@ -122,6 +125,33 @@ def build_catalog(tools: Iterable[Any]) -> dict[str, list[Any]]:
     return catalog
 
 
+def _range_errors(key: str, value: Any, spec: dict) -> list[str]:
+    """R14-29: minimum/maximum/minLength/maxLength durchsetzen.
+
+    Das zusammengefuehrte Schema uebernahm nur type/items/enum — Grenzen
+    wurden verworfen und nie geprueft. Werte unter dem Minimum kamen
+    ungeprueft beim Handler an, zu grosse wurden dort still geklemmt.
+    """
+    errors: list[str] = []
+    if isinstance(value, bool):
+        return errors
+    if isinstance(value, (int, float)):
+        minimum = spec.get("minimum")
+        maximum = spec.get("maximum")
+        if minimum is not None and value < minimum:
+            errors.append(f"{key}: {value} < minimum {minimum}")
+        if maximum is not None and value > maximum:
+            errors.append(f"{key}: {value} > maximum {maximum}")
+    if isinstance(value, str):
+        min_len = spec.get("minLength")
+        max_len = spec.get("maxLength")
+        if min_len is not None and len(value) < min_len:
+            errors.append(f"{key}: zu kurz ({len(value)} < {min_len})")
+        if max_len is not None and len(value) > max_len:
+            errors.append(f"{key}: zu lang ({len(value)} > {max_len})")
+    return errors
+
+
 def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
     """Union der Parameter aller Ops — Konflikte bleiben konfliktfrei statt zu raten.
 
@@ -175,7 +205,11 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
                 desc_sets.setdefault(name, []).append(prop_desc)
             if name not in props:
                 desc = _first_sentence(spec.get("description", ""), _PROP_DESC_LIMIT)
-                props[name] = {k: v for k, v in spec.items() if k in ("type", "items", "enum")}
+                props[name] = {
+                    k: v for k, v in spec.items()
+                    if k in ("type", "items", "enum", "minimum", "maximum",
+                             "minLength", "maxLength")
+                }
                 if desc:
                     props[name]["description"] = desc
             elif not props[name].get("description") and spec.get("description"):
@@ -389,6 +423,8 @@ def build_dispatcher(domain: str, tools: list[Any], resolve: Callable[[Any], Cal
                         f"{key}: {', '.join(repr(v) for v in bad)} nicht erlaubt "
                         f"(erlaubt: {', '.join(str(v) for v in allowed_values)})"
                     )
+            # R14-29: Grenzen werden jetzt geprueft statt still geklemmt.
+            value_errors.extend(_range_errors(key, value, spec))
             items_enum = (spec.get("items") or {}).get("enum")
             if items_enum and isinstance(value, list):
                 bad = [v for v in value if v not in items_enum]

@@ -70,8 +70,14 @@ def _validate_path(path: str) -> Optional[str]:
     return None
 
 
-def _validate_and_resolve_path(path: str) -> Tuple[Optional[str], str]:
+def _validate_and_resolve_path(path: str, require_exists: bool = False) -> Tuple[Optional[str], str]:
     """Validiert und resolved einen Pfad.
+
+    R14-08: ``require_exists=True`` macht den Existenz-Check verpflichtend.
+    Sechs Tools (performance, security, pattern_discover, dependency_risk,
+    review, test_insight) liefen vorher auf nicht existierenden Pfaden und
+    lieferten ``status: ok`` mit erfundenen Kennzahlen, obwohl
+    inspect/architecture/deadcode dieselbe Eingabe ablehnten.
 
     Returns:
         Tuple aus (error_message, resolved_absolute_path).
@@ -88,6 +94,8 @@ def _validate_and_resolve_path(path: str) -> Tuple[Optional[str], str]:
         path = os.path.join(os.getcwd(), path)
 
     resolved = os.path.realpath(path)
+    if require_exists and not os.path.exists(resolved):
+        return f"Path not found: {resolved}", resolved
     return None, resolved
 
 

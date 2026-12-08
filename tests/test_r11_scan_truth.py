@@ -85,7 +85,7 @@ def test_patterns_as_string_is_one_category(sessions_dir, monkeypatch):
     sid = _start(sessions_dir)
     seen: dict = {}
 
-    def fake_batch(pattern_dicts, path):
+    def fake_batch(pattern_dicts, path, **kwargs):
         seen["count"] = len(pattern_dicts)
         return {"auto_findings": [], "auto_count": 0,
                 "manual_instructions": [], "scan_notes": []}
@@ -120,7 +120,7 @@ def test_auto_findings_omitted_is_reported(sessions_dir, monkeypatch):
         for i in range(25)
     ]
 
-    def fake_batch(pattern_dicts, path):
+    def fake_batch(pattern_dicts, path, **kwargs):
         return {"auto_findings": candidates, "auto_count": len(candidates),
                 "manual_instructions": [], "scan_notes": []}
 
@@ -153,7 +153,7 @@ def test_fixture_hits_are_capped(severity, path, expected):
 def test_auto_finding_in_tests_is_not_p0(sessions_dir, monkeypatch):
     sid = _start(sessions_dir)
 
-    def fake_batch(pattern_dicts, path):
+    def fake_batch(pattern_dicts, path, **kwargs):
         return {"auto_findings": [{
             "title": "Command Injection", "severity": "P0",
             "file": "/repo/tests/test_x.py", "line": 3,

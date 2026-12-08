@@ -77,7 +77,7 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     if error:
         return fmt_err(error)
 
-    path_error, resolved_path = _validate_and_resolve_path(path)
+    path_error, resolved_path = _validate_and_resolve_path(path, require_exists=True)
     if path_error:
         return fmt_err(f"{path_error} (path: {path})")
     path = resolved_path
@@ -136,6 +136,21 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
             "finding_count": report.get("findings", {}).get("hot_path_count", 0),
         })
 
+    # R14-09: ein Lauf, in dem keine einzige Sektion geantwortet hat, ist kein
+    # "ok". Der Totalausfall stand nur in sections[*_error] und im
+    # verschachtelten summary.degraded; fmt_ok setzte status=ok, ok=true.
+    if report["summary"].get("sections_completed") == 0:
+        data = json.loads(fmt_ok(report))
+        # Auch im Ausfall eine stabile Form: Aufrufer lesen data["findings"].
+        data.setdefault("findings", {})
+        data["status"] = "error"
+        data["ok"] = False
+        data["degraded"] = True
+        data["message"] = (
+            "analysis_performance: keine Sektion lieferbar "
+            "(code_intel nicht verfuegbar?)"
+        )
+        return json.dumps(data, ensure_ascii=False)
     return fmt_ok(report)
 
 
@@ -156,7 +171,7 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
     if error:
         return fmt_err(error)
 
-    path_error, resolved_path = _validate_and_resolve_path(path)
+    path_error, resolved_path = _validate_and_resolve_path(path, require_exists=True)
     if path_error:
         return fmt_err(f"{path_error} (path: {path})")
     path = resolved_path

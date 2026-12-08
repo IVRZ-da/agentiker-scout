@@ -44,7 +44,7 @@ def _capture_dispatch(monkeypatch, module, sections, resolved="/tmp"):
 
     monkeypatch.setattr(module, "_parallel_dispatch", fake)
     monkeypatch.setattr(module, "_persist_analysis", lambda *a, **k: None)
-    monkeypatch.setattr(module, "_validate_and_resolve_path", lambda p: (None, resolved))
+    monkeypatch.setattr(module, "_validate_and_resolve_path", lambda p, **kw: (None, resolved))
     if hasattr(module, "_try_create_plan_follow_plan"):
         monkeypatch.setattr(module, "_try_create_plan_follow_plan", lambda *a, **k: None)
     return captured
@@ -107,7 +107,7 @@ def test_security_skips_errors_section_without_error_text(monkeypatch, tmp_path)
         return []
 
     monkeypatch.setattr(perf_sec, "_call_tool", fake_call)
-    monkeypatch.setattr(perf_sec, "_validate_and_resolve_path", lambda p: (None, str(tmp_path)))
+    monkeypatch.setattr(perf_sec, "_validate_and_resolve_path", lambda p, **kw: (None, str(tmp_path)))
     out = json.loads(perf_sec.analysis_security_tool(
         {"path": str(tmp_path), "kinds": ["errors"]}))
 
@@ -124,7 +124,7 @@ def test_security_passes_error_text_to_search_by_error(monkeypatch, tmp_path):
         return []
 
     monkeypatch.setattr(perf_sec, "_call_tool", fake_call)
-    monkeypatch.setattr(perf_sec, "_validate_and_resolve_path", lambda p: (None, str(tmp_path)))
+    monkeypatch.setattr(perf_sec, "_validate_and_resolve_path", lambda p, **kw: (None, str(tmp_path)))
     perf_sec.analysis_security_tool(
         {"path": str(tmp_path), "kinds": ["errors"], "error": "ImportError"})
 
