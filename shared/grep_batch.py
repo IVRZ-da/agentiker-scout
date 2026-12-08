@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 from functools import lru_cache
 
 from scout.shared.scan_paths import (
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = 60
 #: Ab dieser Laenge wird die Alternation aufgeteilt (ARG_MAX und Lesbarkeit).
+#: R14-26: Gesamtbudget eines Laufs als Vielfaches des Einzel-Timeouts.
+#: Vorher galt das Zeitlimit nur je Aufruf (n Chunks x 60 s).
+_TOTAL_BUDGET_FACTOR = 4
 MAX_PATTERN_CHARS = 6000
 
 
@@ -769,7 +773,19 @@ def grep_batch(
         pairs = tuple(sorted(zip(flags[::2], flags[1::2]))) if flags else ()
         by_glob.setdefault(pairs, []).append(pattern)
 
-    # C8: Deadline fuer den ganzen Lauf.
+    # R14-26: C8 stand hier als Kommentar ohne Code — jeder Chunk bekam erneut
+    # das volle timeout, die Laufzeit war n x 60 s. Jetzt gibt es ein echtes
+    # Gesamtbudget: deadline einmal berechnet, jeder Aufruf bekommt nur die
+    # Restzeit; ist sie aufgebraucht, endet der Rest als "timeout".
+    _deadline = time.monotonic() + timeout * _TOTAL_BUDGET_FACTOR
+
+    def _remaining_timeout() -> int:
+        """Restzeit des Gesamtbudgets in Sekunden; 0 = aufgebraucht."""
+        left = _deadline - time.monotonic()
+        if left <= 0:
+            return 0
+        return max(1, min(timeout, int(left)))
+
     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
     # R7-05: ein interner Symlink liefert jeden Treffer zweimal (Original- und
     # Linkpfad); dedupliziert wird ueber den aufgeloesten Pfad.
@@ -810,7 +826,11 @@ def grep_batch(
         query = pattern["scan_query"]
         cmd = ["grep", "-RnIEHZ", *flags, *build_exclude_flags(),
                "-e", query, "--", project_root]
-        lines, reason = _run_grep(cmd, timeout, [query])
+        budget = _remaining_timeout()
+        if budget == 0:
+            _set_status(status, pattern["pattern_id"], "timeout")
+            return
+        lines, reason = _run_grep(cmd, budget, [query])
         # Die Vorab-Pruefung gilt nur fuer einen Lauf, der stattfand. Kam keine
         # Zeile zurueck (Muster ungueltig, rc=2 ohne stdout), ist das kein
         # Teilergebnis — der Fallback unten meldet dann "error".
@@ -830,7 +850,12 @@ def grep_batch(
             # ERE-Syntaxfehler (z.B. "eval("): als Fixed-String suchen
             fixed = ["grep", "-RnIFHZ", *flags, *build_exclude_flags(),
                      "-e", query, "--", project_root]
-            lines, reason = _run_grep(fixed, timeout, fixed_string=True)
+            budget = _remaining_timeout()
+            if budget == 0:
+                if status is not None:
+                    status[pattern["pattern_id"]] = "timeout"
+                return
+            lines, reason = _run_grep(fixed, budget, fixed_string=True)
             if not reason and _has_gap((pattern.get("scan_file_glob") or "",)):
                 reason = "partial"
             if reason in ("timeout", "error", "partial"):
@@ -874,7 +899,12 @@ def grep_batch(
             cmd.extend(["--", project_root])
             logger.debug("grep batch: %d Patterns", len(chunk))
 
-            lines, reason = _run_grep(cmd, timeout, [p["scan_query"] for p in chunk])
+            budget = _remaining_timeout()
+            if budget == 0:
+                for _p in chunk:
+                    _set_status(status, _p["pattern_id"], "timeout")
+                return
+            lines, reason = _run_grep(cmd, budget, [p["scan_query"] for p in chunk])
             # M2 (0.6.33): die Luecke gilt je Pattern, nicht fuer den ganzen
             # Chunk — ein Pattern mit fremdem Glob kann die unlesbare Datei
             # nicht treffen und darf keinen Dauer-partial bekommen. Die

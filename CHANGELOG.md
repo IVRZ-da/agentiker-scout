@@ -1,5 +1,47 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.47] — 2026-12-08
+
+### Welle 4 aus Bug-Hunt Runde 14 — Scan-Rauschen und Hooks
+
+**R14-12 (P2) — Fixture-Deckel griff nur bei P0/P1.** C011 („assert als
+Production-Check") ist als P2 definiert und bestimmte mit 6211 Treffern aus
+`tests/` Zählung und Cap. Jetzt wird jeder Treffer aus einem Fixture-Pfad auf
+P3 gedeckelt (P4/INFO bleiben), und die Zahl steht getrennt als
+`fixture_findings_count` in der Antwort.
+
+**R14-13 (P2) — Command-Injection-Gegenprobe lief im Scan-Pfad nie.** Zwei
+Ursachen: `bug_hunt_scan` rief `_verify_command_injection` nicht auf, und der
+Filter `"COMMAND"/"SHELL" in rule` übersah die Pattern-ID `S023`. Jetzt greift
+die Gegenprobe auch für Preset-Treffer, und sie liest nur Code: ein Kommentar,
+der `shell=True` beschreibt, bestätigt den Befund nicht mehr
+(`_strip_code_comment`).
+
+**R14-14 (P2) — Hooks kappten still auf 20.** `findings_list[:20]` verwarf
+Security-Treffer ohne Spur, und die Funktion gab in allen Pfaden `None`
+zurück. Jetzt `_AUTO_SECURITY_CAP` mit Zähler in der Antwort
+(`added`/`dropped`/`capped`/`candidates`) und `_auto_stats()` für jeden
+Ausstieg.
+
+**R14-15 (P2) — Dublettenprüfung war O(n²).** Für jeden Kandidaten lief ein
+linearer Scan über alle bekannten Findings (5,3 s bei 5000 Kandidaten). Jetzt
+ein Index nach `(file, line, pattern_id)`; `is_same_finding` läuft nur noch
+über die Kandidaten an derselben Fundstelle.
+
+**R14-26 (P3) — „C8: Deadline" war nur ein Kommentar.** Jeder Chunk bekam
+erneut das volle Timeout (n × 60 s). Jetzt ein echtes Gesamtbudget
+(`_TOTAL_BUDGET_FACTOR = 4`): Deadline einmal berechnet, jeder Aufruf bekommt
+die Restzeit, bei 0 endet der Rest als `status: timeout`.
+
+**R14-27 (P3) — `hashlib.md5` ohne `usedforsecurity=False`.** Der Dedupe-Key
+für Custom-Patterns ist keine Sicherheitsfunktion; auf FIPS-OpenSSL warf der
+Aufruf `ValueError`. Jetzt explizit als nicht-sicherheitsrelevant markiert.
+
+**R14-28 (P3) — `test_`-Präfix entschärfte Produktionsdateien.** `src/test_
+runner.py` und `app/test_model.py` galten als Fixture und verloren P0/P1 → P3.
+Jetzt zählt das Präfix nur innerhalb eines Testverzeichnisses; eindeutige
+Endungen (`_test.py`, `.test.ts`) und `conftest.py` bleiben global.
+
 ## [0.6.46] — 2026-12-08
 
 ### Welle 3 aus Bug-Hunt Runde 14 — analysis/research-Verträge

@@ -190,7 +190,22 @@ _AUTO_FINDING_CACHE: dict[str, float] = {}
 _AUTO_FINDING_TTL = 300  # 5 Minuten
 
 
-def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
+#: R14-14: Obergrenze je Security-Lauf, jetzt benannt statt als Literal ``[:20]``.
+_AUTO_SECURITY_CAP = 20
+
+
+def _auto_stats(**extra) -> dict:
+    """Einheitliche Rueckgabe von ``_auto_create_findings_from_security``.
+
+    R14-14: die Funktion hatte vier nackte ``return`` (None) — der Aufrufer
+    haette auf einem None-Dict gearbeitet. Jetzt gibt jeder Pfad Zahlen zurueck.
+    """
+    base = {"added": 0, "dropped": 0, "capped": 0, "candidates": 0}
+    base.update(extra)
+    return base
+
+
+def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
     """🔴 F3: Erzeugt BugHunt-Findings aus analysis_security Ergebnis.
 
     Mit Deduplizierung via (path + hash) — KEINE Endlosschleife.
@@ -204,7 +219,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
 
     tracker = core.get_tracker()
     if not tracker.is_active():
-        return
+        return _auto_stats(skipped="kein aktiver Tracker")
 
     path = args.get("path", "")
     dedup_key = f"analysis_security:{path}"
@@ -212,12 +227,12 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
     now = time.monotonic()
     last_run = _AUTO_FINDING_CACHE.get(dedup_key, 0)
     if now - last_run < _AUTO_FINDING_TTL:
-        return
+        return _auto_stats(skipped="ttl")
 
     try:
         data = json.loads(result_str)
     except (json.JSONDecodeError, TypeError):
-        return
+        return _auto_stats(skipped="kein JSON")
 
     findings_list = []
     if isinstance(data, dict):
@@ -230,7 +245,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
                             findings_list.append(item)
 
     if not findings_list:
-        return
+        return _auto_stats(skipped="keine Findings")
 
     # R7-11: der Cache wird erst nach erfolgreichem Parse und nur bei
     # tatsaechlichen Findings gesetzt. Vorher stand er vor dem json.loads —
@@ -277,7 +292,16 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
         new_auto_session = True
 
     dropped = 0
-    for finding in findings_list[:20]:
+    added = 0
+    # R14-14: der Schnitt auf 20 war unsichtbar — der Aufrufer erfuhr nie, dass
+    # weitere Treffer existierten. Die Zahl steht jetzt im Rueckgabewert.
+    capped = max(0, len(findings_list) - _AUTO_SECURITY_CAP)
+    if capped:
+        logger.warning(
+            "analysis(op=security): %d von %d Kandidaten ueber dem Cap (%d) "
+            "nicht uebernommen", capped, len(findings_list), _AUTO_SECURITY_CAP,
+        )
+    for finding in findings_list[:_AUTO_SECURITY_CAP]:
         # R11-04: der Scanner meldet ``subprocess.run([...])`` als CRITICAL
         # Command Injection, obwohl ohne shell=True kein Interpreter im Spiel
         # ist. Die Gegenprobe entscheidet am Fundort.
@@ -301,6 +325,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
             # Hunt-Befunden unterscheidbar (Triage per notes-Filter).
             f.notes = "auto: analysis(op=security)"
             session.add_finding(f)
+            added += 1
         except Exception as exc:
             # R12-01: vorher ``except Exception: pass`` — ein fehlgeschlagener
             # Finding-Eintrag verschwand ohne Spur. Jetzt: Log mit Titel und
@@ -319,6 +344,26 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> None:
         # R7-13: die neue Auto-Session wird die aktive Session, damit sie in
         # Status-Zeile/History sichtbar ist (vorher: Datei ohne Besitzer).
         tracker.start(session.session_id)
+    return {
+        "added": added,
+        "dropped": dropped,
+        "capped": capped,
+        "candidates": len(findings_list),
+    }
+
+
+def _strip_code_comment(line: str) -> str:
+    """Schneidet einen Zeilenkommentar ab (``#`` / ``//``), ohne Strings zu parsen.
+
+    Reicht fuer die Gegenprobe: ein Befund, der nur in Prosa beschrieben wird,
+    soll sich nicht selbst bestaetigen (R14-13).
+    """
+    cut = len(line)
+    for marker in ("#", "//"):
+        idx = line.find(marker)
+        if idx != -1:
+            cut = min(cut, idx)
+    return line[:cut]
 
 
 def _verify_command_injection(finding: dict) -> bool:
@@ -331,7 +376,9 @@ def _verify_command_injection(finding: dict) -> bool:
     stehen (im Zweifel nicht verwerfen).
     """
     rule = str(finding.get("rule") or finding.get("pattern_id") or "").upper()
-    if "COMMAND" not in rule and "SHELL" not in rule:
+    # R14-13: S023 ist die Pattern-ID der Command-Injection-Regel — sie fiel
+    # durch diesen Filter, die Gegenprobe lief fuer Preset-Treffer also nie.
+    if "S023" not in rule and "COMMAND" not in rule and "SHELL" not in rule:
         return True
     file = finding.get("file") or ""
     line = finding.get("line") or 0
@@ -346,7 +393,11 @@ def _verify_command_injection(finding: dict) -> bool:
         line = int(line)
     except (TypeError, ValueError):
         return True
-    snippet = "".join(lines[max(0, line - 3):line + 3])
+    # R14-13: der Vergleich lief ueber rohen Text — ein Kommentar, der
+    # "shell=True" nur beschreibt, bestaetigte den Befund. Kommentare zaehlen
+    # nicht mehr.
+    window = [_strip_code_comment(x) for x in lines[max(0, line - 3):line + 3]]
+    snippet = "".join(window)
     if "shell=True" in snippet or "shell = True" in snippet:
         return True
     if "subprocess." in snippet and "[" in snippet and "shell" not in snippet:
@@ -438,8 +489,11 @@ def on_post_tool_call(**kwargs: Any) -> None:
             tracker.track_file(path)
 
     # 🔴 F3: Auto-Findings aus analysis_security (mit Deduplizierung)
+    _hook_stats: dict = {}
     if tool_name == "analysis_security" and isinstance(result, str) and len(result) > 20:
-        _auto_create_findings_from_security(result, args)
+        _hook_stats = _auto_create_findings_from_security(result, args)
+    if _hook_stats.get("capped"):
+        logger.info("auto-findings: %s", _hook_stats)
 
 
 # ======================================================================

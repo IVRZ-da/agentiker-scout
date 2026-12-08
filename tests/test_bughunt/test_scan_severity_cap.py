@@ -23,7 +23,11 @@ def call(handler, args):
 @pytest.fixture
 def project(tmp_path):
     # Fixture-Pfad + P0-Pattern: der Deckel senkt beim Speichern auf P3.
-    (tmp_path / "test_secrets.py").write_text(
+    # R14-28: das Verzeichnis entscheidet — "test_"-Praefix allein gilt nicht
+    # mehr als Fixture (sonst wuerde src/test_runner.py entschaerft).
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_secrets.py").write_text(
         "api_key = 'abcdefghijklmnop1234'\n", encoding="utf-8")
     return tmp_path
 

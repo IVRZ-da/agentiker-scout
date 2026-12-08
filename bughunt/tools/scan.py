@@ -46,10 +46,14 @@ def _is_fixture_file(path: str) -> bool:
     if segments & _FIXTURE_DIRS:
         return True
     name = p.name.lower()
-    return (
-        name.startswith(("test_", "conftest"))
-        or name.endswith(("_test.py", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx"))
-    )
+    # R14-28: das Praefix "test_" deckte auch echte Produktionsmodule
+    # (src/test_runner.py, app/test_model.py) und entschaerfte sie auf P3.
+    # Ausserhalb eines Testverzeichnisses zaehlen nur eindeutige Endungen.
+    if name == "conftest.py" or name.endswith(
+        ("_test.py", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
+    ):
+        return True
+    return name.startswith("test_") and bool(segments & _FIXTURE_DIRS)
 
 
 def _capped_severity(severity: str, path: str) -> str:
@@ -60,8 +64,14 @@ def _capped_severity(severity: str, path: str) -> str:
     Deckel meldet ein einziger Lauf ueber ``tests/`` 25 P0 und macht jede
     Session-Bilanz unbrauchbar.
     """
+    # R14-12: der Deckel griff nur bei P0/P1. C011 ("assert als
+    # Production-Check") ist P2 und bestimmte mit 6211 Treffern aus tests/
+    # Zaehlung und Cap. Jetzt wird jeder Fixture-Treffer auf P3 gedeckelt;
+    # P4/INFO sind bereits schwaecher und bleiben.
     sev = str(severity or "").strip().upper()
-    if sev in {"P0", "P1"} and _is_fixture_file(path):
+    if not _is_fixture_file(path):
+        return severity
+    if _SEVERITY_ORDER.get(sev, 9) < _SEVERITY_ORDER.get(_FIXTURE_SEVERITY_CAP, 3):
         return _FIXTURE_SEVERITY_CAP
     return severity
 
@@ -180,6 +190,13 @@ def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, i
     return False, counted
 
 
+def _looks_like_command_injection(finding: dict) -> bool:
+    """True, wenn der Treffer ein Command-Injection-Muster ist (R14-13)."""
+    rule = str(finding.get("pattern_id") or finding.get("rule") or "").upper()
+    title = str(finding.get("title") or "").upper()
+    return rule.startswith("S023") or "COMMAND INJECTION" in title or "SHELL" in rule
+
+
 def _add_auto_findings(session, scan_result: dict, core,
                        max_findings: int = MAX_AUTO_FINDINGS) -> tuple[list, int]:
     """Fügt automatische Findings zur Session hinzu.
@@ -206,7 +223,18 @@ def _add_auto_findings(session, scan_result: dict, core,
     # R7-17: bekannte Eintraege (Session + bereits gepruefte Kandidaten), damit
     # auch Kandidaten hinter dem Cap als Dublette statt als "abgeschnitten"
     # klassifiziert werden.
-    known = [f for f in session.findings if isinstance(f, dict)]
+    # R14-15: die Dublettenpruefung lief fuer jeden Kandidaten linear ueber
+    # alle bekannten Findings (O(n^2), 5,3 s bei 5000 Kandidaten). Jetzt ein
+    # Index nach (file, line, pattern_id); is_same_finding laeuft nur noch
+    # ueber die Kandidaten an derselben Fundstelle.
+    known_index: dict[tuple, list[dict]] = {}
+
+    def _index_key(d: dict) -> tuple:
+        return (d.get("file") or "", d.get("line") or 0, str(d.get("pattern_id") or ""))
+
+    for _f in session.findings:
+        if isinstance(_f, dict):
+            known_index.setdefault(_index_key(_f), []).append(_f)
     try:
         from scout.bughunt.core.model import is_same_finding
     except ImportError:  # pragma: no cover — importlib-Fallback
@@ -216,10 +244,26 @@ def _add_auto_findings(session, scan_result: dict, core,
     # die schweren Kandidaten.
     candidates = list(scan_result.get("auto_findings") or [])
     candidates.sort(key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 9))
+    fixture_findings = 0
     for f_data in candidates:
+        if _is_fixture_file(f_data.get("file", "")):
+            fixture_findings += 1
         raw_severity = f_data.get("severity", "")
         severity = _capped_severity(raw_severity, f_data.get("file", ""))
         description = f_data.get("description", "")
+        # R14-13: die R11-04-Gegenprobe lief nur im analysis-Hook. Ein
+        # S023-Treffer aus dem Preset-Scan wurde ungeprueft als P0 gespeichert,
+        # auch wenn das Muster in einem Kommentar oder String stand.
+        if _looks_like_command_injection(f_data):
+            try:
+                from scout.bughunt.bughunt_hooks import _verify_command_injection
+                if not _verify_command_injection(f_data):
+                    severity = "P3"
+                    description = (
+                        f"{description} (Gegenprobe: kein shell=True im Code)"
+                    ).strip()
+            except ImportError:  # pragma: no cover — importlib-Pfad
+                pass
         if severity != raw_severity:
             description = (
                 f"{description} (Fixture-Pfad: Severity {raw_severity} -> {severity})"
@@ -241,9 +285,10 @@ def _add_auto_findings(session, scan_result: dict, core,
         # landeten als "findings_truncated" in der Antwort, obwohl ein Teil
         # davon nur Dubletten war (60 unique + 40 dup, cap 60 → truncated=40).
         twin = None
+        f_dict = f.to_dict()
+        bucket = known_index.setdefault(_index_key(f_dict), [])
         if is_same_finding is not None:
-            f_dict = f.to_dict()
-            twin = next((x for x in known if is_same_finding(x, f_dict)), None)
+            twin = next((x for x in bucket if is_same_finding(x, f_dict)), None)
         if twin is not None:
             duplicates += 1
             added.append(twin.get("id"))
@@ -252,7 +297,7 @@ def _add_auto_findings(session, scan_result: dict, core,
             # R5-18: der Cap zaehlt neu angelegte Findings, nicht Kandidaten.
             # R7-17: trotzdem als bekannt merken, damit ein spaeterer Zwilling
             # als Dublette und nicht als abgeschnitten gilt.
-            known.append(f.to_dict())
+            bucket.append(f_dict)
             dropped += 1
             dropped_sev[severity] = dropped_sev.get(severity, 0) + 1
             dropped_patterns.add(str(f_data.get("pattern_id") or "?"))
@@ -261,13 +306,16 @@ def _add_auto_findings(session, scan_result: dict, core,
         added.append(fid)          # Versuche — der Report rechnet Dubletten heraus
         if created:
             created_count += 1
-            known.append(f.to_dict())
+            bucket.append(f_dict)
         else:
             duplicates += 1
     if added:
         core.save_session(session)
     # R14-03: was der Cap weglies, wird nach Severity und Pattern benannt —
     # vorher nannte findings_truncated nur eine Zahl.
+    # R14-12: wie viele Kandidaten aus Fixture-Pfaden kamen — die Zahl wird
+    # getrennt ausgewiesen, statt die Session-Bilanz zu dominieren.
+    scan_result["fixture_findings_count"] = fixture_findings
     scan_result["cap_dropped"] = {
         "count": dropped,
         "by_severity": dropped_sev,
@@ -309,6 +357,8 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
         # R4-04/R5-18/R5-38: was der Cap weggelassen hat, wird benannt statt
         # verschwiegen — und nur der Cap, nicht "auto_add war aus".
         "findings_truncated": truncated,
+        # R14-12: Fixture-Treffer getrennt ausweisen.
+        "fixture_findings_count": _int_or_zero(scan_result.get("fixture_findings_count")),
         "findings_truncated_by_severity": (
             (scan_result.get("cap_dropped") or {}).get("by_severity") or {}
         ),

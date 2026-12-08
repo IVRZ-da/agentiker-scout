@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.46-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3721%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.47-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3747%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.46
+**Version:** 0.6.47
 
-**Tests:** 3721 tests
+**Tests:** 3747 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.47] — 2026-12-08
+
+### Welle 4 aus Bug-Hunt Runde 14 — Scan-Rauschen und Hooks
+
+**R14-12 (P2) — Fixture-Deckel griff nur bei P0/P1.** C011 („assert als
+Production-Check") ist als P2 definiert und bestimmte mit 6211 Treffern aus
+`tests/` Zählung und Cap. Jetzt wird jeder Treffer aus einem Fixture-Pfad auf
+P3 gedeckelt (P4/INFO bleiben), und die Zahl steht getrennt als
+`fixture_findings_count` in der Antwort.
+
+**R14-13 (P2) — Command-Injection-Gegenprobe lief im Scan-Pfad nie.** Zwei
+Ursachen: `bug_hunt_scan` rief `_verify_command_injection` nicht auf, und der
+Filter `"COMMAND"/"SHELL" in rule` übersah die Pattern-ID `S023`. Jetzt greift
+die Gegenprobe auch für Preset-Treffer, und sie liest nur Code: ein Kommentar,
+der `shell=True` beschreibt, bestätigt den Befund nicht mehr
+(`_strip_code_comment`).
+
+
 ## [0.6.46] — 2026-12-08
 
 ### Welle 3 aus Bug-Hunt Runde 14 — analysis/research-Verträge
@@ -191,21 +209,6 @@ Einmalige Bereinigung des Live-Stores (`scripts`-frei, einmalig gelaufen):
 **4009 → 227 Einträge**, 3782 Kopien zusammengefasst, `match_count` summiert,
 ältestes `created_at` behalten, Backup unter
 `~/.hermes/patterns/backups/`. Datei 3,0 MB → 0,21 MB.
-
-
-## [0.6.44] — 2026-12-08
-
-### Welle 1 aus Bug-Hunt Runde 14 — Scan-Ergebnisehrlichkeit
-
-Sechs P1-Befunde der Runde 14, alle aus dem Statuskanal des Scans. Das Werkzeug
-meldete Ergebnisse, die es nicht hatte.
-
-**R14-06 (P1) — Scan schrieb in geschlossene Sessions.** `bug_hunt_scan` mit
-`auto_add_findings=true` rief `_add_auto_findings` direkt und umging damit den
-Closed-Guard, den `bug_hunt_finding` seit R9-28 hat. Befunde landeten in einer
-Session, die der Report nicht mehr zählt. Jetzt derselbe Vertrag; reine
-Lese-Scans (`auto_add_findings=false`) bleiben auf geschlossenen Sessions
-erlaubt.
 
 
 <!-- END README_AUTO -->

@@ -119,7 +119,7 @@ def _patterns_lock() -> Iterator[None]:
 
 def _pattern_hash(name: str, scan_query: str) -> str:
     """Deterministischer Hash für Deduplizierung via name + scan_query."""
-    return hashlib.md5(f"{name}::{scan_query}".encode()).hexdigest()
+    return hashlib.md5(f"{name}::{scan_query}".encode(), usedforsecurity=False).hexdigest()
 
 
 def _next_custom_id(existing: Optional[list[dict]] = None) -> str:

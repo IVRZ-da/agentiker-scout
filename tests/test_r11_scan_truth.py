@@ -143,7 +143,8 @@ def test_auto_findings_omitted_is_reported(sessions_dir, monkeypatch):
     ("P0", "/repo/src/main.py", "P0"),
     ("P1", "/repo/conftest.py", "P3"),
     ("P1", "/repo/e2e/login.spec.ts", "P3"),
-    ("P2", "/repo/tests/test_scan.py", "P2"),
+    # R14-12: auch P2 wird gedeckelt (C011 aus tests/ bestimmte die Bilanz).
+    ("P2", "/repo/tests/test_scan.py", "P3"),
     ("P0", "", "P0"),
 ])
 def test_fixture_hits_are_capped(severity, path, expected):
