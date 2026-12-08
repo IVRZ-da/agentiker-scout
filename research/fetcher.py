@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import urllib.error
@@ -48,6 +49,36 @@ def _as_float(value, default: float = 0.0) -> float:
         except ValueError:
             return default
     return default
+
+
+def _env_positive_float(name: str, default: float, *, minimum: float = 0.1,
+                        maximum: float = 3600.0) -> float:
+    """Positiven Zahlenwert aus der Umgebung lesen (R13-04).
+
+    ``float(os.environ[...])`` akzeptierte ``nan``, ``inf``, ``0`` und negative
+    Werte. ``nan`` vergiftet jede Deadline-Rechnung (jeder Vergleich ist False,
+    die Retry-Schleife laeuft ohne Abbruch), ``0``/negativ macht aus dem
+    Timeout ein sofortiges Scheitern. Ungueltige Werte fallen mit Warnung auf
+    den Default zurueck; zu grosse werden auf ``maximum`` gedeckelt.
+    """
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        logger.warning("%s ungueltig (%r), Default %s verwendet", name, raw, default)
+        return default
+    if not math.isfinite(value) or value < minimum:
+        logger.warning(
+            "%s ausserhalb des gueltigen Bereichs (%r, erlaubt %s..%s), Default %s verwendet",
+            name, raw, minimum, maximum, default,
+        )
+        return default
+    if value > maximum:
+        logger.warning("%s zu gross (%r), auf %s gedeckelt", name, raw, maximum)
+        return maximum
+    return value
 
 
 def _status_from_metadata(meta: dict) -> tuple[int, str]:
@@ -151,17 +182,11 @@ class Fetcher:
         if not self.base_url:
             self.base_url = os.environ.get(ENV_BASE_URL, DEFAULT_BASE_URL).rstrip("/")
         if self.timeout == DEFAULT_TIMEOUT:
-            try:
-                self.timeout = float(os.environ.get(ENV_TIMEOUT, DEFAULT_TIMEOUT))
-            except ValueError:
-                # R12 (C009): ungueltiger Wert wurde still durch den Default ersetzt.
-                logger.warning("%s ungueltig, Default %s verwendet", ENV_TIMEOUT, DEFAULT_TIMEOUT)
+            # R13-04: nan/inf/0/negativ sind keine Timeouts — _env_positive_float
+            # faellt mit Warnung auf den Default zurueck statt sie zu uebernehmen.
+            self.timeout = _env_positive_float(ENV_TIMEOUT, DEFAULT_TIMEOUT, maximum=300.0)
         if self.budget == DEFAULT_BUDGET:
-            try:
-                self.budget = float(os.environ.get(ENV_BUDGET, DEFAULT_BUDGET))
-            except ValueError:
-                # R12 (C009): ungueltiger Wert wurde still durch den Default ersetzt.
-                logger.warning("%s ungueltig, Default %s verwendet", ENV_BUDGET, DEFAULT_BUDGET)
+            self.budget = _env_positive_float(ENV_BUDGET, DEFAULT_BUDGET, maximum=3600.0)
 
     # -- oeffentliche API -------------------------------------------------
 

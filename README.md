@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.41-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3614%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.43-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3647%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.41
+**Version:** 0.6.43
 
-**Tests:** 3614 tests
+**Tests:** 3647 tests
 
 **Tools (51):**
 
@@ -156,6 +156,26 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.43] — 2026-12-08
+
+Hinweis: 0.6.42 wurde nie veröffentlicht — die Nummer war verplant, die Welle
+geht vollständig in 0.6.43 auf.
+
+### Runde 13 — Shared-Pattern-Store sicher
+
+**R13-A (P1) — Atomares Schreiben.** `_write_json_atomic`: Temp-Datei im
+Zielverzeichnis, `fsync`, dann `os.replace`. Ein Absturz mitten im Schreiben
+lässt den alten Stand stehen statt eine abgeschnittene JSON-Datei.
+
+**R13-B (P1) — Lock über den ganzen RMW-Zyklus.** `_store_lock` (flock auf
+`.shared_patterns.lock`, nicht auf dem per `replace` ersetzten Store-Inode)
+umschließt Lesen, Ändern, Schreiben in allen Schreibpfaden.
+
+**R13-C (P1) — Update erhält Statistik.** `save_pattern` behält `created_at`
+und `match_count` aus dem Altbestand; ein Update überschreibt die Zähler nicht
+mehr mit Defaults.
+
+
 ## [0.6.41] — 2026-12-06
 
 ### Welle 5 — Bug-Hunt Runde 12 (R12-01..03, C009)
@@ -190,27 +210,6 @@ mit `scope: "directory"` und einer `note`.
 gemeldet.** Der Auto-Finding-Hook prüft jetzt die Fundstelle: Nur `shell=True`
 oder eine String-Konkatenation zählen; eine Liste ohne Shell bleibt liegen.
 Ohne lesbare Fundstelle bleibt der Befund stehen (im Zweifel nicht verwerfen).
-
-
-## [0.6.39] — 2026-12-05
-
-### Welle 3 — Persistenz (S1-01…06)
-
-**S1-02 (P2) — eine nicht hashbare Finding-`id` machte `save_session` dauerhaft
-unmöglich.** `_payload_defect` prüfte nur, ob `findings` eine Liste ist. Eine
-Liste/Dict als `id` ließ danach den id-Merge mit `TypeError` sterben — ohne
-Store-Defekt-Meldung, also ohne Grund für den Aufrufer, die Session zu
-reparieren. Jetzt nennt `session_load_error()` den Defekt und `save_session`
-bricht mit `SessionUnreadableError` ab (Datei bleibt unverändert).
-
-**S1-06 (INFO) — `int`-IDs aus Altbestand waren über `triage` unerreichbar.**
-`update_finding` verglich `123 == "123"`. Beim Laden werden IDs jetzt nach
-`str` normalisiert.
-
-**S1-03 (P3) — `_apply_payload` verdeckte Methoden.** Jedes Top-Level-Feld lief
-durch `setattr`; `"close": ...` in einer Datei überschrieb die Methode. Jetzt
-werden nur Attribute des Session-Objekts gesetzt, unbekannte Schlüssel landen in
-`extra` (und kommen via `to_dict` wieder heraus).
 
 
 <!-- END README_AUTO -->

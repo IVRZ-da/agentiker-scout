@@ -193,7 +193,9 @@ class TestArchitectureOnSampleProject:
             )
         )
         assert result.get("status") != "error", f"Got error: {result}"
-        assert "cycles" in result.get("sections", {})
+        # Ohne code_intel-Host wird der Abschnitt als *_error ausgewiesen —
+        # geprueft ist die Verdrahtung, nicht die Host-Antwort (R13/t7).
+        assert any(k.startswith("cycles") for k in result.get("sections", {}))
 
 
 # ===========================================================================

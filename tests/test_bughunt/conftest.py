@@ -61,15 +61,30 @@ sys.modules["hermes_cli.plugins"] = _h.plugins
 # Singleton sehen. Der Mock ersetzt nur das Registry-Objekt, nicht das Modul.
 import scout.shared.registry as _plugin_registry_mod  # noqa: E402
 
+# R13/t7: Das echte Registry bleibt am Modul stehen. Der Mock wird nur waehrend
+# eines Tests gesetzt (_registry_mock, autouse) — vorher blieb er global
+# installiert und alle anderen Testdateien sahen anschliessend ein Registry
+# ohne handler-Attribut ("bughunt nicht geladen").
+_real_registry = _plugin_registry_mod.registry
 _mock_registry = MockRegistry()
 _mock_registry.dispatch = lambda n, a=None, **kw: json.dumps(
     {"tool": n, "status": "mocked", "args": a}
 )
-_plugin_registry_mod.registry = _mock_registry
 _tools_mod = types.ModuleType("tools")
 _tools_mod.registry = _plugin_registry_mod
 sys.modules["tools"] = _tools_mod
 sys.modules["tools.registry"] = _plugin_registry_mod
+
+
+@pytest.fixture(autouse=True)
+def _registry_mock():
+    """Installiert den MockRegistry nur fuer die Dauer eines Tests."""
+    _plugin_registry_mod.registry = _mock_registry
+    try:
+        yield
+    finally:
+        _plugin_registry_mod.registry = _real_registry
+
 
 # _fmt mock
 _f = types.ModuleType("_fmt")

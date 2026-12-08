@@ -121,7 +121,7 @@ class TestRunSharedPatternScans:
                 return_value=_patterns(),
             ),
             patch("scout.shared.grep_batch.grep_batch", return_value=hits) as batch,
-            patch("scout.shared.patterns.increment_match_count") as incr,
+            patch("scout.shared.patterns.increment_match_counts") as incr,
         ):
             result = _run_shared_pattern_scans("/tmp/project", kinds=["security"])
 
@@ -129,7 +129,8 @@ class TestRunSharedPatternScans:
         assert result["patterns_scanned"] == 3
         # 1 Treffer (p_str_kind) + 20 (p_many_hits, truncated aus 25)
         assert len(result["pattern_matches"]) == 21
-        assert incr.call_count == 2
+        assert incr.call_count == 1
+        assert incr.call_args[0][0] == {"p_str_kind": 1, "p_many_hits": 1}
 
         scanned = batch.call_args[0][0]
         assert {p["pattern_id"] for p in scanned} == {"p_str_kind", "p_many_hits"}
@@ -154,7 +155,7 @@ class TestRunSharedPatternScans:
                 return_value=_patterns(),
             ),
             patch("scout.shared.grep_batch.grep_batch", return_value=hits),
-            patch("scout.shared.patterns.increment_match_count"),
+            patch("scout.shared.patterns.increment_match_counts"),
         ):
             result = _run_shared_pattern_scans("/tmp/project")
 
@@ -174,7 +175,7 @@ class TestRunSharedPatternScans:
             ),
             patch("scout.shared.grep_batch.grep_batch", return_value=hits),
             patch(
-                "scout.shared.patterns.increment_match_count",
+                "scout.shared.patterns.increment_match_counts",
                 side_effect=RuntimeError("counter locked"),
             ),
             patch.object(base_mod.logger, "debug") as log,

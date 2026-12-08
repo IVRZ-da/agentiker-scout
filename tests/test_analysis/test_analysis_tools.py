@@ -11,8 +11,6 @@ import json
 import os
 import tempfile
 
-import pytest
-
 # sys.modules Mocks werden von conftest.py gesetzt (vor diesem Import)
 from scout.analysis import analysis_tools as tools
 from scout.analysis.tools import base as tools_base
@@ -423,7 +421,6 @@ class TestSymbolLineCache:
 # Tests: Tool-Timeout
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet subprocess-basierte Timeouts")
 class TestToolTimeout:
 
     def test_env_var_controls_default_timeout(self):
@@ -443,20 +440,31 @@ class TestToolTimeout:
             importlib.reload(tools_base)
             importlib.reload(tools)
 
-    @pytest.mark.skip(reason="testet ToolTimeout-Funktionalität die subprocess braucht")
     def test_tool_call_works_with_timeout(self):
-        ...
         """_call_tool mit Timeout liefert normales Ergebnis."""
-        result = tools_base._call_tool("code_symbols", path="/tmp/test.py")
-        # Mock gibt {"tool": "code_symbols", "status": "mocked", ...} zurück
-        assert isinstance(result, dict)
-        assert result.get("tool") == "code_symbols" or "tool" in result
+        from scout.shared.registry import registry
+
+        orig = registry.dispatch
+        registry.dispatch = lambda name, args=None, **kw: {"tool": name, "status": "mocked"}
+        try:
+            result = tools_base._call_tool("code_symbols", path="/tmp/test.py")
+            assert isinstance(result, dict)
+            assert result.get("tool") == "code_symbols"
+        finally:
+            registry.dispatch = orig
 
     def test_tool_call_returns_dict_on_success(self):
         """_call_tool gibt dict zurück wenn dispatch erfolgreich."""
-        result = tools_base._call_tool("analysis_inspect", path="/tmp/test.py")
-        assert isinstance(result, dict)
+        from scout.shared.registry import registry
 
+        orig = registry.dispatch
+        registry.dispatch = lambda name, args=None, **kw: {"tool": name, "status": "ok"}
+        try:
+            result = tools_base._call_tool("analysis_inspect", path="/tmp/test.py")
+            assert isinstance(result, dict)
+            assert result.get("tool") == "analysis_inspect"
+        finally:
+            registry.dispatch = orig
 
 # ---------------------------------------------------------------------------
 # Tests: Path-Validierung
@@ -555,25 +563,39 @@ class TestParallelDispatch:
 
     def test_parallel_dispatch_returns_dict(self):
         """_parallel_dispatch gibt Dict mit allen Keys zurück."""
-        calls = [
-            {"key": "a", "name": "code_symbols", "kwargs": {"path": "/tmp/test.py"}},
-            {"key": "b", "name": "code_overview", "kwargs": {"path": "/tmp/test.py"}},
-        ]
-        results = tools_base._parallel_dispatch(calls)
-        assert isinstance(results, dict)
-        assert "a" in results
-        assert "b" in results
+        from scout.shared.registry import registry
+
+        orig = registry.dispatch
+        registry.dispatch = lambda name, args=None, **kw: {"tool": name, "status": "ok"}
+        try:
+            calls = [
+                {"key": "a", "name": "code_symbols", "kwargs": {"path": "/tmp/test.py"}},
+                {"key": "b", "name": "code_overview", "kwargs": {"path": "/tmp/test.py"}},
+            ]
+            results = tools_base._parallel_dispatch(calls)
+            assert isinstance(results, dict)
+            assert "a" in results
+            assert "b" in results
+        finally:
+            registry.dispatch = orig
 
     def test_parallel_dispatch_handles_single_call(self):
         """Ein einzelner Call funktioniert auch."""
-        results = tools_base._parallel_dispatch([
-            {"key": "x", "name": "code_diagnostics", "kwargs": {"path": "/tmp/test.py"}},
-        ])
-        assert "x" in results
+        from scout.shared.registry import registry
+
+        orig = registry.dispatch
+        registry.dispatch = lambda name, args=None, **kw: {"tool": name, "status": "ok"}
+        try:
+            results = tools_base._parallel_dispatch([
+                {"key": "x", "name": "code_diagnostics", "kwargs": {"path": "/tmp/test.py"}},
+            ])
+            assert "x" in results
+        finally:
+            registry.dispatch = orig
 
     def test_parallel_dispatch_error_key_on_failure(self):
         """Fehler erzeugen key_error Einträge."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         # dispatch so patchen dass es crashed
         orig_dispatch = registry.dispatch
         try:
@@ -773,7 +795,6 @@ class TestAnalysisGraph:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="testet plan_follow Integration — braucht echte Registry")
 class TestPlanFollowIntegration:
     """Tests that analysis tools gracefully integrate with plan_follow."""
 
@@ -797,9 +818,8 @@ class TestPlanFollowIntegration:
 
     def test_with_plan_follow_mock(self):
         """_try_create_plan_follow_plan erzeugt Plan wenn plan_follow verfügbar."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_plan_follow_plan
+        from scout.shared.registry import registry
 
         # plan_follow Handler im Registry mocken
         def mock_plan_create(args):
@@ -809,9 +829,7 @@ class TestPlanFollowIntegration:
                 "template": "analysis",
             })
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = mock_plan_create
-        registry.entries["plan_create"] = entry
+        registry.register("plan_create", handler=mock_plan_create)
 
         try:
             result = _try_create_plan_follow_plan("analysis_inspect", "/tmp/test")
@@ -819,26 +837,23 @@ class TestPlanFollowIntegration:
             assert result.get("status") == "created"
             assert result.get("plan_id") == "pf_analysistest"
         finally:
-            registry.entries.pop("plan_create", None)
+            registry.deregister("plan_create")
 
     def test_plan_follow_error_graceful(self):
         """Fehler im plan_follow Handler crashen die Analyse nicht."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_plan_follow_plan
+        from scout.shared.registry import registry
 
         def broken_handler(args):
             raise RuntimeError("Simulierter Fehler")
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = broken_handler
-        registry.entries["plan_create"] = entry
+        registry.register("plan_create", handler=broken_handler)
 
         try:
             result = _try_create_plan_follow_plan("analysis_deadcode", "/tmp/test")
             assert result is None  # Fehler wird graceful abgefangen
         finally:
-            registry.entries.pop("plan_create", None)
+            registry.deregister("plan_create")
 
 
 # ---------------------------------------------------------------------------
@@ -846,61 +861,53 @@ class TestPlanFollowIntegration:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="testet bughunt Integration — braucht echte Registry")
 class TestBughuntIntegration:
     """Tests für bughunt Integration (lose Kopplung via Registry)."""
 
     def test_bughunt_without_plugin(self):
         """_try_create_bughunt_finding läuft auch ohne bughunt Plugin."""
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
-        result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp"})
-        assert result is None
+        result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp", "session_id": "test-session"})
+        assert result["ok"] is False
 
     def test_bughunt_with_mock(self):
         """_try_create_bughunt_finding dispatches Finding mit Mock."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
+        from scout.shared.registry import registry
 
         def mock_finding(args):
             return json.dumps({"status": "created", "id": "bh_test"})
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = mock_finding
-        registry.entries["bug_hunt_finding"] = entry
-
+        registry.register("bug_hunt_finding", handler=mock_finding)
         try:
-            result = _try_create_bughunt_finding("high", "Test Finding", {"path": "/tmp"})
-            assert result is not None
-            assert result.get("status") == "created"
-            assert result.get("id") == "bh_test"
+            result = _try_create_bughunt_finding(
+                "high", "Test Finding", {"path": "/tmp", "session_id": "test-session"})
+            assert result["ok"] is True
+            assert result["finding"]["status"] == "created"
+            assert result["finding"]["id"] == "bh_test"
         finally:
-            registry.entries.pop("bug_hunt_finding", None)
+            registry.deregister("bug_hunt_finding")
 
     def test_bughunt_error_graceful(self):
         """Fehler im bughunt Handler crashen die Analyse nicht."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
+        from scout.shared.registry import registry
 
         def broken_handler(args):
             raise RuntimeError("Broken")
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = broken_handler
-        registry.entries["bug_hunt_finding"] = entry
+        registry.register("bug_hunt_finding", handler=broken_handler)
 
         try:
-            result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp"})
-            assert result is None
+            result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp", "session_id": "test-session"})
+            assert result["ok"] is False
         finally:
-            registry.entries.pop("bug_hunt_finding", None)
+            registry.deregister("bug_hunt_finding")
 
     def test_deadcode_wires_bughunt(self):
         """analysis_deadcode_tool ruft _try_create_bughunt_finding auf wenn Findings existieren."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
+        from scout.shared.registry import registry
 
         called = []
 
@@ -908,18 +915,16 @@ class TestBughuntIntegration:
             called.append(args)
             return json.dumps({"status": "created"})
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = mock_finding
-        registry.entries["bug_hunt_finding"] = entry
+        registry.register("bug_hunt_finding", handler=mock_finding)
 
         try:
             # When called directly with findings, it should dispatch
-            result = _try_create_bughunt_finding("medium", "Test", {"total_unused": 5})
+            result = _try_create_bughunt_finding("medium", "Test", {"total_unused": 5, "session_id": "test-session"})
             assert result is not None
             assert len(called) == 1
-            assert called[0]["severity"] == "medium"
+            assert called[0]["severity"] == "P2"
         finally:
-            registry.entries.pop("bug_hunt_finding", None)
+            registry.deregister("bug_hunt_finding")
 # ---------------------------------------------------------------------------
 
 
@@ -1112,7 +1117,7 @@ class TestCallToolEdgeCases:
 
     def test_call_tool_registry_error(self):
         """Fehler im Registry-Dispatch wird abgefangen -> error dict."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def broken_dispatch(name, args):
@@ -1126,7 +1131,7 @@ class TestCallToolEdgeCases:
 
     def test_call_tool_json_result_parsed(self):
         """_call_tool parsed JSON-String-Ergebnisse automatisch."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def json_dispatch(name, args):
@@ -1141,7 +1146,7 @@ class TestCallToolEdgeCases:
 
     def test_call_tool_non_json_string_unchanged(self):
         """_call_tool lässt nicht-parsbaren String unverändert."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def plain_string_dispatch(name, args):
@@ -1155,7 +1160,7 @@ class TestCallToolEdgeCases:
 
     def test_call_tool_dict_result_passthrough(self):
         """_call_tool gibt dict-Ergebnisse direkt weiter."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def dict_dispatch(name, args):
@@ -1182,7 +1187,7 @@ class TestParallelDispatchEdgeCases:
 
     def test_parallel_dispatch_timeout(self):
         """Timeout in parallel dispatch -> error key."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             import time
@@ -1203,7 +1208,7 @@ class TestParallelDispatchEdgeCases:
 
     def test_parallel_dispatch_error(self):
         """Exception in parallel dispatch -> error key."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def failing_dispatch(name, args):
@@ -1227,7 +1232,7 @@ class TestFindSymbolLineEdgeCases:
 
     def test_find_symbol_line_with_dict_result(self):
         """_find_symbol_line mit code_symbols das dict zurückgibt."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def dict_symbols(name, args):
@@ -1245,7 +1250,7 @@ class TestFindSymbolLineEdgeCases:
 
     def test_find_symbol_line_not_found_dict(self):
         """_find_symbol_line mit nicht gefundenem Symbol in dict-Result."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def no_match_dispatch(name, args):
@@ -1258,7 +1263,7 @@ class TestFindSymbolLineEdgeCases:
 
     def test_find_symbol_line_exception_returns_one(self):
         """Exception in _find_symbol_line -> Fallback 1."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def broken_dispatch(name, args):
@@ -1271,7 +1276,7 @@ class TestFindSymbolLineEdgeCases:
 
     def test_find_symbol_line_list_result(self):
         """_find_symbol_line mit code_symbols das list zurückgibt."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def list_symbols(name, args):
@@ -1285,7 +1290,7 @@ class TestFindSymbolLineEdgeCases:
 
     def test_find_symbol_line_not_found_in_list(self):
         """Symbol in list-Result nicht gefunden -> Fallback 1."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def list_no_match(name, args):
@@ -1361,7 +1366,7 @@ class TestAnalysisInspectDepth:
 
     def test_inspect_layer1_error_handling(self):
         """Fehler in Layer 1 werden von _call_tool abgefangen -> error keys."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def broken_symbols(name, args):
@@ -1391,28 +1396,23 @@ class TestAnalysisInspectDepth:
 # Tests: analysis_architecture Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Architecture Persist-Fehler")
 class TestAnalysisArchitectureEdgeCases:
     """Tests für analysis_architecture — Fehlerpfade."""
 
-    def test_architecture_persist_error(self):
-        """Fehler beim Persistieren in analysis_architecture wird abgefangen."""
-        from hermes_cli.plugins import invoke_hook
-        orig = invoke_hook
-        try:
-            def failing_hook(*a, **kw):
-                raise RuntimeError("Persist failed")
-            import hermes_cli.plugins
-            hermes_cli.plugins.invoke_hook = failing_hook
+    def test_architecture_persist_error(self, monkeypatch):
+        """Fehler beim Persistieren in analysis_architecture wird abgefangen (R13-t6)."""
+        import scout.shared.memory as _mem
 
-            with tempfile.TemporaryDirectory() as tmpdir:
-                result = json.loads(tools.analysis_architecture_tool({
-                    "path": tmpdir,
-                    "depth": 1,
-                }))
-                assert result["tool"] == "analysis_architecture"
-        finally:
-            hermes_cli.plugins.invoke_hook = orig
+        def failing_persist(*_a, **_kw):
+            raise RuntimeError("Persist failed")
+
+        monkeypatch.setattr(_mem, "persist", failing_persist, raising=False)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = json.loads(tools.analysis_architecture_tool({
+                "path": tmpdir,
+                "depth": 1,
+            }))
+            assert result["tool"] == "analysis_architecture"
 
     def test_architecture_depth_2_includes_cycles(self):
         """Depth 2 fügt cycle_detector hinzu."""
@@ -1422,7 +1422,7 @@ class TestAnalysisArchitectureEdgeCases:
                 "depth": 2,
             }))
             assert result["depth"] == 2
-            assert "cycles" in result["sections"]
+            assert any(k.startswith("cycles") for k in result["sections"])
 
     def test_architecture_depth_3_includes_unused(self):
         """Depth 3 fügt unused_finder hinzu."""
@@ -1432,39 +1432,32 @@ class TestAnalysisArchitectureEdgeCases:
                 "depth": 3,
             }))
             assert result["depth"] == 3
-            assert "unused_code" in result["sections"]
+            assert any(k.startswith("unused_code") for k in result["sections"])
 
 
 # ---------------------------------------------------------------------------
 # Tests: analysis_deadcode Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Deadcode Persist-Fehler")
 class TestAnalysisDeadcodeEdgeCases:
     """Tests für analysis_deadcode — Fehlerpfade."""
 
-    def test_deadcode_persist_error(self):
-        """Fehler beim Persistieren in analysis_deadcode wird abgefangen."""
-        from hermes_cli.plugins import invoke_hook
-        orig = invoke_hook
-        try:
-            def failing_hook(*a, **kw):
-                raise RuntimeError("Persist failed")
-            import hermes_cli.plugins
-            hermes_cli.plugins.invoke_hook = failing_hook
+    def test_deadcode_persist_error(self, monkeypatch):
+        """Fehler beim Persistieren in analysis_deadcode wird abgefangen (R13-t6)."""
+        import scout.shared.memory as _mem
 
-            with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as f:
-                f.write("import os\nx = 1\n")
-                tmp_path = f.name
-            try:
-                result = json.loads(tools.analysis_deadcode_tool({
-                    "path": tmp_path,
-                }))
-                assert result["tool"] == "analysis_deadcode"
-            finally:
-                os.unlink(tmp_path)
+        def failing_persist(*_a, **_kw):
+            raise RuntimeError("Persist failed")
+
+        monkeypatch.setattr(_mem, "persist", failing_persist, raising=False)
+        with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as f:
+            f.write("import os\nx = 1\n")
+            tmp_path = f.name
+        try:
+            result = json.loads(tools.analysis_deadcode_tool({"path": tmp_path, "persist": True}))
+            assert result["tool"] == "analysis_deadcode"
         finally:
-            hermes_cli.plugins.invoke_hook = orig
+            os.unlink(tmp_path)
 
     def test_deadcode_specific_kinds(self):
         """Nur 'errors' kind wurde gescannt."""
@@ -1510,7 +1503,7 @@ class TestAnalysisDeadcodeEdgeCases:
 
     def test_deadcode_tool_call_error(self):
         """Fehler in code_unused_finder wird von _call_tool abgefangen -> error dict in findings."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def broken_unused(name, args):
@@ -1724,7 +1717,6 @@ class TestAnalysisAskEdgeCases:
 # Tests: _try_create_plan_follow_plan Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet plan_follow Edge Cases — Mock-Konflikt mit Root-Conftest")
 class TestPlanFollowEdgeCases:
     """Tests für _try_create_plan_follow_plan — alle Fehlerpfade."""
 
@@ -1736,67 +1728,59 @@ class TestPlanFollowEdgeCases:
         __builtins__.__import__ if hasattr(__builtins__, '__import__') else None
         # Besser: Wir nutzen den ImportError-Pfad direkt:
         # Wenn registry.get_entry None zurückgibt, wird ImportError nicht geworfen
-        # Der ImportError in der except-Klausel kommt vom from tools.registry import registry
+        # Der ImportError in der except-Klausel kommt vom from scout.shared.registry import registry
         # Das ist bereits beim Modul-Import gelöst. Wir testen hier den fall-back:
         result = _try_create_plan_follow_plan("analysis_inspect", "/tmp/test")
         assert result is None  # plan_follow nicht geladen
 
     def test_plan_follow_non_callable_handler(self):
         """Nicht-callbarer Handler wird graceful abgefangen."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_plan_follow_plan
+        from scout.shared.registry import registry
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = "not_callable"
-        registry.entries["plan_create"] = entry
+        registry.register("plan_create", handler="not_callable")
 
         try:
             result = _try_create_plan_follow_plan("analysis_inspect", "/tmp/test")
             assert result is None
         finally:
-            registry.entries.pop("plan_create", None)
+            registry.deregister("plan_create")
 
 
 # ---------------------------------------------------------------------------
 # Tests: _try_create_bughunt_finding Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet bughunt Edge Cases — Mock-Konflikt mit Root-Conftest")
 class TestBughuntEdgeCases:
     """Tests für _try_create_bughunt_finding — alle Fehlerpfade."""
 
     def test_bughunt_import_error(self):
         """ImportError in _try_create_bughunt_finding gibt None zurück."""
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
-        result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp"})
-        assert result is None
+        result = _try_create_bughunt_finding("medium", "Test", {"path": "/tmp", "session_id": "test-session"})
+        assert result["ok"] is False
 
     def test_bughunt_non_callable_handler(self):
         """Nicht-callbarer Handler wird graceful abgefangen."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
+        from scout.shared.registry import registry
 
-        entry = type("MockEntry", (), {})()
-        entry.handler = "not_callable"
-        registry.entries["bug_hunt_finding"] = entry
+        registry.register("bug_hunt_finding", handler="not_callable")
 
         try:
-            result = _try_create_bughunt_finding("low", "Test", {"path": "/tmp"})
-            assert result is None
+            result = _try_create_bughunt_finding("low", "Test", {"path": "/tmp", "session_id": "test-session"})
+            assert result["ok"] is False
         finally:
-            registry.entries.pop("bug_hunt_finding", None)
+            registry.deregister("bug_hunt_finding")
 
     def test_bughunt_no_entry_returns_none(self):
         """Kein Registry-Eintrag -> None."""
-        from tools.registry import registry
-
         from scout.analysis.analysis_tools import _try_create_bughunt_finding
+        from scout.shared.registry import registry
 
-        registry.entries.pop("bug_hunt_finding", None)
-        result = _try_create_bughunt_finding("high", "Test", {"path": "/tmp"})
-        assert result is None
+        registry.deregister("bug_hunt_finding")
+        result = _try_create_bughunt_finding("high", "Test", {"path": "/tmp", "session_id": "test-session"})
+        assert result["ok"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -1821,7 +1805,7 @@ class TestBaseCoverageGaps:
 
     def test_call_tool_timeout_trigger(self):
         """Lines 129-130: Timeout in _call_tool."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             import time
@@ -1837,7 +1821,7 @@ class TestBaseCoverageGaps:
 
     def test_parallel_dispatch_json_parse_error(self):
         """Lines 175-176: String-Ergebnis das kein JSON ist in _parallel_dispatch."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def string_dispatch(name, args):
@@ -1856,7 +1840,7 @@ class TestBaseCoverageGaps:
 
     def test_find_symbol_line_exception_on_list_ints(self):
         """Lines 226-227: Exception in _find_symbol_line durch Integer-Liste."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def int_list_dispatch(name, args):
@@ -1870,7 +1854,7 @@ class TestBaseCoverageGaps:
 
     def test_find_symbol_line_empty_list(self):
         """_find_symbol_line mit leerer Liste."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def empty_list_dispatch(name, args):
@@ -1886,7 +1870,6 @@ class TestBaseCoverageGaps:
 # Tests: analysis_tools.py — Fehlerpfade in tools
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Memory-Persistenz-Fehler — Mock-Konflikt")
 class TestAnalysisToolsErrorPaths:
     """Gezielte Tests für ungetestete Fehlerpfade in analysis_tools."""
 
@@ -1914,7 +1897,7 @@ class TestAnalysisToolsErrorPaths:
             assert result["tool"] == "analysis_architecture"
             # cycles sind über den Mock als 'mocked'-Dict vorhanden
             # bughunt findet keine Zyklen weil der Mock {'tool':..., 'status':...} ist
-            assert "cycles" in result["sections"]
+            assert any(k.startswith("cycles") for k in result["sections"])
 
     def test_deadcode_summary_functions_kind(self):
         """analysis_deadcode: summary after functions kind scan."""
@@ -1933,7 +1916,7 @@ class TestAnalysisToolsErrorPaths:
 
     def test_deadcode_with_unused_functions_finding(self):
         """analysis_deadcode: unused_functions finden -> total_unused > 0."""
-        from tools.registry import registry
+        from scout.shared.registry import registry
         orig = registry.dispatch
         try:
             def mock_unused(name, args):
@@ -1959,13 +1942,12 @@ class TestAnalysisToolsErrorPaths:
 
     def test_report_with_persist_error_caught(self):
         """analysis_report: Error in _persist_analysis caught gracefully."""
-        from hermes_cli.plugins import invoke_hook
-        orig = invoke_hook
+        import scout.shared.memory as _mem
+        _orig_persist = _mem.persist
         try:
-            def failing_hook(*a, **kw):
+            def failing_persist(*_a, **_kw):
                 raise RuntimeError("persist failed")
-            import hermes_cli.plugins
-            hermes_cli.plugins.invoke_hook = failing_hook
+            _mem.persist = failing_persist
 
             result = json.loads(tools.analysis_report_tool({
                 "scope": "test",
@@ -1973,7 +1955,7 @@ class TestAnalysisToolsErrorPaths:
             }))
             assert result["tool"] == "analysis_report"
         finally:
-            hermes_cli.plugins.invoke_hook = orig
+            _mem.persist = _orig_persist
 
 
 # ---------------------------------------------------------------------------
@@ -2044,30 +2026,24 @@ class TestAnalysisInspectDepthAndSymbol:
 # Tests: analysis_architecture persist error + bughunt finding
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet bughunt Finding Integration — Mock-Konflikt")
 class TestArchitectureBughuntFinding:
-    """Tests für bughunt-Findings in analysis_architecture."""
+    """Tests für bughunt-Findings in analysis_architecture (R13-t6: echter Persistenzpunkt)."""
 
     def test_architecture_persist_and_bughunt(self):
         """analysis_architecture: persist error und bughunt finding."""
-        from hermes_cli.plugins import invoke_hook
-        from tools.registry import registry
+        import scout.shared.memory as _mem
+        from scout.shared.registry import registry
 
-        orig_hook = invoke_hook
-        orig_bughunt_entries = dict(registry.entries)
+        def mock_finding(args):
+            return json.dumps({"status": "created"})
+
+        def failing_persist(*_a, **_kw):
+            raise RuntimeError("persist failed")
+
+        orig_persist = _mem.persist
+        _mem.persist = failing_persist
+        registry.register("bug_hunt_finding", handler=mock_finding)
         try:
-            def failing_hook(*a, **kw):
-                raise RuntimeError("persist failed")
-            import hermes_cli.plugins
-            hermes_cli.plugins.invoke_hook = failing_hook
-
-            # bughunt finding handler mocken
-            def mock_finding(args):
-                return json.dumps({"status": "created"})
-            entry = type("MockEntry", (), {})()
-            entry.handler = mock_finding
-            registry.entries["bug_hunt_finding"] = entry
-
             with tempfile.TemporaryDirectory() as tmpdir:
                 result = json.loads(tools.analysis_architecture_tool({
                     "path": tmpdir,
@@ -2075,9 +2051,8 @@ class TestArchitectureBughuntFinding:
                 }))
                 assert result["tool"] == "analysis_architecture"
         finally:
-            hermes_cli.plugins.invoke_hook = orig_hook
-            registry.entries.clear()
-            registry.entries.update(orig_bughunt_entries)
+            registry.deregister("bug_hunt_finding")
+            _mem.persist = orig_persist
 
 
 # ---------------------------------------------------------------------------
@@ -2108,19 +2083,17 @@ class TestPerformanceErrorPaths:
 # Tests: analysis_report Edge Cases
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skip(reason="testet Report-Fehlerpfade — Mock-Konflikt")
 class TestAnalysisReportEdgeCases:
     """Tests für analysis_report — persist und Fehlerpfade."""
 
     def test_report_persist_error(self):
         """Fehler beim Persistieren wird abgefangen."""
-        from hermes_cli.plugins import invoke_hook
-        orig = invoke_hook
+        import scout.shared.memory as _mem
+        _orig_persist = _mem.persist
         try:
-            def failing_hook(*a, **kw):
+            def failing_persist(*_a, **_kw):
                 raise RuntimeError("Persist failed")
-            import hermes_cli.plugins
-            hermes_cli.plugins.invoke_hook = failing_hook
+            _mem.persist = failing_persist
 
             result = json.loads(tools.analysis_report_tool({
                 "scope": "test",
@@ -2128,7 +2101,7 @@ class TestAnalysisReportEdgeCases:
             }))
             assert result["tool"] == "analysis_report"
         finally:
-            hermes_cli.plugins.invoke_hook = orig
+            _mem.persist = _orig_persist
 
     def test_report_no_persist(self):
         """persist=False überspringt Persistierung."""

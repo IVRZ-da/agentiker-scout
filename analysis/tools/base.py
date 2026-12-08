@@ -274,9 +274,14 @@ def _run_shared_pattern_scans(
     Returns:
         Dict mit "pattern_matches" (Liste) und "patterns_scanned" (count)
     """
-    from scout.shared.patterns import get_patterns_for_analysis
+    from scout.shared.patterns import PatternStoreCorrupt, get_patterns_for_analysis
 
-    patterns = get_patterns_for_analysis(scan_language=scan_language)
+    try:
+        patterns = get_patterns_for_analysis(scan_language=scan_language)
+    except PatternStoreCorrupt as e:
+        # E: Kaputte Pattern-Datei -> Analyse laeuft ohne Patterns weiter, Datei bleibt unangetastet.
+        logger.warning("shared patterns unlesbar, Scan ohne Patterns: %s", e)
+        patterns = []
 
     # Filter auf analysis_kinds
     if kinds:
@@ -304,6 +309,7 @@ def _run_shared_pattern_scans(
     )
 
     matches = []
+    counts: dict[str, int] = {}
     for p in patterns:
         pattern_id = p.get("pattern_id", "")
         hits = batch_results.get(pattern_id) or []
@@ -323,13 +329,16 @@ def _run_shared_pattern_scans(
                 "fix_description": p.get("fix_description", ""),
             })
 
-        # Auto-Enrichment: match_count incrementieren (P5)
-        try:
-            from scout.shared.patterns import increment_match_count
+        # Auto-Enrichment (P5, R14-02): nur sammeln, unten einmal schreiben.
+        counts[pattern_id] = counts.get(pattern_id, 0) + 1
 
-            increment_match_count(pattern_id)
+    if counts:
+        try:
+            from scout.shared.patterns import increment_match_counts
+
+            increment_match_counts(counts)
         except Exception as e:  # noqa: BLE001 - Zaehler darf den Scan nicht kippen
-            logger.debug("increment_match_count failed for %s: %s", pattern_id, e)
+            logger.debug("increment_match_counts failed: %s", e)
 
     result: dict[str, Any] = {
         "pattern_matches": matches,

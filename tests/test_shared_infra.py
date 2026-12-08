@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from scout.shared.cache import TTLCache, clear_all
 from scout.shared.registry import Entry, Registry
 
@@ -197,11 +199,16 @@ class TestPatterns:
                 assert lp() == []
 
     def test_load_broken_json(self, tmp_path: Path):
+        """E: kaputte Datei wirft PatternStoreCorrupt und bleibt unveraendert."""
         with patch("scout.shared.patterns.PATTERNS_DIR", tmp_path):
             with patch("scout.shared.patterns.SHARED_PATTERNS_FILE", tmp_path / "shared_patterns.json"):
-                (tmp_path / "shared_patterns.json").write_text("{broken")
+                target = tmp_path / "shared_patterns.json"
+                target.write_text("{broken")
+                from scout.shared.patterns import PatternStoreCorrupt
                 from scout.shared.patterns import _load_patterns as lp
-                assert lp() == []
+                with pytest.raises(PatternStoreCorrupt):
+                    lp()
+                assert target.read_text() == "{broken"
 
     def test_get_pattern(self, tmp_path: Path):
         with patch("scout.shared.patterns.PATTERNS_DIR", tmp_path):

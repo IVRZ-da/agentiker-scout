@@ -1,5 +1,87 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.43] — 2026-12-08
+
+Hinweis: 0.6.42 wurde nie veröffentlicht — die Nummer war verplant, die Welle
+geht vollständig in 0.6.43 auf.
+
+### Runde 13 — Shared-Pattern-Store sicher
+
+**R13-A (P1) — Atomares Schreiben.** `_write_json_atomic`: Temp-Datei im
+Zielverzeichnis, `fsync`, dann `os.replace`. Ein Absturz mitten im Schreiben
+lässt den alten Stand stehen statt eine abgeschnittene JSON-Datei.
+
+**R13-B (P1) — Lock über den ganzen RMW-Zyklus.** `_store_lock` (flock auf
+`.shared_patterns.lock`, nicht auf dem per `replace` ersetzten Store-Inode)
+umschließt Lesen, Ändern, Schreiben in allen Schreibpfaden.
+
+**R13-C (P1) — Update erhält Statistik.** `save_pattern` behält `created_at`
+und `match_count` aus dem Altbestand; ein Update überschreibt die Zähler nicht
+mehr mit Defaults.
+
+**R13-D/F — Migration unter demselben Lock, Marker atomar.** Der Marker wird
+erst nach erfolgreichem Store-Write gesetzt; ein Abbruch erlaubt den Neulauf.
+
+**R13-E (P1) — Kaputter Store wird nicht mehr still zu `[]`.** Neuer
+Fehlertyp `PatternStoreCorrupt`: der Lesepfad bricht ab, die Schreibpfade
+überschreiben den Bestand nicht. (Folgebefund R14-10: der Analyse-Lauf meldet
+danach noch `status=ok` mit 0 Patterns — offen, siehe Runde-14-Report.)
+
+### Runde 13 — Env-Grenzwerte (R13-04)
+
+**R13-04 (P2) — `SCOUT_FIRECRAWL_TIMEOUT`/`_BUDGET` prüfen jetzt den Bereich.**
+`float(os.environ[...])` nahm `nan`, `inf`, `0` und negative Werte an. `nan`
+vergiftet jede Deadline (Vergleich immer False → Retry ohne Abbruch), `0`
+macht aus dem Timeout ein sofortiges Scheitern. Neuer Helper
+`_env_positive_float` fällt mit Warnung auf den Default zurück, deckelt oben
+(Timeout 300 s, Budget 3600 s). Test: `tests/test_r13_fetcher_env.py`.
+
+### Runde 13 — Skips aktiviert (Option C aus dem R13-Plan)
+
+Alle 11 `pytest.mark.skip` in `tests/test_analysis/test_analysis_tools.py`
+entfernt: **177 passed, 0 skipped**. Damit sind sechs zuvor stillgelegte
+Klassen wieder scharf — Integration (plan_follow, bughunt), Edge Cases
+(Architecture/Deadcode-Persist, non-callable Handler) und Tool-Timeout.
+
+Zwei echte Fehler dabei repariert:
+- `test_report_with_persist_error_caught` mockte `hermes_cli.plugins.invoke_hook`,
+  einen Pfad, den der Code seit dem Persistenz-Umbau nicht mehr aufruft. Jetzt
+  wird der echte Persistenzpunkt (`scout.shared.memory.persist`) gebrochen.
+- `test_architecture_cycles_in_report` (und drei Geschwister) erwartete eine
+  Host-Antwort von `code_cycle_detector`, die es im Testprozess nicht gibt.
+  Geprüft wird jetzt die Verdrahtung: `cycles` **oder** `cycles_error` in den
+  Sektionen.
+
+Test-Infrastruktur: `tests/test_bughunt/conftest.py` ersetzte das Registry
+global und ohne Cleanup — danach sahen alle folgenden Testdateien ein
+Registry ohne `handler`-Attribut ("bughunt nicht geladen"). Der Mock wird jetzt
+per autouse-Fixture nur während eines Tests installiert und danach
+zurückgetauscht. Alle Registry-Mocks in den betroffenen Tests nutzen
+`registry.register`/`deregister` statt `registry.entries[...]`.
+
+### Runde 14 — R14-02, R14-11 (aus Bug-Hunt Runde 14 vorgezogen)
+
+**R14-02 (P1) — Match-Zähler gebündelt.** Vorher schrieb jeder Treffer den
+kompletten 3-MB-Store neu (Load + Rewrite + `fsync`: 131 ms je Aufruf bei
+3922 Patterns) — ein Scan über zwei Dateien verbrachte 97 % seiner Laufzeit
+damit. Neu: `increment_match_counts(dict)` schreibt einmal;
+`_run_shared_pattern_scans` sammelt die Zähler und ruft es genau einmal auf.
+`increment_match_count` bleibt als Wrapper.
+
+**R14-11 (P2) — `_store_lock` reentrant und mit Timeout.** `flock` hängt an
+der open file description, nicht am Prozess: ein verschachtelter
+`save_pattern`-Aufruf im selben Thread wartete auf sich selbst — ohne Timeout,
+und danach blockierten alle Schreiber des Prozesses. Jetzt erlaubt ein
+`threading.local`-Zähler verschachtelte Aufrufe im selben Thread, und
+`LOCK_NB` mit 10-s-Deadline macht einen verklemmten Lock zum sichtbaren
+`TimeoutError`.
+
+### Test-Isolation
+
+`tests/conftest.py` setzt `SCOUT_DATA_DIR` auf ein temporäres Verzeichnis,
+bevor `scout` importiert wird — Analysen schreiben im Test nicht mehr in den
+Live-Store.
+
 ## [0.6.41] — 2026-12-06
 
 ### Welle 5 — Bug-Hunt Runde 12 (R12-01..03, C009)

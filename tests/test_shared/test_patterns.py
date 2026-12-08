@@ -223,6 +223,9 @@ class TestSharedPatterns:
         assert _r(patterns_mod, "count_patterns") == 0
 
     def test_corrupted_patterns_file(self, patterns_mod):
-        """Kaputte JSON-Datei → leere Liste (kein Crash)."""
+        """Kaputte JSON-Datei -> PatternStoreCorrupt, Datei bleibt unangetastet (E)."""
         patterns_mod.SHARED_PATTERNS_FILE.write_text("{broken json}")
-        assert _r(patterns_mod, "count_patterns") == 0
+        before = patterns_mod.SHARED_PATTERNS_FILE.read_bytes()
+        with pytest.raises(patterns_mod.PatternStoreCorrupt):
+            _r(patterns_mod, "count_patterns")
+        assert patterns_mod.SHARED_PATTERNS_FILE.read_bytes() == before
