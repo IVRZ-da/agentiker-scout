@@ -1,5 +1,28 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.56] — 2026-12-09
+
+### Bug-Hunt Runde 17 — zwei Regressionen der eigenen Fixwellen
+
+**R17-01 (P2) — `_finding_count` zählte Beifang als Funde.** Der R16-19-Fix
+summierte jede Liste; `{items: [1,2], recommendations: [a,b,c]}` ergab 5 statt 2,
+`{recommendations: [a,b]}` ergab 1 statt 0. `recommendations`, `sources`,
+`warnings`, `tags` & Co. sind jetzt ausgenommen (`_NON_FINDING_KEYS`); ein Dict
+aus lauter Beifang-Listen ergibt 0.
+
+**R17-02 (P3) — bughunt-Writer ließ verwaiste Temp-Dateien liegen.** Der
+Shared-Writer räumt `.name.*.tmp`-Reste nach einer Stunde auf (R14-21), der
+bughunt-Store nicht. Jetzt dieselbe Funktion und dieselbe Frist.
+
+**R17-03 (INFO, wont_fix)** — „0 automatische Findings (1 Kandidaten)" ist
+korrekt, aber missverständlich; Kandidatenzahl bleibt daneben stehen.
+
+**R17-04 (INFO, widerlegt)** — Kommentar-Stripping (R16-13) hält fünf Proben
+stand: Python `//` bleibt Code, `#`/`//`-Kommentare werden entfernt, `#` im
+JS-String bleibt.
+
+Report: `skills/references/bughunt-runde17-report.md`.
+
 ## [0.6.55] — 2026-12-09
 
 ### R16-14 — Programmfehler in der Pattern-Ableitung waren unsichtbar

@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3848%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3854%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.55
+**Version:** 0.6.56
 
-**Tests:** 3848 tests
+**Tests:** 3854 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.56] — 2026-12-09
+
+### Bug-Hunt Runde 17 — zwei Regressionen der eigenen Fixwellen
+
+**R17-01 (P2) — `_finding_count` zählte Beifang als Funde.** Der R16-19-Fix
+summierte jede Liste; `{items: [1,2], recommendations: [a,b,c]}` ergab 5 statt 2,
+`{recommendations: [a,b]}` ergab 1 statt 0. `recommendations`, `sources`,
+`warnings`, `tags` & Co. sind jetzt ausgenommen (`_NON_FINDING_KEYS`); ein Dict
+aus lauter Beifang-Listen ergibt 0.
+
+**R17-02 (P3) — bughunt-Writer ließ verwaiste Temp-Dateien liegen.** Der
+Shared-Writer räumt `.name.*.tmp`-Reste nach einer Stunde auf (R14-21), der
+bughunt-Store nicht. Jetzt dieselbe Funktion und dieselbe Frist.
+
+**R17-03 (INFO, wont_fix)** — „0 automatische Findings (1 Kandidaten)" ist
+korrekt, aber missverständlich; Kandidatenzahl bleibt daneben stehen.
+
+
 ## [0.6.55] — 2026-12-09
 
 ### R16-14 — Programmfehler in der Pattern-Ableitung waren unsichtbar
@@ -193,26 +211,6 @@ Docstring nennt jetzt Inhalt, ID-Rückgabe und das eng begrenzte Update.
 **R16-32 — `research_status` zeigte `status: null` bei `ok=true`.** Ein
 gespeicherter Datensatz ohne Status (ältere Version) wird als `"unknown"`
 ausgewiesen.
-
-
-## [0.6.53] — 2026-12-09
-
-### Welle 3 aus Bug-Hunt Runde 16 — Zähler, Dedupe, Persistenz
-
-**R16-19 (P3) — `_finding_count` zählte Kategorien statt Funde.**
-`{critical: [], high: []}` ergab 2, und ein vorhandenes `items` verdrängte die
-Kategorien (`{items: [1], critical: [1,2,3,4]}` → 1 statt 5). Jetzt werden
-Listenlängen summiert (leere Listen = 0); steht neben leeren Listen ein
-explizites `*_count`-Feld, gilt dessen Zahl.
-
-**R16-16 (P3) — Scan-Summary zählte Kandidaten als Treffer.** Der Kopf nennt
-jetzt `created_count` (was in der Session steht) und, wenn abweichend, die
-Kandidatenzahl; ein Cap-Verwurf wird als Zeile ausgewiesen (`cap_dropped`).
-
-**R16-17 (P3) — Titeldublette verwarf fremde Fundstellen.** Die Dublette ist
-jetzt Titel + Datei + Zeile; im selben Lauf wird mitdedupliziert. Vorher
-verschwand ein zweiter Fund mit gleichem Titel in einer anderen Datei still,
-und Dubletten innerhalb eines Laufs wurden gar nicht erkannt.
 
 
 <!-- END README_AUTO -->

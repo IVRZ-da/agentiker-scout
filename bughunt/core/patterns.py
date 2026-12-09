@@ -30,6 +30,10 @@ except ImportError:  # pragma: no cover - Top-Level-Import im Testlauf
 
 logger = logging.getLogger(__name__)
 
+#: Verwaiste Temp-Dateien werden erst nach dieser Frist entfernt (R17-02),
+#: gleiche Frist wie im Shared-Writer (``shared/patterns._TMP_MAX_AGE``).
+_TMP_MAX_AGE = 3600
+
 
 def _create_temp_file(path: Path) -> tuple[int, str]:
     """Temp-Datei mit umask-abgeleitetem Modus anlegen (R16-12, wie R16-07)."""
@@ -82,6 +86,28 @@ def _ensure_dirs() -> None:
     PATTERNS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _sweep_orphan_tmps(directory: Path, name: str) -> None:
+    """Alte Temp-Dateien desselben Stores wegraeumen (R17-02).
+
+    ``_create_temp_file`` laesst bei einem Abbruch zwischen ``open`` und
+    ``os.replace`` eine ``.name.pid.hex.tmp`` liegen. Der Shared-Writer raeumt
+    solche Reste auf, der bughunt-Store nicht — dort sammelten sie sich an.
+    Nur Dateien aelter als eine Stunde, damit ein laufender Schreiber nicht
+    seine eigene Datei verliert.
+    """
+    cutoff = time.time() - _TMP_MAX_AGE
+    try:
+        candidates = list(Path(directory).glob(f".{name}.*.tmp"))
+    except OSError:  # pragma: no cover - unlesbares Verzeichnis
+        return
+    for tmp in candidates:
+        try:
+            if tmp.stat().st_mtime < cutoff:
+                tmp.unlink(missing_ok=True)
+        except OSError:  # pragma: no cover - Wettlauf mit einem Schreiber
+            continue
+
+
 def _atomic_write_json(path: Path, data: list) -> None:
     """Atomischer JSON-Write via mkstemp + rename.
 
@@ -95,6 +121,7 @@ def _atomic_write_json(path: Path, data: list) -> None:
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _sweep_orphan_tmps(path.parent, path.name)
     try:
         existing_mode = path.stat().st_mode & 0o777
     except OSError:

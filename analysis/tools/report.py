@@ -16,6 +16,15 @@ from .base import _persist_analysis
 logger = logging.getLogger("analysis")
 
 
+#: Schluessel, die Listen sind, aber keine Funde — R17-01: der R16-19-Fix
+#: summierte JEDE Liste, damit zaehlten recommendations/sources als Funde
+#: ({items: [1,2], recommendations: [a,b,c]} ergab 5 statt 2).
+_NON_FINDING_KEYS = frozenset({
+    "recommendations", "sources", "next_steps", "warnings", "errors",
+    "notes", "tags", "instructions", "hints",
+})
+
+
 def _finding_count(findings: dict) -> int:
     """Anzahl der Funde in einem Report-Dict (R15-11).
 
@@ -23,8 +32,11 @@ def _finding_count(findings: dict) -> int:
     Listen aus der Summe, dann wurden die Schluessel gezaehlt — {critical: [],
     high: []} ergab 2 statt 0, und ein vorhandenes ``items`` verdraengte die
     Kategorien voellig ({items: [1], critical: [1,2,3,4]} -> 1 statt 5).
+    R17-01: nur Fund-Listen zaehlen; ``recommendations``/``sources`` sind
+    Beifang und blaehen die Zahl auf.
     """
-    lists = {k: v for k, v in findings.items() if isinstance(v, list)}
+    lists = {k: v for k, v in findings.items()
+             if isinstance(v, list) and k not in _NON_FINDING_KEYS}
     if lists:
         total = sum(len(v) for v in lists.values())
         if total == 0:
@@ -33,6 +45,9 @@ def _finding_count(findings: dict) -> int:
             total = sum(int(v) for k, v in findings.items()
                         if k.endswith("_count") and isinstance(v, int))
         return total
+    if any(isinstance(v, list) for v in findings.values()):
+        # Nur Beifang-Listen (recommendations/sources) — keine Funde (R17-01).
+        return 0
     return len(findings)
 
 
