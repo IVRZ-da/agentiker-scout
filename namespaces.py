@@ -49,10 +49,10 @@ DOMAIN_PREFIXES: dict[str, tuple[str, ...]] = {
 # die Aufzaehlung so viel wie die Einzelschemata, die sie ersetzt.
 # Kurz-Index in der Dispatcher-Beschreibung: der eigentliche Vertrag steht im
 # Schema. 45 Zeichen halten die eager-Summe unter dem 18k-Zeichen-Budget.
-#: R14: 34 statt 45 — das harte Schema-Budget (18.000 Zeichen fuer alle
-#: drei Dispatcher) liess sich sonst nicht halten; die ersten 34 Zeichen
-#: einer Op-Beschreibung unterscheiden die Ops weiterhin.
-_OP_DESC_LIMIT = 34
+#: R15-34: 34 -> 38. Die R14-Begruendung war zu pauschal, 45 sprengt das
+#: Budget aber wirklich (gemessen 18.367 Zeichen fuer alle drei Dispatcher,
+#: inkl. allow_file). 38 bleibt unter 18.000; der Test haelt die Summe fest.
+_OP_DESC_LIMIT = 38
 _PROP_DESC_LIMIT = 80
 
 
@@ -262,6 +262,35 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
         if "(Werte je nach op)" in desc or "(Semantik je nach op)" in desc:
             continue
         props[name]["description"] = (desc + " (Semantik je nach op)").strip()
+
+    # R15-15: Grenzen wurden vom ersten Op kopiert. `depth` bewarb dadurch
+    # max=5 (inspect), waehrend `architecture` gegen max=3 prueft — ein
+    # schema-konformer Aufruf wurde abgewiesen. Deklarieren alle Ops dieselbe
+    # Grenze, bleibt sie; bei Konflikt wird sie nicht mehr beworben (der
+    # Handler prueft je Op und nennt den Grund).
+    bound_values: dict[str, dict[str, list]] = {}
+    for tool in tools:
+        params = ((tool.schema or {}).get("parameters") or {}).get("properties") or {}
+        for name, spec in params.items():
+            if not isinstance(spec, dict):
+                continue
+            for bound_key in ("minimum", "maximum", "minLength", "maxLength"):
+                value = spec.get(bound_key)
+                if value is not None:
+                    bound_values.setdefault(name, {}).setdefault(
+                        bound_key, []).append(value)
+    for name, per_key in bound_values.items():
+        if name not in props:
+            continue
+        for bound_key, values in per_key.items():
+            if len(set(values)) == 1:
+                props[name][bound_key] = values[0]
+            else:
+                props[name].pop(bound_key, None)
+                hint = "Grenzen je nach op"
+                desc = props[name].get("description", "")
+                if hint not in desc:
+                    props[name]["description"] = f"{desc} ({hint})".strip()
 
     return {"type": "object", "properties": props}
 

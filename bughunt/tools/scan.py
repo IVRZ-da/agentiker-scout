@@ -56,7 +56,10 @@ def _is_fixture_file(path: str) -> bool:
         ("_test.py", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
     ):
         return True
-    return name.startswith("test_") and bool(segments & _FIXTURE_DIRS)
+    # (R15-36: hier stand `name.startswith("test_") and bool(segments &
+    # _FIXTURE_DIRS)` — die zweite Bedingung war oben schon geprueft, der
+    # Ausdruck damit immer False. Entfernt.)
+    return False
 
 
 def _capped_severity(severity: str, path: str) -> str:
@@ -184,8 +187,20 @@ def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, i
         return False, 0
     counted = 0
     started = time.monotonic()
-    for _dirpath, _dirnames, filenames in os.walk(root):
-        counted += len(filenames)
+    # R15-21: der Walk zaehlte den rohen Baum. Ein Projekt mit node_modules
+    # galt damit als zu gross, obwohl grep diese Verzeichnisse ausschliesst und
+    # nur ein paar hundert Quelldateien sieht. Dieselben Filter wie der Lauf.
+    try:
+        from scout.shared.scan_paths import is_excluded_dir, is_excluded_file
+    except ImportError:  # pragma: no cover — importlib-Pfad
+        def is_excluded_dir(_name: str) -> bool:
+            return False
+
+        def is_excluded_file(_name: str) -> bool:
+            return False
+    for _dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not is_excluded_dir(d)]
+        counted += sum(1 for f in filenames if not is_excluded_file(f))
         if counted > max_files:
             return True, counted
         if time.monotonic() - started > deadline:
@@ -499,10 +514,17 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R15-08: das Schema deckelt nur im Dispatcher; ein direkter Aufruf mit
     # timeout=1e9 liess subprocess mit OverflowError sterben.
     timeout = max(1, min(300, timeout))
+    raw_max_files = args.get("max_files")
     try:
-        max_files = int(args.get("max_files") or _DEFAULT_MAX_FILES)
+        # R15-22: 0 und -1 sind "gesetzt", nicht "fehlt" — `or` machte aus 0
+        # still den Default, weshalb nur -1 als Wertfehler auffiel.
+        max_files = (int(raw_max_files) if raw_max_files not in (None, "")
+                     else _DEFAULT_MAX_FILES)
     except (TypeError, ValueError):
         return base._err("max_files muss eine ganze Zahl sein")
+    # R15-22: max_files=-1 ergab die unsinnige Meldung ">-1 Dateien".
+    if max_files < 1:
+        return base._err("max_files muss mindestens 1 sein")
 
     # R14-17: ein Scan auf '~' oder '/' lief ueber den ganzen Baum — 60 s ohne
     # Zwischenmeldung und ohne Ergebnis. Die Obergrenze wird VOR dem Lauf
@@ -534,10 +556,14 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # falsche Sauberkeitsaussage. allow_file=true bleibt expliziter Opt-in.
     if (os.path.exists(scan_path) and not os.path.isdir(scan_path)
             and not args.get("allow_file")):
+        # R15-20: der Hinweis auf allow_file=true war unerreichbar — der Opt-in
+        # haette bug_hunt_scan auf 9 Parameter gebracht (Limit 8) und stand
+        # deshalb nicht im Schema. Die Meldung nennt jetzt nur den Weg, der
+        # ueber das Schema erreichbar ist.
         return base._err(
             f"Scan-Pfad ist eine Datei, erwartet wird ein Projektverzeichnis: "
-            f"{scan_path}. Pattern-Globs matchen Verzeichnisbaeume; fuer eine "
-            "einzelne Datei allow_file=true setzen."
+            f"{scan_path}. Pattern-Globs matchen Verzeichnisbaeume; bitte das "
+            "Verzeichnis scannen."
         )
     if not os.path.exists(scan_path) and not (scan_result.get("auto_findings") or []):
         return base._err(
@@ -557,9 +583,16 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R14-03: Severity EINMAL zentral deckeln. Vorher baute die Summary ihre
     # Zahlen aus den Roh-Severities, waehrend _add_auto_findings erst beim
     # Speichern deckelte — eine Antwort nannte 41 P0, die Session hatte 2.
+    # R15-17: der Fixture-Zaehler wurde nur im Speicherpfad gesetzt — bei
+    # auto_add_findings=false stand "0" in der Antwort, obwohl Fixture-Kandidaten
+    # gelistet wurden. Er gehoert dorthin, wo die Kandidaten entstehen.
+    fixture_count = 0
     for candidate in (scan_result.get("auto_findings") or []):
         # R15-05: derselbe Weg wie beim Speichern (Fixture + Gegenprobe).
         candidate["severity"], candidate["severity_reason"] = _final_severity(candidate)
+        if _is_fixture_file(candidate.get("file", "")):
+            fixture_count += 1
+    scan_result["fixture_findings_count"] = fixture_count
 
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(

@@ -116,3 +116,56 @@ def test_security_cap_is_reported(monkeypatch, tmp_path):
     assert stats["candidates"] == 25
     assert stats["capped"] == 5
     assert stats["added"] == 20
+
+
+def test_stats_add_up(monkeypatch, tmp_path):
+    """R15-19: added + dropped + capped + rejected_verify + duplicate_title == candidates."""
+    class _Session:
+        session_id = "s2"
+        project = str(tmp_path)
+        scope = "auto"
+        status = "open"
+
+        def __init__(self):
+            self.findings = []
+
+        def add_finding(self, f):
+            self.findings.append(f)
+
+        def to_dict(self):
+            return {"session_id": "s2", "project": str(tmp_path),
+                    "scope": "auto", "status": "open"}
+
+    session = _Session()
+    import scout.bughunt.bughunt_core as bc
+
+    monkeypatch.setattr(bc, "list_sessions", lambda: [session.to_dict()])
+    monkeypatch.setattr(bc, "load_session", lambda sid: session)
+    monkeypatch.setattr(bc, "save_session", lambda s: None)
+    monkeypatch.setattr(bc, "get_tracker", lambda: SimpleNamespace(
+        active_session_id="s2", is_active=lambda: True))
+    monkeypatch.setattr(bc, "Finding", lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(bughunt_hooks, "_AUTO_FINDING_CACHE", _NoCache())
+    monkeypatch.setattr(bughunt_hooks, "_same_project", lambda a, b: True)
+
+    # Die Gegenprobe liest die Datei — ohne sie greift sie fail-open (True).
+    (tmp_path / "a.py").write_text('import subprocess\nsubprocess.run(["ls"])\n',
+                                   encoding="utf-8")
+    findings = [
+        # Gegenprobe verwirft diesen (Liste ohne shell=True)
+        {"severity": "HIGH", "title": "Security Finding", "file": str(tmp_path / "a.py"),
+         "line": 2, "rule": "S023", "description": "", "category": "security",
+         "evidence": 'subprocess.run(["ls"])'},
+        {"severity": "HIGH", "title": "Fund A", "file": "a.py", "line": 2,
+         "rule": "X", "description": "", "category": "security"},
+        {"severity": "HIGH", "title": "Fund A", "file": "a.py", "line": 3,
+         "rule": "X", "description": "", "category": "security"},
+    ]
+    stats = bughunt_hooks._auto_create_findings_from_security(
+        json.dumps({"status": "ok", "findings": {"security": findings}}),
+        {"path": str(tmp_path)})
+
+    total = (stats["added"] + stats["dropped"] + stats["capped"]
+             + stats["rejected_verify"] + stats["duplicate_title"])
+    assert total == stats["candidates"], stats
+    assert stats["rejected_verify"] == 1

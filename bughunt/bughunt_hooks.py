@@ -200,7 +200,8 @@ def _auto_stats(**extra) -> dict:
     R14-14: die Funktion hatte vier nackte ``return`` (None) — der Aufrufer
     haette auf einem None-Dict gearbeitet. Jetzt gibt jeder Pfad Zahlen zurueck.
     """
-    base = {"added": 0, "dropped": 0, "capped": 0, "candidates": 0}
+    base = {"added": 0, "dropped": 0, "capped": 0, "candidates": 0,
+            "rejected_verify": 0, "duplicate_title": 0}
     base.update(extra)
     return base
 
@@ -293,6 +294,10 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
 
     dropped = 0
     added = 0
+    # R15-19: Gegenprobe-Verwurf und Titeldublette waren unsichtbar — der
+    # Rueckgabewert schloss nicht (added + dropped + capped != candidates).
+    rejected_verify = 0
+    duplicate_title = 0
     # R14-14: der Schnitt auf 20 war unsichtbar — der Aufrufer erfuhr nie, dass
     # weitere Treffer existierten. Die Zahl steht jetzt im Rueckgabewert.
     capped = max(0, len(findings_list) - _AUTO_SECURITY_CAP)
@@ -306,9 +311,11 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
         # Command Injection, obwohl ohne shell=True kein Interpreter im Spiel
         # ist. Die Gegenprobe entscheidet am Fundort.
         if not _verify_command_injection(finding):
+            rejected_verify += 1
             continue
         title = f"🔴 {finding.get('severity', 'MEDIUM')}: {finding.get('title', finding.get('description', 'Security Finding'))[:80]}"
         if session and title in existing_titles:
+            duplicate_title += 1
             continue
         try:
             f = core.Finding(
@@ -348,6 +355,8 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
         "added": added,
         "dropped": dropped,
         "capped": capped,
+        "rejected_verify": rejected_verify,
+        "duplicate_title": duplicate_title,
         "candidates": len(findings_list),
     }
 
@@ -696,6 +705,11 @@ def _auto_deduce_patterns(session) -> List[str]:
     from scout.shared.patterns import save_pattern
 
     created_patterns = []
+    # R15-30: save_pattern kann seit R13/R14 neben ValueError auch
+    # PatternStoreCorrupt und TimeoutError werfen. Vorher endete die Ableitung
+    # mit einer Ausnahme, die eine Ebene hoeher nur im debug-Log verschwand.
+    skipped_patterns = 0
+    store_error = ""
     # R14-01: der Kommentar weiter unten versprach eine Dedupe-Pruefung, die
     # im Code fehlte — jeder Abschluss schrieb weitere Kopien in denselben
     # Store (3922 Eintraege, 200 eindeutig). Der Index wird einmal geladen.
@@ -773,10 +787,19 @@ def _auto_deduce_patterns(session) -> List[str]:
             pid = save_pattern(pattern_data)
             known_keys.add(key)
             created_patterns.append(pid)
-        except ValueError as e:
-            import logging
-            logging.getLogger(__name__).debug(
-                "bughunt: pattern deduction skipped for %s: %s", title, e
-            )
+        except (ValueError, TimeoutError) as e:
+            skipped_patterns += 1
+            logger.debug("bughunt: pattern deduction skipped for %s: %s", title, e)
+        except Exception as e:  # noqa: BLE001 — PatternStoreCorrupt u. ae.
+            skipped_patterns += 1
+            store_error = store_error or f"{type(e).__name__}: {e}"
+
+    if skipped_patterns:
+        # Einmal pro Lauf, nicht pro Finding — und nicht im debug-Level.
+        logger.warning(
+            "bughunt: %d Pattern(s) nicht abgeleitet%s",
+            skipped_patterns,
+            f" — {store_error}" if store_error else "",
+        )
 
     return created_patterns

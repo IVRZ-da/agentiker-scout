@@ -1,5 +1,72 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.49] — 2026-12-09
+
+### Welle 2 aus Bug-Hunt Runde 15 — Kennzahlen, Grenzen, Fehlargumente
+
+**R15-10 (P3) — `recommendations` nicht normalisiert.** Ein String wurde
+zeichenweise gezählt (`"kein Array"` → 10). Jetzt wie `findings`: String wird
+zur Ein-Element-Liste, alles andere zur leeren Liste.
+
+**R15-11 (P3) — `finding_count` zählte bei Objekt-Payload die Schlüssel.**
+`{"critical": [1,2], "high": [3]}` meldete 2 statt 3; das `perf_sec`-Dict
+`{"hot_path_count", "hotspots"}` immer 2. Listenwerte werden jetzt summiert,
+leere Listen zählen nicht als Fundliste.
+
+**R15-12 (P3) — Report-Persistenz schrieb leere `summary` und leeren `path`.**
+Der Aufruf gab nur `scope`/`findings`/`recommendations` weiter, `_build_summary_line`
+kennt keines davon. Jetzt `path=scope` + `finding_count`.
+
+**R15-14 (P3) — gescheiterter `performance`-Lauf landete als saubere Analyse im
+Memory.** Die Persistenz läuft jetzt mit `status=error` im Metadatum
+(`_build_summary_line` kennt das Feld jetzt).
+
+**R15-15 (P3) — Dispatcher bewarb Grenzen des ersten Ops.** `depth` zeigte
+`maximum: 5` (inspect), `architecture` prüft gegen 3 — ein schema-konformer
+Aufruf wurde abgewiesen. Grenzen werden jetzt als Union geführt; bei Konflikt
+wird die Grenze nicht mehr beworben und die Beschreibung sagt „Grenzen je nach
+op".
+
+**R15-34 (INFO) — `_OP_DESC_LIMIT`.** 34 war zu knapp, **45 sprengt das Budget
+aber wirklich** (gemessen 18.367 Zeichen mit `allow_file`, nicht 15.288 wie in
+der Analyse behauptet). Jetzt 38 → 17.710 Zeichen; ein Test hält die Summe
+unter 18.000 fest. Die Messung des Subagenten war unvollständig.
+
+**R15-16 (P3) — `record_status='not_found'` wurde zu `'error'` überschrieben.**
+`fmt_research_status` respektiert jetzt ein explizit gesetztes `record_status`.
+
+**R15-17 (P3) — `fixture_findings_count` war bei `auto_add_findings=false`
+immer 0.** Der Zähler läuft jetzt im zentralen Deckel, wo die Kandidaten
+entstehen.
+
+**R15-21 (P3) — `_tree_too_large` zählte `node_modules`/`.git` mit.** Der Walk
+wendet dieselben Excludes wie grep an (`is_excluded_dir`/`is_excluded_file`);
+ein Projekt mit `node_modules` gilt nicht mehr als zu groß.
+
+**R15-22 (P3) — `max_files=0` fiel still auf den Default zurück.** Nur `-1`
+wurde als Wertfehler erkannt. Jetzt gelten 0 und negative Werte als
+„gesetzt" → `max_files muss mindestens 1 sein`.
+
+**R15-36 (INFO) — toter Zweig in `_is_fixture_file`.** Die `test_`-Regel war
+nach der Verzeichnisprüfung immer False; entfernt.
+
+**R15-35 (INFO) — `# pragma: no cover — dead code` auf erreichbarem Zweig.**
+`pattern_discover` mit relativem, nicht existierendem Pfad läuft dort regulär
+hinein; Pragma entfernt.
+
+**R15-19 (P3) — `_auto_stats` schloss nicht.** `rejected_verify` und
+`duplicate_title` werden jetzt gezählt, die Invariante
+`added + dropped + capped + rejected + duplicates == candidates` hält.
+
+**R15-30 (P3) — Pattern-Deduktion brach bei `PatternStoreCorrupt` ab.** Jetzt
+werden `TimeoutError` und Store-Fehler gefangen und einmal pro Lauf als
+Warning gemeldet, statt im debug-Log zu verschwinden.
+
+**R15-20 (P3) — `allow_file` unerreichbar.** Acht ist das Parameter-Limit je
+Tool; der neunte Parameter hätte den Contract-Test gebrochen. Statt eines
+Schemas, das den Opt-in nicht anbietet, nennt die Fehlermeldung jetzt nur noch
+den über das Schema erreichbaren Weg (Verzeichnis scannen).
+
 ## [0.6.48] — 2026-12-08
 
 ### Welle 1 aus Bug-Hunt Runde 15 — Scan-Absturz, Gegenprobe, Ausfallsignale

@@ -32,3 +32,12 @@ def test_unknown_status_uses_error_vocabulary():
     assert out["status"] == "error"
     assert out["code"] == "not_found"
     assert out["ok"] is False
+
+
+def test_not_found_keeps_record_status_not_found():
+    """R15-16: fmt_research_status leitete record_status aus status ab und
+    ueberschrieb das explizite 'not_found' mit 'error'."""
+    out = call(research_status, {"research_id": "gibtsnicht"})
+    assert out["status"] == "error"
+    assert out["code"] == "not_found"
+    assert out["record_status"] == "not_found"

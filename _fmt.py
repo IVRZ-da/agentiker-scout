@@ -129,7 +129,11 @@ def fmt_research_status(data: dict, title: str | None = None) -> str:
         result["title"] = title
     if isinstance(data, dict):
         result.update(data)
-    record_status = str(result.get("status") or "").strip().lower()
+    # R15-16: ein explizit gesetztes record_status gewinnt — vorher wurde es
+    # aus status neu abgeleitet und war damit nur ein Duplikat.
+    record_status = str(
+        result.get("record_status") or result.get("status") or ""
+    ).strip().lower()
     result["record_status"] = record_status
     result["ok"] = record_status not in _RECORD_ERROR_STATES
     return json.dumps(result, ensure_ascii=False, default=str)

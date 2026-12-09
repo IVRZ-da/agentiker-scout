@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.48-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3759%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.49-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3776%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.48
+**Version:** 0.6.49
 
-**Tests:** 3759 tests
+**Tests:** 3776 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.49] — 2026-12-09
+
+### Welle 2 aus Bug-Hunt Runde 15 — Kennzahlen, Grenzen, Fehlargumente
+
+**R15-10 (P3) — `recommendations` nicht normalisiert.** Ein String wurde
+zeichenweise gezählt (`"kein Array"` → 10). Jetzt wie `findings`: String wird
+zur Ein-Element-Liste, alles andere zur leeren Liste.
+
+**R15-11 (P3) — `finding_count` zählte bei Objekt-Payload die Schlüssel.**
+`{"critical": [1,2], "high": [3]}` meldete 2 statt 3; das `perf_sec`-Dict
+`{"hot_path_count", "hotspots"}` immer 2. Listenwerte werden jetzt summiert,
+leere Listen zählen nicht als Fundliste.
+
+**R15-12 (P3) — Report-Persistenz schrieb leere `summary` und leeren `path`.**
+Der Aufruf gab nur `scope`/`findings`/`recommendations` weiter, `_build_summary_line`
+kennt keines davon. Jetzt `path=scope` + `finding_count`.
+
+
 ## [0.6.48] — 2026-12-08
 
 ### Welle 1 aus Bug-Hunt Runde 15 — Scan-Absturz, Gegenprobe, Ausfallsignale
@@ -190,25 +208,6 @@ Filter `"COMMAND"/"SHELL" in rule` übersah die Pattern-ID `S023`. Jetzt greift
 die Gegenprobe auch für Preset-Treffer, und sie liest nur Code: ein Kommentar,
 der `shell=True` beschreibt, bestätigt den Befund nicht mehr
 (`_strip_code_comment`).
-
-
-## [0.6.46] — 2026-12-08
-
-### Welle 3 aus Bug-Hunt Runde 14 — analysis/research-Verträge
-
-**R14-08 (P1) — Sechs analysis-Ops erfanden Kennzahlen für fehlende Pfade.**
-`_validate_path` prüfte nie `os.path.exists`; performance, security,
-pattern_discover, dependency_risk, review und test_insight antworteten auf
-`/nonexistent/xyz` mit `status: ok`, `risk_level: "low"` und `risk_score: 0.0`,
-während inspect/architecture/deadcode dieselbe Eingabe ablehnten. Neu:
-`_validate_and_resolve_path(..., require_exists=True)` für diese sechs Ops
-(`Path not found: …`).
-
-**R14-09 (P1) — Totalausfall war ein „ok".** `analysis_performance` gab
-`fmt_ok(report)` unbedingt zurück; wenn keine der vier Sektionen antwortete,
-stand das nur in `sections[*_error]` und im verschachtelten
-`summary.degraded`. Jetzt `status: error`, `ok: false`, `degraded: true` auf
-der Top-Ebene plus `message`.
 
 
 <!-- END README_AUTO -->

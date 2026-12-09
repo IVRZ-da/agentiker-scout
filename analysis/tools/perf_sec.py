@@ -140,9 +140,14 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     # D-11: persist war hier ein No-Op (verworfener args.get-Aufruf). Schema
     # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
     if persist:
+        # R15-14: ein Lauf ohne Sektion ist ein Ausfall und darf nicht als
+        # saubere Analyse in der Historie landen (die Zeile war von einem
+        # echten Lauf mit 0 Befunden nicht zu unterscheiden).
         _persist_analysis("performance", report, {
             "path": path,
             "finding_count": report.get("findings", {}).get("hot_path_count", 0),
+            "status": ("error" if report["summary"].get("sections_completed") == 0
+                       else "ok"),
         })
 
     # R14-09: ein Lauf, in dem keine einzige Sektion geantwortet hat, ist kein
