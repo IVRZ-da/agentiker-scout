@@ -1,5 +1,25 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.55] — 2026-12-09
+
+### R16-14 — Programmfehler in der Pattern-Ableitung waren unsichtbar
+
+`_auto_deduce_patterns` zählte jede Ausnahme in denselben Topf, nannte nur den
+**ersten** Grund und loggte alles auf `debug`. Ein `AttributeError` aus dem
+eigenen Code sah damit aus wie eine abgelehnte Validierung — und der Aufrufer
+erfuhr gar nichts.
+
+Jetzt getrennt:
+
+* erwartbare Ablehnung (`ValueError`, `TimeoutError`, `PatternStoreCorrupt`,
+  `OSError`) → eine `warning` pro Lauf mit bis zu drei Gründen und Häufigkeit
+* alles andere → `error` mit Traceback (die ersten drei Fälle, der Rest
+  gezählt), damit ein systematischer Bug nicht das Log flutet
+
+Fünf Tests in `tests/test_bughunt/test_deduce_pattern_errors.py`, darunter die
+Zusicherung, dass ein Programmfehler **nicht** als „Pattern nicht abgeleitet"
+gezählt wird.
+
 ## [0.6.54] — 2026-12-09
 
 ### Welle 4 aus Bug-Hunt Runde 16 — Doku und INFO-Befunde

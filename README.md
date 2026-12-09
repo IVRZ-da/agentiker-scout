@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3843%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3848%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.54
+**Version:** 0.6.55
 
-**Tests:** 3843 tests
+**Tests:** 3848 tests
 
 **Tools (51):**
 
@@ -156,6 +156,26 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.55] — 2026-12-09
+
+### R16-14 — Programmfehler in der Pattern-Ableitung waren unsichtbar
+
+`_auto_deduce_patterns` zählte jede Ausnahme in denselben Topf, nannte nur den
+**ersten** Grund und loggte alles auf `debug`. Ein `AttributeError` aus dem
+eigenen Code sah damit aus wie eine abgelehnte Validierung — und der Aufrufer
+erfuhr gar nichts.
+
+Jetzt getrennt:
+
+* erwartbare Ablehnung (`ValueError`, `TimeoutError`, `PatternStoreCorrupt`,
+  `OSError`) → eine `warning` pro Lauf mit bis zu drei Gründen und Häufigkeit
+* alles andere → `error` mit Traceback (die ersten drei Fälle, der Rest
+  gezählt), damit ein systematischer Bug nicht das Log flutet
+
+Fünf Tests in `tests/test_bughunt/test_deduce_pattern_errors.py`, darunter die
+Zusicherung, dass ein Programmfehler **nicht** als „Pattern nicht abgeleitet"
+gezählt wird.
+
 ## [0.6.54] — 2026-12-09
 
 ### Welle 4 aus Bug-Hunt Runde 16 — Doku und INFO-Befunde
@@ -193,23 +213,6 @@ Kandidatenzahl; ein Cap-Verwurf wird als Zeile ausgewiesen (`cap_dropped`).
 jetzt Titel + Datei + Zeile; im selben Lauf wird mitdedupliziert. Vorher
 verschwand ein zweiter Fund mit gleichem Titel in einer anderen Datei still,
 und Dubletten innerhalb eines Laufs wurden gar nicht erkannt.
-
-
-## [0.6.52] — 2026-12-09
-
-### Welle 2 aus Bug-Hunt Runde 16 — Store-Parität
-
-**R16-06 (P3) — `allow_file` war ein unsichtbarer Hintereingang.** Der Handler
-wertete den Parameter aus, das Schema (8-Parameter-Limit) kannte ihn nie. Der
-Zweig ist entfernt; ein Dateipfad wird jetzt immer mit Hinweis auf das
-Verzeichnis abgewiesen, auch wenn der Parameter direkt mitgegeben wird.
-
-**R16-07 (P3) — umask-Fenster beseitigt.** Der Shared-Writer las die umask bei
-jedem Schreiben per `os.umask(0)/os.umask(mask)` — prozessweit, ohne
-`try/finally`: fremde Threads legten in dem Fenster 0666-Dateien an, ein Abbruch
-dazwischen ließ umask 0000 zurück. Die Temp-Datei entsteht jetzt per
-`os.open(..., 0o666)`, der Kernel wendet die umask an; bestehende Dateien
-behalten ihren Modus (R14-20).
 
 
 <!-- END README_AUTO -->

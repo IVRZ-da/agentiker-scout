@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -808,14 +809,18 @@ def _auto_deduce_patterns(session) -> List[str]:
     Returns:
         Liste der gespeicherten Pattern-IDs
     """
-    from scout.shared.patterns import save_pattern
+    from scout.shared.patterns import PatternStoreCorrupt, save_pattern
 
     created_patterns = []
     # R15-30: save_pattern kann seit R13/R14 neben ValueError auch
-    # PatternStoreCorrupt und TimeoutError werfen. Vorher endete die Ableitung
-    # mit einer Ausnahme, die eine Ebene hoeher nur im debug-Log verschwand.
-    skipped_patterns = 0
-    store_error = ""
+    # PatternStoreCorrupt und TimeoutError werfen.
+    # R16-14: vorher landeten ALLE Ausnahmen in einem Zaehler und derselben
+    # debug-Zeile — ein AttributeError aus dem eigenen Code sah aus wie eine
+    # abgelehnte Validierung, und nur der erste Grund wurde genannt.
+    # Jetzt getrennt: erwartbare Ablehnung (skip_reasons) vs. Programmfehler
+    # (program_errors, eigener Log-Level mit Traceback).
+    skip_reasons: Counter[str] = Counter()
+    program_errors: Counter[str] = Counter()
     # R14-01: der Kommentar weiter unten versprach eine Dedupe-Pruefung, die
     # im Code fehlte — jeder Abschluss schrieb weitere Kopien in denselben
     # Store (3922 Eintraege, 200 eindeutig). Der Index wird einmal geladen.
@@ -894,18 +899,35 @@ def _auto_deduce_patterns(session) -> List[str]:
             known_keys.add(key)
             created_patterns.append(pid)
         except (ValueError, TimeoutError) as e:
-            skipped_patterns += 1
+            skip_reasons[f"{type(e).__name__}: {e}"] += 1
             logger.debug("bughunt: pattern deduction skipped for %s: %s", title, e)
-        except Exception as e:  # noqa: BLE001 — PatternStoreCorrupt u. ae.
-            skipped_patterns += 1
-            store_error = store_error or f"{type(e).__name__}: {e}"
+        except PatternStoreCorrupt as e:
+            skip_reasons[f"{type(e).__name__}: {e}"] += 1
+        except OSError as e:
+            skip_reasons[f"OSError: {e}"] += 1
+        except Exception as e:  # noqa: BLE001 — Programmfehler: sichtbar machen
+            program_errors[f"{type(e).__name__}: {e}"] += 1
+            if sum(program_errors.values()) <= 3:
+                # Erste drei mit Traceback, der Rest wird gezaehlt (kein
+                # Log-Spam bei einem systematischen Fehler).
+                logger.exception(
+                    "bughunt: Programmfehler bei der Pattern-Ableitung (%s)", title)
 
-    if skipped_patterns:
+    skipped = sum(skip_reasons.values())
+    if skipped:
         # Einmal pro Lauf, nicht pro Finding — und nicht im debug-Level.
         logger.warning(
-            "bughunt: %d Pattern(s) nicht abgeleitet%s",
-            skipped_patterns,
-            f" — {store_error}" if store_error else "",
+            "bughunt: %d Pattern(s) nicht abgeleitet — %s",
+            skipped,
+            "; ".join(f"{reason} ({n}x)" for reason, n in skip_reasons.most_common(3)),
+        )
+    if program_errors:
+        # R16-14: das ist ein Bug im Plugin, kein Datenproblem. Auf error-Level,
+        # damit es in der Konsole und im Journal steht.
+        logger.error(
+            "bughunt: %d Finding(s) an einem Programmfehler gescheitert — %s",
+            sum(program_errors.values()),
+            "; ".join(f"{reason} ({n}x)" for reason, n in program_errors.most_common(3)),
         )
 
     return created_patterns
