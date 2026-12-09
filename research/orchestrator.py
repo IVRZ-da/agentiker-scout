@@ -48,6 +48,8 @@ class Outcome:
     pages_read: int = 0
     pages_failed: int = 0
     error: str = ""
+    #: R19-D3: Anzahl der Quellen, die der ``max_sources``-Deckel entfernt hat.
+    sources_truncated: int = 0
 
     @property
     def ok(self) -> bool:
@@ -58,6 +60,7 @@ class Outcome:
             "query": self.query,
             "findings": [f.as_dict() for f in self.findings],
             "sources": list(self.sources),
+            "sources_truncated": self.sources_truncated,
             "gaps": list(self.gaps),
             "rounds_run": self.rounds_run,
             "pages_read": self.pages_read,
@@ -379,6 +382,13 @@ def run_research(
             # R5-04: nach der zweiten Runde neu bewerten — sonst bleiben
             # Laengen stehen, die Runde 2 gerade geschlossen hat.
             outcome.gaps = _gap_messages(plan, outcome.findings, covered_queries)
+
+    # R19-D3: ``max_sources`` ist ein Deckel, kein Lesefaktor. Runde 1 liest bis
+    # ``max_sources*2`` Seiten, Runde 2 bis ``max_sources`` weitere; ohne Kappung
+    # lieferte ``max_sources=1`` drei Quellen und der Default 50 bis 150.
+    if max_sources >= 0 and len(outcome.sources) > max_sources:
+        outcome.sources_truncated = len(outcome.sources) - max_sources
+        outcome.sources = outcome.sources[:max_sources]
 
     if not outcome.findings:
         outcome.error = "Seiten gelesen, aber keine relevante Fundstelle extrahiert"

@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3873%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.58-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3907%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.57
+**Version:** 0.6.58
 
-**Tests:** 3873 tests
+**Tests:** 3907 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.58] — 2026-12-09
+
+### Bug-Hunt Runde 19 — Fixwellen-Kanten, Aufruf-Fläche, Store-Locks, Zeitbudgets
+
+Sechzehn Befunde auf 0.6.57 (2 P2, 11 P3, 3 INFO); ein Kandidat (B6) nach Gegenprobe
+widerlegt (Gateway-Modul-Cache). Report: `skills/references/bughunt-runde19-report.md`.
+69 Automatik-Treffer des Scans wurden als `false_positive` triagiert (65 aus `tests/`).
+
+**R19-A2 (P2) — `_atomic_write_json` schloss den fd doppelt.** `os.fdopen` übernimmt den
+Deskriptor, das `finally` schloss dieselbe Nummer erneut. Ohne Nebenläufigkeit nur ein
+geschlucktes EBADF; mit einem zweiten Thread traf der Close einen fremden fd (Writer starb
+in 3 von 3 Läufen mit `[Errno 9]`). Jetzt Sentinel `fd = -1` wie in `shared/patterns.py`.
+
+**R19-B1 (P2) — `scan` erkannte Frameworks vor jeder Validierung.** `detect_fast()` startet je
+Detector ein eigenes `rglob` ohne Deadline; ein Tippfehler in `patterns` kostete auf `/tmp`
+149 s trotz `timeout=1`. `timeout`/`max_files`/`_tree_too_large` laufen jetzt zuerst, die
+Auto-Erkennung nur noch ohne explizite Auswahl (dort speist sie keinen Filter).
+
+
 ## [0.6.57] — 2026-12-09
 
 ### Bug-Hunt Runde 18 — Tool-Fläche, Session-Writer, Zähler
@@ -193,26 +212,6 @@ bughunt-Store nicht. Jetzt dieselbe Funktion und dieselbe Frist.
 **R17-03 (INFO, wont_fix)** — „0 automatische Findings (1 Kandidaten)" ist
 korrekt, aber missverständlich; Kandidatenzahl bleibt daneben stehen.
 
-
-## [0.6.55] — 2026-12-09
-
-### R16-14 — Programmfehler in der Pattern-Ableitung waren unsichtbar
-
-`_auto_deduce_patterns` zählte jede Ausnahme in denselben Topf, nannte nur den
-**ersten** Grund und loggte alles auf `debug`. Ein `AttributeError` aus dem
-eigenen Code sah damit aus wie eine abgelehnte Validierung — und der Aufrufer
-erfuhr gar nichts.
-
-Jetzt getrennt:
-
-* erwartbare Ablehnung (`ValueError`, `TimeoutError`, `PatternStoreCorrupt`,
-  `OSError`) → eine `warning` pro Lauf mit bis zu drei Gründen und Häufigkeit
-* alles andere → `error` mit Traceback (die ersten drei Fälle, der Rest
-  gezählt), damit ein systematischer Bug nicht das Log flutet
-
-Fünf Tests in `tests/test_bughunt/test_deduce_pattern_errors.py`, darunter die
-Zusicherung, dass ein Programmfehler **nicht** als „Pattern nicht abgeleitet"
-gezählt wird.
 
 <!-- END README_AUTO -->
 

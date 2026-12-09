@@ -740,13 +740,31 @@ def grep_batch(
             _set_status(status, pattern["pattern_id"], "unreadable")
         return results
 
+    # R14-26: C8 stand hier als Kommentar ohne Code — jeder Chunk bekam erneut
+    # das volle timeout, die Laufzeit war n x 60 s. Jetzt gibt es ein echtes
+    # Gesamtbudget: deadline einmal berechnet, jeder Aufruf bekommt nur die
+    # Restzeit; ist sie aufgebraucht, endet der Rest als "timeout".
+    # R19-A1: die Deadline steht jetzt **vor** dem PCRE-Block. Vorher bekam
+    # ``regex_batch`` weder ``timeout`` noch die Restzeit und lief mit seinem
+    # Default von 60 s je Muster — ausserhalb des Gesamtbudgets.
+    _deadline = time.monotonic() + timeout * _TOTAL_BUDGET_FACTOR
+
+    def _remaining_timeout() -> int:
+        """Restzeit des Gesamtbudgets in Sekunden; 0 = aufgebraucht."""
+        left = _deadline - time.monotonic()
+        if left <= 0:
+            return 0
+        return max(1, min(timeout, int(left)))
+
     if pcre:
         # C-04: PCRE-Muster laufen ueber die Python-Engine — dieselbe, die
         # ``scan_type="regex"`` benutzt. Der Aufrufer bekommt damit Treffer
         # statt einer stillen 0 und im Fehlerfall `invalid_pattern`.
         from scout.shared.regex_scan import regex_batch
         logger.debug("grep batch: %d PCRE-Patterns via regex_batch", len(pcre))
-        for pid, hits in regex_batch(pcre, project_root, status=status).items():
+        pcre_budget = max(0.0, _deadline - time.monotonic())
+        for pid, hits in regex_batch(pcre, project_root, timeout=pcre_budget,
+                                     status=status).items():
             results.setdefault(pid, []).extend(hits)
 
     if not usable:
@@ -772,19 +790,6 @@ def grep_batch(
         # Baum, und `sorted(flags)` zerlegte die Paare (Option/Wert).
         pairs = tuple(sorted(zip(flags[::2], flags[1::2]))) if flags else ()
         by_glob.setdefault(pairs, []).append(pattern)
-
-    # R14-26: C8 stand hier als Kommentar ohne Code — jeder Chunk bekam erneut
-    # das volle timeout, die Laufzeit war n x 60 s. Jetzt gibt es ein echtes
-    # Gesamtbudget: deadline einmal berechnet, jeder Aufruf bekommt nur die
-    # Restzeit; ist sie aufgebraucht, endet der Rest als "timeout".
-    _deadline = time.monotonic() + timeout * _TOTAL_BUDGET_FACTOR
-
-    def _remaining_timeout() -> int:
-        """Restzeit des Gesamtbudgets in Sekunden; 0 = aufgebraucht."""
-        left = _deadline - time.monotonic()
-        if left <= 0:
-            return 0
-        return max(1, min(timeout, int(left)))
 
     glob_root = os.path.dirname(project_root) or "." if single_file else project_root
     # R7-05: ein interner Symlink liefert jeden Treffer zweimal (Original- und

@@ -74,9 +74,25 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
     project = str(Path(project).expanduser())
     scope = args.get("scope", "quick")
     valid_scopes = {"quick", "comprehensive", "custom"}
+    # R19-B5: die Handlerebene prueft selbst. Vorher warf ``scope=['quick']``
+    # einen TypeError (unhashable list) aus dem Handler — der Envelope fehlte
+    # komplett. Nur der Dispatcher prueft Typen; Hooks und direkte Aufrufe
+    # umgehen ihn.
+    if not isinstance(scope, str):
+        return base._err(
+            f"scope muss ein String sein (erhalten: {type(scope).__name__})"
+        )
+    scope = scope.strip() or "quick"
     if scope not in valid_scopes:
         return base._err(f"scope muss eine sein von: {', '.join(sorted(valid_scopes))}")
     focus_areas = args.get("focus_areas", [])
+    if focus_areas in (None, ""):
+        focus_areas = []
+    if not isinstance(focus_areas, (list, tuple)):
+        return base._err(
+            f"focus_areas muss eine Liste sein (erhalten: {type(focus_areas).__name__})"
+        )
+    focus_areas = [str(f) for f in focus_areas]
     # R9-30: sieht der Wert wie ein Pfad aus, muss er einer sein. Ein Tippfehler
     # legte bisher still eine Session an, deren Scans alle ins Leere liefen.
     # Bewusst Warnung statt Fehler: der Pfad darf auch erst spaeter entstehen.
@@ -145,6 +161,30 @@ def _field_error(args: dict) -> str:
     return ""
 
 
+def _line_error(args: dict) -> str:
+    """``line`` pruefen — Rueckgabe: Fehlertext oder "" (R19-B5).
+
+    Ohne diese Pruefung nahm der Handler ``float('nan')`` an; der Wert landete
+    als ``"line": NaN`` in der Session-Datei (bis 0.6.57 ohne ``allow_nan=False``
+    sogar gueltig geschrieben, danach als Ausnahme aus dem Handler). Der
+    Dispatcher prueft ``integer`` — Hooks und direkte Aufrufe umgehen ihn.
+    """
+    raw = args.get("line", 0)
+    if raw in (None, ""):
+        return ""
+    if isinstance(raw, bool):
+        return "line muss eine ganze Zahl sein (bool erhalten)"
+    try:
+        value = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return f"line muss eine ganze Zahl sein (erhalten: {raw!r})"
+    if isinstance(raw, float) and not float(raw).is_integer():
+        return f"line muss eine ganze Zahl sein (erhalten: {raw!r})"
+    if value < -1 or value > 10_000_000:
+        return f"line ausserhalb des Bereichs [-1, 10000000]: {value}"
+    return ""
+
+
 def bug_hunt_finding(args: dict, **kwargs) -> str:
     """Add a finding to a session."""
     core = base._get_core()
@@ -176,6 +216,9 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     field_error = _field_error(args)
     if field_error:
         return base._err(f"finding abgelehnt: {field_error}")
+    line_error = _line_error(args)
+    if line_error:
+        return base._err(f"finding abgelehnt: {line_error}")
     title = str(args.get("title") or "").strip()
     if not title:
         return base._err("title ist erforderlich")
@@ -539,35 +582,49 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
         return base._err(
             f"format={export_format!r} ungueltig — erlaubt: json, markdown")
     output = args.get("output", "")
-    if export_format == "markdown":
-        content = core.generate_markdown_report(session, "severity")
-    else:
-        content = json.dumps(session.to_dict(), ensure_ascii=False, indent=2)
-    result = {"session_id": session_id, "format": export_format, "content": content}
+    resolved_out = None
     if output:
         # Review #157391 Punkt 2: der Pfad kam vom Modell und durfte ueberallhin
-        # schreiben (Shell-RCs, Hermes-Config). Jetzt nur unter EXPORTS_DIR;
-        # wer woanders speichern will, nimmt write_file mit dem gelieferten content.
+        # schreiben (Shell-RCs, Hermes-Config). Jetzt nur unter EXPORTS_DIR.
+        # R19-B2: die Pfadpruefung steht VOR dem Rendern — ein abgelehnter Pfad
+        # kostet dann keinen 200-kB-Report.
         from pathlib import Path
 
         from scout.shared import paths as _paths
 
         try:
             root = _paths.EXPORTS_DIR.resolve()
-            candidate = Path(output).expanduser()
+            candidate = Path(str(output)).expanduser()
             if not candidate.is_absolute():
                 candidate = root / candidate
-            resolved = candidate.resolve()
-            if resolved != root and root not in resolved.parents:
-                return base._err(
-                    f"output muss unter {root} liegen (erhalten: {resolved}). "
-                    "Fuer andere Ziele den content mit write_file speichern."
-                )
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-            resolved.write_text(content, encoding="utf-8")
-            result["output_path"] = str(resolved)
+            resolved_out = candidate.resolve()
         except Exception as e:
             return base._err(f"Export fehlgeschlagen: {e}")
+        if resolved_out != root and root not in resolved_out.parents:
+            return base._err(
+                f"output muss unter {root} liegen (erhalten: {resolved_out}). "
+                "Ohne output kommt der Inhalt inline, mit gueltigem Pfad steht er "
+                "in der Datei."
+            )
+    if export_format == "markdown":
+        content = core.generate_markdown_report(session, "severity")
+    else:
+        content = json.dumps(session.to_dict(), ensure_ascii=False, indent=2)
+    result: dict[str, object] = {"session_id": session_id, "format": export_format}
+    if resolved_out is not None:
+        try:
+            resolved_out.parent.mkdir(parents=True, exist_ok=True)
+            resolved_out.write_text(content, encoding="utf-8")
+        except OSError as e:
+            return base._err(f"Export fehlgeschlagen: {e}")
+        # R19-B2: der Inhalt steht in der Datei. Ihn zusaetzlich inline zu
+        # liefern kostete bei 120 Findings 58k Zeichen, bei 400 rund 199k —
+        # der Aufrufer zahlte den Export zweimal.
+        result["output_path"] = str(resolved_out)
+        result["content_chars"] = len(content)
+        result["content_bytes"] = len(content.encode("utf-8"))
+    else:
+        result["content"] = content
     return base._ok(result)
 
 

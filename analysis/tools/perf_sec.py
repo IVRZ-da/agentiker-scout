@@ -190,6 +190,13 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
         "summary": {"errors_scanned": 0, "vulnerabilities_found": 0},
     }
     errors: list[Any] = []
+    # R19-D2: das Zeitbudget des Aufrufers gilt fuer alle Sektionen; die
+    # Shared-Pattern-Sektion bekam es vorher nicht und lief mit 60 s × 4.
+    try:
+        timeout = int(args.get("timeout") or 60)
+    except (TypeError, ValueError):
+        timeout = 60
+    timeout = max(1, min(300, timeout))
     # R16-05: Status je angeforderter Sektion — "keine Treffer" ist ein
     # Ergebnis, "Sektion kaputt" nicht. Grundlage fuer den Degradationsvertrag.
     section_status: dict[str, Any] = {}
@@ -250,6 +257,7 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                 shared = _run_shared_pattern_scans(
                     path=path,
                     kinds=["security"],
+                    timeout=timeout,  # R19-D2: Budget des Aufrufers gilt auch hier
                 )
                 # R15-06: ein kaputter Pattern-Store ist kein "0 Vulnerabilities".
                 # Die Signale von R14-10 wurden hier verworfen.

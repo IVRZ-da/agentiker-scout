@@ -142,13 +142,16 @@ def check_version_consistency() -> bool:
         path = os.path.join(REPO_ROOT, filepath)
         if not os.path.exists(path):
             return None
-        m = re.search(pattern, open(path).read())
+        # R19-E1: ohne re.MULTILINE matchte `^## ...` nie (CHANGELOG -> None).
+        m = re.search(pattern, open(path).read(), re.MULTILINE)
         return m.group(1) if m else None
 
     versions = {
-        "VERSION": extract_version("VERSION", r'([\d.]+)'),
-        "plugin.yaml": extract_version("plugin.yaml", r'version:\s*([\d.]+)'),
-        "pyproject.toml": extract_version("pyproject.toml", r'version\s*=\s*"([\d.]+)"'),
+        "VERSION": extract_version("VERSION", r'^\s*([\d.]+)\s*$'),
+        # R19-E2: `version:\s*([\d.]+)` traf `manifest_version: 2` statt der
+        # echten Zeile `version: "0.6.58"` (Anfuehrungszeichen). Ankern + Quotes.
+        "plugin.yaml": extract_version("plugin.yaml", r'^version:\s*["\']?([\d.]+)'),
+        "pyproject.toml": extract_version("pyproject.toml", r'^version\s*=\s*["\']([\d.]+)'),
         "CHANGELOG.md": extract_version("CHANGELOG.md", r'^## \[?([\d.]+)\]?'),
     }
 

@@ -24,7 +24,15 @@ _NON_FINDING_KEYS = frozenset({
     "notes", "tags", "instructions", "hints",
 })
 #: R18-A3: derselbe Beifang als ``*_count``-Feld (``recommendations_count``).
-_NON_FINDING_BASES = _NON_FINDING_KEYS | {"recommendation"}
+#: R19-A3: ``count``/``total`` sind Gesamtzahlen, kein Fund — sonst meldet
+#: ``{"count": 0}`` einen Fund.
+_NON_FINDING_BASES = _NON_FINDING_KEYS | {"recommendation", "count", "total"}
+
+
+def _is_spurious_key(key: str) -> bool:
+    """Schluessel, der keinen Fund beschreibt (Beifang/Zaehler/Gesamtzahl)."""
+    base = key[:-len("_count")] if key.endswith("_count") else key
+    return base in _NON_FINDING_BASES
 
 
 def _finding_count(findings: dict) -> int:
@@ -39,6 +47,8 @@ def _finding_count(findings: dict) -> int:
     R18-A2/A3: ``*_count``-Felder gelten auch ohne begleitende Liste, und
     Beifang-Counts (``recommendations_count``) zaehlen nicht mit.
     R18-A1: ``None``-Werte sind kein Fund (``findings=null`` ergab 1).
+    R19-A3: der Rueckfall auf die Schluesselzaehlung benutzt dieselbe
+    Beifang-Definition — vorher meldete ``{"notes_count": 3}`` einen Fund.
     """
     lists = {k: v for k, v in findings.items()
              if isinstance(v, list) and k not in _NON_FINDING_KEYS}
@@ -58,7 +68,10 @@ def _finding_count(findings: dict) -> int:
     if any(isinstance(v, list) for v in findings.values()):
         # Nur Beifang-Listen (recommendations/sources) — keine Funde (R17-01).
         return 0
-    return sum(1 for v in findings.values() if v is not None)
+    # R19-A3: derselbe Beifang-Filter wie oben. {notes_count: 3} meldete hier
+    # einen Fund, weil counts leer blieb und jeder Nicht-None-Wert zaehlte.
+    return sum(1 for k, v in findings.items()
+               if v is not None and not _is_spurious_key(k))
 
 
 def analysis_report_tool(args: dict, **kwargs) -> str:

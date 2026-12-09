@@ -1,5 +1,89 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.58] — 2026-12-09
+
+### Bug-Hunt Runde 19 — Fixwellen-Kanten, Aufruf-Fläche, Store-Locks, Zeitbudgets
+
+Sechzehn Befunde auf 0.6.57 (2 P2, 11 P3, 3 INFO); ein Kandidat (B6) nach Gegenprobe
+widerlegt (Gateway-Modul-Cache). Report: `skills/references/bughunt-runde19-report.md`.
+69 Automatik-Treffer des Scans wurden als `false_positive` triagiert (65 aus `tests/`).
+
+**R19-A2 (P2) — `_atomic_write_json` schloss den fd doppelt.** `os.fdopen` übernimmt den
+Deskriptor, das `finally` schloss dieselbe Nummer erneut. Ohne Nebenläufigkeit nur ein
+geschlucktes EBADF; mit einem zweiten Thread traf der Close einen fremden fd (Writer starb
+in 3 von 3 Läufen mit `[Errno 9]`). Jetzt Sentinel `fd = -1` wie in `shared/patterns.py`.
+
+**R19-B1 (P2) — `scan` erkannte Frameworks vor jeder Validierung.** `detect_fast()` startet je
+Detector ein eigenes `rglob` ohne Deadline; ein Tippfehler in `patterns` kostete auf `/tmp`
+149 s trotz `timeout=1`. `timeout`/`max_files`/`_tree_too_large` laufen jetzt zuerst, die
+Auto-Erkennung nur noch ohne explizite Auswahl (dort speist sie keinen Filter).
+
+**R19-A1 (P3) — `grep_batch` verlor den `timeout` im PCRE-Zweig.** `regex_batch` lief mit 60 s
+Default; die Deadline wird jetzt vor dem PCRE-Block berechnet und die Restzeit durchgereicht.
+Halb-Fix von R18-B1, eine Ebene tiefer.
+
+**R19-A3 (P3) — `_finding_count` zählte Beifang-Zähler als Fund.** `{"notes_count": 3}` ergab
+1 statt 0; der Rückfall auf die Schlüsselzählung benutzt jetzt denselben Filter
+(`count`/`total` ebenfalls ausgenommen).
+
+**R19-A4 (P3) — Log-Echo der `session_id`.** Die Exception trug die rohe Eingabe; eine
+100.000-Zeichen-ID erzeugte eine 100.000-Zeichen-Logzeile. `_brief()` kürzt auf 64 Zeichen.
+
+**R19-B2 (P3) — `export` lieferte den Dateiinhalt zusätzlich inline.** 120 Findings: 58.674
+Zeichen Antwort bei 58.368-Byte-Datei. Mit `output` gibt es jetzt `output_path` +
+`content_bytes`; der Inhalt kommt nur ohne `output`. Die Pfadprüfung läuft vor dem Rendern.
+
+**R19-B3 (P3) — `finding` deduplizierte kubisch.** `_dedupe_incoming` scannte je Eintrag die
+ganze Bestandsliste (1.000 Annahmen 76,6 s, 779.550 Vergleiche für 50 Annahmen). Neuer
+Bucket-Index über `(file, line, pattern_id)` — exakte Partition, `is_same_finding` bleibt der
+Vergleich. 1.000 Annahmen jetzt 23 s (Rest: Datei-Rewrite je Save).
+
+**R19-B4 (P3) — EACCES galt als korruptes JSON.** `_read_payload` warf Lesefehler und
+Parse-Fehler zusammen; `chmod 000` wurde als „kein gültiges JSON" mit Reparaturaufforderung
+gemeldet. `_read_payload_with_reason` trennt beides.
+
+**R19-B5 (P3) — Handler-Ebene ohne Typprüfung.** `scope=['quick']` warf einen `TypeError` aus
+dem Handler (kein Envelope), `line=NaN` wurde persistiert. Handler prüfen `scope`,
+`focus_areas` und `line`; der Writer schreibt mit `allow_nan=False` (RFC 8259).
+
+**R19-C1 (INFO) — `cleanup_old_sessions` brach bei `stat`-Fehlern ab.** Ein baumelnder Symlink
+legte Alter-, Anzahl- und Temp-Sweep lahm. Unlesbare Einträge werden übersprungen.
+
+**R19-C2 (P3) — `cleanup` löschte ohne Session-Lock.** Ein aktiver Halter arbeitete danach
+unter einem Lock, der seine Datei nicht mehr schützte. Jede Kandidatendatei wird jetzt unter
+`_session_lock` entfernt; belegte Locks werden übersprungen.
+
+**R19-C3 (P3) — `_unlink_session_lock` gab den flock vor dem `unlink` frei.** Ein Prozess, der
+die Datei im Fenster geöffnet hatte, sperrte einen namenlosen Inode, während der nächste
+Schreiber eine neue Datei anlegte. `_session_lock` prüft nach dem `flock` den Inode
+(`_lock_belongs_to_path`) und versucht sonst neu; der Lock-`unlink` passiert im gehaltenen Lock.
+
+**R19-D1 (P3) — `_call_tool_direct` schluckte `timeout`.** Der Wrapper-Parameter hieß wie das
+Tool-Argument und schluckte es; `analysis_deadcode` meinte damit `code_unused_finder`s Limit
+(immer 60 s). Jetzt `watchdog_timeout`, `timeout` erreicht das Tool.
+
+**R19-D2 (P3) — Shared-Pattern-Sektion ohne Zeitbudget.** `_run_shared_pattern_scans` hatte
+keinen `timeout`-Parameter und lief mit 60 s × 4. `arch_deadcode` und `perf_sec` reichen ihr
+Budget jetzt durch.
+
+**R19-D3 (INFO) — `max_sources` war kein Deckel**, sondern ein Lesefaktor je Runde:
+`max_sources=1` lieferte 3 Quellen, Default 50 bis 150. `run_research` kappt jetzt und meldet
+`sources_truncated`.
+
+**R19-D4 (INFO) — `max_files` blieb bei erschöpfter Zähl-Deadline ungeprüft** und der Hinweis
+verschwand. `_tree_too_large(detail=…)` meldet `inconclusive`; `scan` setzt
+`max_files_checked: false` und `incomplete`.
+
+Volle Suite 3899 passed / 8 skipped (34 neue Regressionen in
+`tests/test_bughunt/test_r19_regressions.py`).
+
+**R19-E1/E2 (INFO, beim Release-Gate gefunden) — Versions-Check des Pre-Commit-Hooks
+meldete falschen Drift.** `re.search` lief ohne `MULTILINE`, deshalb fand
+`^## \[?([\d.]+)` den CHANGELOG-Eintrag nie (`None`); `version:\s*([\d.]+)` traf
+`manifest_version: 2` statt `version: "0.6.58"`, weil die Anführungszeichen im Muster
+fehlten. Beide Muster sind jetzt geankert, Quote-tolerant und mit `MULTILINE` — der Check
+meldet bei korrektem Stand „Version 0.6.58 konsistent" statt „Drift".
+
 ## [0.6.57] — 2026-12-09
 
 ### Bug-Hunt Runde 18 — Tool-Fläche, Session-Writer, Zähler

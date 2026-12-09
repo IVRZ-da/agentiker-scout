@@ -223,6 +223,7 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
             shared = _run_shared_pattern_scans(
                 path=path,
                 kinds=["code-quality"],
+                timeout=timeout,  # R19-D2: Budget des Aufrufers gilt auch hier
             )
             if shared.get("pattern_matches"):
                 report["findings"]["shared_patterns"] = shared["pattern_matches"]

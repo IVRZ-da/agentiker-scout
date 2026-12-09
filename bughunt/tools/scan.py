@@ -104,9 +104,14 @@ def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, c
         pattern_ids = list(dict.fromkeys(list(pattern_ids) + list(preset_ids)))
 
     # Framework Auto-Detection
+    # C6: eine explizite Auswahl (Preset oder Pattern-IDs) wird ohnehin nicht
+    # gefiltert — R19-B1: dann hat die Erkennung nur Anzeigewert und kostet
+    # einen Vollwalk je Detector (auf /tmp 149 s). Sie laeuft nur noch, wenn ihr
+    # Ergebnis den Filter speist.
+    explicit_selection = bool(preset_name) or bool(pattern_ids)
     explicit_fw = bool(fw_list)  # vor der Detection merken
     fw_profile = None
-    if not fw_list:
+    if not fw_list and not explicit_selection:
         try:
             from scout.shared.framework_detector import FrameworkDetector
             detector = FrameworkDetector(scan_path)
@@ -125,7 +130,7 @@ def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, c
     # Filter nicht lautlos halbieren (go-backend verlor seine Go-Patterns,
     # medusa-admin endete leer, `all` lieferte 37 von 67). `all` ist ein
     # Vollscan und filtert nie; bei expliziter Auswahl behalten wir alles.
-    explicit_selection = bool(preset_name) or bool(pattern_ids)
+    # R19-B1: ``explicit_selection`` steht jetzt oben bei der Auto-Erkennung.
     # Eine explizit uebergebene frameworks-Liste ist eine Nutzerwahl und
     # filtert weiterhin; `all` und ein explizites Preset tun es nicht. Wichtig:
     # die Auto-Detection fuellt fw_list ebenfalls — deshalb explicit_fw.
@@ -177,12 +182,19 @@ _DEFAULT_SCAN_TIMEOUT = 30
 _DEFAULT_MAX_FILES = 5000
 
 
-def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, int]:
+def _tree_too_large(root: str, max_files: int, deadline: float,
+                    detail: dict | None = None) -> tuple[bool, int]:
     """Zaehlt Dateien bis zur Obergrenze; ``(zu_gross, gezaehlt)``.
 
     ``deadline`` begrenzt die Zaehlung selbst — bei ``~`` oder ``/`` waere ein
     vollstaendiger Walk genauso teuer wie der Scan, den er verhindern soll.
+    R19-D4: laeuft die Deadline ab, ist das Ergebnis **unentschieden** (``False``
+    plus die bisher gezaehlte Zahl). Der Aufrufer verlor diese Information
+    vorher; ueber ``detail["inconclusive"]`` kann er sie in die Antwort heben.
     """
+    if detail is None:
+        detail = {}
+    detail.update({"inconclusive": False, "counted": 0})
     if not os.path.isdir(root):
         return False, 0
     counted = 0
@@ -202,9 +214,13 @@ def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, i
         dirnames[:] = [d for d in dirnames if not is_excluded_dir(d)]
         counted += sum(1 for f in filenames if not is_excluded_file(f))
         if counted > max_files:
+            detail.update({"inconclusive": False, "counted": counted})
             return True, counted
         if time.monotonic() - started > deadline:
-            return False, counted  # unentschieden: nicht blockieren
+            # unentschieden: nicht blockieren, aber auch nicht als geprueft melden
+            detail.update({"inconclusive": True, "counted": counted})
+            return False, counted
+    detail.update({"inconclusive": False, "counted": counted})
     return False, counted
 
 
@@ -551,23 +567,11 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         )
     fw_list = args.get("frameworks", [])
 
-    # Patterns auflösen (Preset + Framework-Filter)
-    try:
-        resolved, fw_list, fw_profile = _resolve_scan_patterns(
-            pattern_ids, preset_name, fw_list, core, scan_path
-        )
-    except ValueError as e:
-        return base._err(str(e))
-
-    if not resolved:
-        return base._err(f"Keine Patterns gefunden für: {pattern_ids}")
-
-    # Scan-Runner für grep-basierte Patterns
-    try:
-        from .. import bughunt_scanrunner as runner
-    except ImportError:
-        import bughunt_scanrunner as runner
-
+    # R19-B1: Validierung VOR der Pattern-Aufloesung. ``_resolve_scan_patterns``
+    # startet die Framework-Erkennung (je Detector ein eigener ``rglob`` ohne
+    # Deadline). Vorher lief die Erkennung vor jeder Pruefung: ein Tippfehler in
+    # ``patterns`` kostete auf ``/tmp`` 149 s trotz ``timeout=1``, und
+    # ``max_files`` griff ebenfalls erst danach.
     try:
         timeout = int(args.get("timeout") or _DEFAULT_SCAN_TIMEOUT)
     except (TypeError, ValueError):
@@ -590,12 +594,34 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R14-17: ein Scan auf '~' oder '/' lief ueber den ganzen Baum — 60 s ohne
     # Zwischenmeldung und ohne Ergebnis. Die Obergrenze wird VOR dem Lauf
     # geprueft; der Walk selbst hat ein eigenes Budget.
-    too_big, counted = _tree_too_large(scan_path, max_files, deadline=min(timeout, 10))
+    # R19-D4: ``inconclusive`` heisst, die Zaehlung lief in ihre Deadline — die
+    # Obergrenze ist dann unbewiesen und das steht in der Antwort.
+    count_detail: dict = {}
+    too_big, counted = _tree_too_large(scan_path, max_files,
+                                       deadline=min(timeout, 10),
+                                       detail=count_detail)
     if too_big:
         return base._err(
             f"Scan-Pfad ist zu gross (>{max_files} Dateien, gezaehlt {counted}). "
             "Bitte ein Unterverzeichnis scannen oder max_files erhoehen."
         )
+
+    # Patterns auflösen (Preset + Framework-Filter)
+    try:
+        resolved, fw_list, fw_profile = _resolve_scan_patterns(
+            pattern_ids, preset_name, fw_list, core, scan_path
+        )
+    except ValueError as e:
+        return base._err(str(e))
+
+    if not resolved:
+        return base._err(f"Keine Patterns gefunden für: {pattern_ids}")
+
+    # Scan-Runner für grep-basierte Patterns
+    try:
+        from .. import bughunt_scanrunner as runner
+    except ImportError:
+        import bughunt_scanrunner as runner
 
     pattern_dicts = [p.to_dict() if hasattr(p, 'to_dict') else p.__dict__ for p in resolved]
     # R15-01: der Runner darf das Werkzeug nicht mit einer Ausnahme verlassen.
@@ -654,6 +680,12 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         scan_result, summary, fw_profile, fw_list, duplicates,
         auto_add=auto_add,
     )
+    # R19-D4: die Dateizahl wurde nie geprueft (Zaehl-Deadline) — das gehoert
+    # in die Antwort, nicht ins stille Nichts.
+    if count_detail.get("inconclusive"):
+        result["max_files_checked"] = False
+        result["files_counted"] = count_detail.get("counted", 0)
+        result["incomplete"] = True
     # R4-13: der Bestand der Session steht getrennt von "in diesem Lauf neu".
     result["auto_findings_in_session"] = len(session.findings)
     # R14-07: effektiver Pfad + Herkunft, damit ein stiller Fallback auf

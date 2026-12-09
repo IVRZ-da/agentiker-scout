@@ -45,16 +45,37 @@ def _mtime_key(path: Path) -> str:
         return ""
 
 
+#: R19-A4: Zeichen, die eine Eingabe in Fehlertexten behalten darf.
+_BRIEF_LIMIT = 64
+
+
+def _brief(value: Any, limit: int = _BRIEF_LIMIT) -> str:
+    """Eingabe fuer Fehlertexte kuerzen (R19-A4).
+
+    Fehlertexte landen in Antworten **und** in Logzeilen. Ohne Deckel kostet
+    eine 100.000-Zeichen-``session_id`` 100 KB Journal pro Fehlversuch.
+    """
+    text = str(value)
+    if len(text) <= limit:
+        return repr(text)
+    return f"{text[:limit]!r}…(len={len(text)})"
+
+
 # Die session_id landet im Dateinamen. Nur harmlose Zeichen zulassen, damit
 # weder "../../etc/passwd" noch ein absoluter Pfad das Verzeichnis verlaesst.
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _canonical_session_id(session_id: str) -> str:
-    """Kanonische session_id (gestrippt, validiert). Raises ValueError."""
+    """Kanonische session_id (gestrippt, validiert). Raises ValueError.
+
+    R19-A4: die Fehlermeldung trug die rohe Eingabe ungekuerzt. ``load_session``
+    und ``delete_session`` loggen ``str(exc)`` — ein Aufruf mit 100.000 Zeichen
+    schrieb eine 100.000-Zeichen-Logzeile pro Fehlversuch ins Journal.
+    """
     sid = str(session_id or "").strip()
     if not _SESSION_ID.match(sid):
-        raise ValueError(f"ungueltige session_id: {session_id!r}")
+        raise ValueError(f"ungueltige session_id: {_brief(session_id)}")
     return sid
 
 
@@ -75,28 +96,61 @@ def _session_lock(session_id: str) -> Iterator[None]:
     wuerde dieselbe Zieldatei unter einem anderen Lock schuetzen.
     R18-C4: mit Deadline. Vorher blockierte ein haengender Schreiber
     ``save_session`` unbegrenzt; die Pattern-Stores warten seit jeher 10 s.
+    R19-C3: nach dem ``flock`` wird geprueft, ob der Pfad noch auf denselben
+    Inode zeigt. ``cleanup_old_sessions`` loescht Lock-Dateien; ein Prozess, der
+    die Datei zwischen ``open`` und ``flock`` geoeffnet hat, sperrt sonst einen
+    namenlosen Inode, waehrend der naechste Schreiber eine neue Datei anlegt —
+    zwei Halter, die sich fuer exklusiv halten.
     """
     _ensure_dirs()
     lock_path = SESSIONS_DIR / f"{session_id}.lock"
-    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
     deadline = time.monotonic() + _LOCK_TIMEOUT
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+    locked = False
     try:
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
             except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        f"Session-Lock {session_id} nach {_LOCK_TIMEOUT:.0f}s nicht erhalten"
-                    ) from None
-                time.sleep(0.05)
+                pass
+            else:
+                if _lock_belongs_to_path(fd, lock_path):
+                    locked = True
+                    break
+                # Pfad wurde ersetzt oder geloescht — Neuversuch auf der
+                # aktuellen Datei, sonst schuetzt der Lock nichts.
+                try:
+                    os.close(fd)
+                except OSError:  # pragma: no cover
+                    pass
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+                continue
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Session-Lock {session_id} nach {_LOCK_TIMEOUT:.0f}s nicht erhalten"
+                ) from None
+            time.sleep(0.05)
         yield
     finally:
+        if locked:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:  # pragma: no cover - fd bereits ungueltig
+                pass
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
             os.close(fd)
+        except OSError:  # pragma: no cover
+            pass
+
+
+def _lock_belongs_to_path(fd: int, lock_path: Path) -> bool:
+    """Gehoert der gehaltene Lock zu dem Inode, auf den der Pfad zeigt? (R19-C3)"""
+    try:
+        held = os.fstat(fd)
+        current = os.stat(lock_path)
+    except OSError:
+        return False
+    return (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino)
 
 
 #: R18-C4: Wartezeit auf den Session-Lock (wie die Pattern-Stores).
@@ -167,8 +221,21 @@ def _atomic_write_json(path: Path, data: Any) -> None:
                 os.fchmod(fd, existing_mode)
             except OSError:  # pragma: no cover - exotische Dateisysteme
                 pass
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
+        # R19-A2: ``os.fdopen`` uebernimmt den Deskriptor. Die Nummer darf
+        # danach nicht mehr geschlossen werden — der Kernel vergibt sie sofort
+        # neu (im Normalfall an das Verzeichnis-fsync unten, in einem Prozess
+        # mit weiteren Threads an einen fremden fd; der finally-close riss den
+        # dann mit). Sentinel wie in ``shared/patterns.py`` (R14-22).
+        try:
+            fh = os.fdopen(fd, "w", encoding="utf-8")
+        except OSError:
+            raise  # fd bleibt gesetzt, der finally-Zweig schliesst ihn
+        fd = -1  # ab hier besitzt ``fh`` den Deskriptor
+        with fh:
+            # R19-B5: NaN/Infinity sind kein gueltiges JSON (RFC 8259). Mit
+            # dem Default allow_nan=True landete ``"line": NaN`` auf Platte
+            # und jeder strikte Parser scheiterte am Report.
+            json.dump(data, fh, ensure_ascii=False, indent=2, allow_nan=False)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp_name, path)
@@ -191,12 +258,16 @@ def _atomic_write_json(path: Path, data: Any) -> None:
             pass
         raise
     finally:
-        # R18-C2: ``os.fdopen`` schliesst den fd im Erfolgsfall selbst; scheitert
-        # es (EMFILE/ENOMEM), blieb er bisher offen (4 -> 5 fds pro Fehler).
-        try:
-            os.close(fd)
-        except OSError:
-            pass
+        # R19-A2: ``os.fdopen`` schliesst den fd im Erfolgsfall selbst; scheitert
+        # es (EMFILE/ENOMEM), bleibt er offen und wird hier geschlossen. Der
+        # Sentinel ``-1`` verhindert den zweiten close auf eine Nummer, die
+        # inzwischen einem fremden Deskriptor gehoert (R18-C2 hatte nur den
+        # Fehlerpfad im Blick).
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def _int_or_zero(value: Any) -> int:
@@ -278,6 +349,19 @@ def _merge_finding_fields(winner: dict, loser: dict,
     return result
 
 
+def _dedupe_bucket(f: dict) -> tuple:
+    """Partitionsschluessel fuer die Dublettenpruefung (R19-B3).
+
+    ``is_same_finding`` vergleicht ``file``, ``line`` und ``pattern_id`` strikt
+    und behandelt ``column`` als Wildcard. Zwei Eintraege aus verschiedenen
+    Zellen koennen damit nie eine Dublette sein — der Bucket ist eine **exakte**
+    Partition, keine Naeherung. Vorher lief fuer jedes Finding eine lineare
+    Suche ueber den ganzen Bestand (O(n^2) je Speichern, kumuliert kubisch:
+    1.000 Annahmen = 76,6 s).
+    """
+    return (f.get("file"), f.get("line"), f.get("pattern_id"))
+
+
 def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> list[dict]:
     """Dublettenpruefung fuer zusammengefuehrte Findings (R5-17).
 
@@ -292,30 +376,40 @@ def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> li
     Ein identischer, frisch angelegter Eintrag aus einem parallelen Prozess darf
     sie nicht verdraengen — der andere Prozess hat deren id schon an den
     Aufrufer zurueckgegeben.
+
+    R19-B3: Kandidaten werden ueber :func:`_dedupe_bucket` vorgefiltert; der
+    Inhaltsvergleich bleibt ``is_same_finding``.
     """
     merged: list[dict] = []
+    buckets: dict[tuple, list[int]] = {}
     for f in new:
         if not isinstance(f, dict):
             continue
-        for i, kept in enumerate(merged):
-            if is_same_finding(kept, f):
-                kept_on_disk = kept.get("id") in prefer_ids
-                f_on_disk = f.get("id") in prefer_ids
-                if f_on_disk != kept_on_disk:
-                    # R7-08: der bereits gespeicherte Eintrag gewinnt die id.
-                    # B-03: nur die id — die Nutzdaten des Neuzugangs (Severity,
-                    # evidence, notes) werden in den Gewinner gemergt.
-                    if f_on_disk:
-                        merged[i] = _merge_finding_fields(f, kept)
-                    else:
-                        merged[i] = _merge_finding_fields(kept, f)
-                elif str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
-                    merged[i] = _merge_finding_fields(f, kept)
-                else:
-                    merged[i] = _merge_finding_fields(kept, f)
+        key = _dedupe_bucket(f)
+        found = -1
+        for i in buckets.get(key, ()):
+            if is_same_finding(merged[i], f):
+                found = i
                 break
-        else:
+        if found < 0:
             merged.append(f)
+            buckets.setdefault(key, []).append(len(merged) - 1)
+            continue
+        kept = merged[found]
+        kept_on_disk = kept.get("id") in prefer_ids
+        f_on_disk = f.get("id") in prefer_ids
+        if f_on_disk != kept_on_disk:
+            # R7-08: der bereits gespeicherte Eintrag gewinnt die id.
+            # B-03: nur die id — die Nutzdaten des Neuzugangs (Severity,
+            # evidence, notes) werden in den Gewinner gemergt.
+            if f_on_disk:
+                merged[found] = _merge_finding_fields(f, kept)
+            else:
+                merged[found] = _merge_finding_fields(kept, f)
+        elif str(f.get("updated_at", "")) > str(kept.get("updated_at", "")):
+            merged[found] = _merge_finding_fields(f, kept)
+        else:
+            merged[found] = _merge_finding_fields(kept, f)
     return merged
 
 
@@ -395,6 +489,34 @@ class SessionUnreadableError(RuntimeError):
     """
 
 
+def _read_payload_with_reason(path: Path) -> tuple[Optional[dict], str]:
+    """Session-Datei lesen und den Grund getrennt zurueckgeben (R19-B4).
+
+    ``_read_payload`` warf Lesefehler (EACCES, EIO) und Parse-/Encoding-Fehler
+    in denselben Topf; ``session_load_error`` meldete ``chmod 000`` als
+    "kein gueltiges JSON/UTF-8-Objekt" und lud zum Reparieren einer intakten
+    Datei ein. Rueckgabe: ``(payload, grund)`` — ``grund`` ist nur bei
+    ``payload is None`` gesetzt.
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as e:
+        logger.warning("Session %s nicht lesbar: %s", path.name, e)
+        return None, f"{path.name} ist nicht lesbar: {e}"
+    except UnicodeDecodeError as e:
+        logger.warning("Session %s unlesbar: %s", path.name, e)
+        return None, f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        logger.warning("Session %s unlesbar: %s", path.name, e)
+        return None, f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
+    if not isinstance(data, dict):
+        logger.warning("Session %s hat keine Objektform (%s)", path.name, type(data).__name__)
+        return None, f"{path.name} hat keine Objektform ({type(data).__name__})"
+    return data, ""
+
+
 def _read_payload(path: Path) -> Optional[dict]:
     """Session-Datei lesen — unlesbar heisst None, nie eine Ausnahme.
 
@@ -403,14 +525,7 @@ def _read_payload(path: Path) -> Optional[dict]:
     Eine einzige kaputte Datei machte Session und Tool damit dauerhaft
     unbenutzbar — auch Speichern scheiterte, weil der Merge den Altbestand las.
     """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
-        logger.warning("Session %s unlesbar: %s", path.name, e)
-        return None
-    if not isinstance(data, dict):
-        logger.warning("Session %s hat keine Objektform (%s)", path.name, type(data).__name__)
-        return None
+    data, _reason = _read_payload_with_reason(path)
     return data
 
 
@@ -455,9 +570,10 @@ def session_load_error(session_id: str) -> Optional[str]:
             return None
     except OSError as exc:  # pragma: no cover — exotische Dateisysteme
         return str(exc)
-    data = _read_payload(path)
+    data, reason = _read_payload_with_reason(path)
     if data is None:
-        return f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
+        # R19-B4: den echten Grund melden (Leserechte vs. Parse-Fehler).
+        return reason or f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
     return _payload_defect(data)
 
 
@@ -744,35 +860,48 @@ def validate_path(path: str, allowed_base: Optional[Path] = None) -> Optional[st
 # ======================================================================
 
 
-def _unlink_session_lock(json_path: Path) -> bool:
-    """Loescht ``<sid>.lock``, wenn kein Prozess ihn haelt (S1-04).
+def _stat_mtime(path: Path) -> Optional[float]:
+    """mtime oder ``None`` (R19-C1).
 
-    Der Lock gehoert zur Session-Datei. ``cleanup_old_sessions`` raeumte nur
-    ``*.json`` — ein Lock pro jemals angelegter Session blieb liegen (100er-
-    Limit greift dort nicht). Ein gehaltener Lock wird nicht angefasst:
-    ``flock(LOCK_NB)`` entscheidet, und ein Fehlschlag heisst "aktiv".
+    Zwischen ``glob()`` und ``stat()`` kann ein Eintrag verschwinden (paralleles
+    ``delete``, baumelnder Symlink). Vorher warf ``sorted(key=...stat()...)``
+    dann ``FileNotFoundError`` und der **ganze** Cleanup-Lauf brach ab — inklusive
+    Temp-Sweep.
     """
-    lock = json_path.with_suffix(".lock")
     try:
-        fd = os.open(str(lock), os.O_RDWR)
+        return path.stat().st_mtime
     except OSError:
-        return False
+        return None
+
+
+def _sessions_by_mtime() -> list[tuple[Path, float]]:
+    """Session-Dateien nach mtime, unlesbare Eintraege uebersprungen (R19-C1)."""
+    pairs = ((f, _stat_mtime(f)) for f in SESSIONS_DIR.glob("*.json"))
+    return sorted(((f, m) for f, m in pairs if m is not None),
+                  key=lambda pair: pair[1], reverse=True)
+
+
+def _remove_session_file(path: Path) -> bool:
+    """Session-Datei samt Lock **unter dem Session-Lock** entfernen (R19-C2/C3).
+
+    ``delete_session`` lockt seit R9-13; der Cleanup lief am Lock vorbei und
+    nahm einem aktiven Halter die Datei weg. Der ``unlink`` der Lock-Datei
+    passiert ebenfalls im gehaltenen Lock: der eigene fd haelt den Inode, ein
+    spaeterer Schreiber erkennt die Ersetzung ueber ``_lock_belongs_to_path``
+    und sperrt neu, statt auf einem namenlosen Inode zu landen.
+    """
+    lock_path = path.with_suffix(".lock")
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return False
-    finally:
-        try:
-            os.close(fd)
-        except OSError:
-            # R12 (C009): close() auf dem Lock-Deskriptor — ein Fehler hat hier
-            # keine Auswirkung, der Lock-Status ist bereits entschieden.
-            pass
-    try:
-        lock.unlink()
+        with _session_lock(path.stem):
+            path.unlink()
+            try:
+                lock_path.unlink()
+            except OSError:  # pragma: no cover - Lock war schon weg
+                pass
         return True
-    except OSError:
+    except (TimeoutError, OSError) as exc:
+        # R12 (C009): vorher ``pass`` — die Datei blieb ohne Hinweis liegen.
+        logger.warning("Session-Datei nicht geloescht (%s): %s", path.name, exc)
         return False
 
 
@@ -793,44 +922,31 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
     cutoff = now - (max_age_days * 86400)
     deleted = 0
 
-    sessions = sorted(SESSIONS_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-
     # Remove by age
-    for f in sessions:
-        if f.stat().st_mtime < cutoff:
-            try:
-                f.unlink()
-                deleted += 1
-            except OSError as exc:
-                # R12 (C009): vorher ``pass`` — die Datei blieb ohne Hinweis liegen.
-                logger.warning("Session-Datei nicht geloescht (%s): %s", f.name, exc)
-            else:
-                # S1-04: der Lock gehoert zur geloeschten Session.
-                _unlink_session_lock(f)
+    for f, mtime in _sessions_by_mtime():
+        if mtime < cutoff and _remove_session_file(f):
+            deleted += 1
 
     # Remove by count (keep newest max_sessions)
-    remaining = sorted(SESSIONS_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-    for f in remaining[max_sessions:]:
-        try:
-            f.unlink()
+    for f, _mtime in _sessions_by_mtime()[max_sessions:]:
+        if _remove_session_file(f):
             deleted += 1
-        except OSError as exc:
-            logger.warning("Session-Datei nicht geloescht (%s): %s", f.name, exc)
-        else:
-            _unlink_session_lock(f)
 
     # S1-04: verwaiste mkstemp-Reste. Sie entstehen, wenn ein Prozess zwischen
     # mkstemp und os.replace stirbt; _atomic_write_json raeumt nur im
     # except-Zweig auf. Aelter als eine Stunde = kein laufender Write.
     stale = now - 3600
     for tmp in SESSIONS_DIR.glob(".*.tmp"):
-        try:
-            if tmp.stat().st_mtime < stale:
+        tmp_mtime = _stat_mtime(tmp)
+        if tmp_mtime is None:
+            continue
+        if tmp_mtime < stale:
+            try:
                 tmp.unlink()
                 deleted += 1
-        except OSError as exc:
-            # R12 (C009): vorher ``pass`` — verwaister mkstemp-Rest blieb ohne Hinweis.
-            logger.warning("Verwaisten Temp-Rest nicht geloescht (%s): %s", tmp.name, exc)
+            except OSError as exc:
+                # R12 (C009): vorher ``pass`` — verwaister mkstemp-Rest blieb ohne Hinweis.
+                logger.warning("Verwaisten Temp-Rest nicht geloescht (%s): %s", tmp.name, exc)
 
     after = len(list(SESSIONS_DIR.glob("*.json")))
     if deleted:

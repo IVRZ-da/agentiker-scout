@@ -224,7 +224,8 @@ def _retry_for_json_support(tool_name: str, args: dict[str, Any], result: Any,
     return result
 
 
-def _call_tool_direct(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -> Any:
+def _call_tool_direct(name: str, watchdog_timeout: int = _DEFAULT_TOOL_TIMEOUT,
+                      **kwargs: Any) -> Any:
     """Ruft ein Tool direkt OHNE Thread-Executor auf.
 
     Verwendet registry.dispatch() im aktuellen Thread.
@@ -233,11 +234,18 @@ def _call_tool_direct(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs:
 
     Args:
         name: Tool-Name (z.B. "code_symbols")
-        timeout: Timeout in Sekunden
+        watchdog_timeout: eigenes Budget des Wrappers (derzeit nicht durchgesetzt)
         **kwargs: Tool-Argumente
 
     Returns:
         Tool-Ergebnis oder {"error": ...} bei Fehler.
+
+    R19-D1: der Parameter hiess ``timeout`` und schluckte jedes ``timeout=`` des
+    Aufrufers — ``analysis_deadcode`` meinte damit das Tool-Limit von
+    ``code_unused_finder`` (das Tool kennt ``timeout`` und warnt „Scan timed out
+    after Ns"), bekam aber immer seinen Default von 60 s. Ein Watchdog ist hier
+    nicht implementiert (der Aufruf laeuft im aktuellen Thread); das Zeitlimit
+    gehoert an das Tool.
     """
     try:
         from scout.shared.registry import registry
@@ -268,6 +276,7 @@ def _run_shared_pattern_scans(
     path: str,
     kinds: Optional[List[str]] = None,
     scan_language: str = "",
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Führt Shared Patterns (auto_analysis=True) gegen einen Pfad aus.
 
@@ -278,6 +287,8 @@ def _run_shared_pattern_scans(
         path: Absoluter Pfad zum Projekt-Root
         kinds: Filter auf analysis_kinds (z.B. ["security"], ["code-quality"])
         scan_language: Optionaler Sprach-Filter
+        timeout: Zeitbudget je grep-Aufruf (R19-D2). Ohne Angabe gilt der
+            Default von ``grep_batch`` (60 s je Aufruf, Gesamtbudget ×4).
 
     Returns:
         Dict mit "pattern_matches" (Liste) und "patterns_scanned" (count)
@@ -317,8 +328,13 @@ def _run_shared_pattern_scans(
     ]
     # Statuskanal: ein Timeout/fehlender Pfad ist kein "keine Treffer" (C4/C5).
     scan_status: dict[str, str] = {}
+    grep_kwargs: dict[str, Any] = {"status": scan_status}
+    if timeout:
+        # R19-D2: das Budget des Aufrufers gilt auch fuer die Shared-Pattern-
+        # Sektion. Vorher lief sie immer mit dem grep_batch-Default (60 s × 4).
+        grep_kwargs["timeout"] = max(1, int(timeout))
     batch_results = (
-        grep_batch(batch_patterns, path, status=scan_status) if batch_patterns else {}
+        grep_batch(batch_patterns, path, **grep_kwargs) if batch_patterns else {}
     )
 
     matches = []
