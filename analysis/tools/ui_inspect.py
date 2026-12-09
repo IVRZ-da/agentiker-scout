@@ -20,7 +20,7 @@ _BASELINE_DIR = Path(__file__).resolve().parent.parent / "data" / "baselines"
 def _baseline_path(url: str) -> Path:
     """Erzeugt einen eindeutigen Dateipfad fuer die Baseline einer URL."""
     _BASELINE_DIR.mkdir(parents=True, exist_ok=True)
-    url_hash = hashlib.md5(url.encode("utf-8")).hexdigest()[:16]
+    url_hash = hashlib.md5(url.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
     return _BASELINE_DIR / f"{url_hash}.json"
 
 

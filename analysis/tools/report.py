@@ -23,6 +23,8 @@ _NON_FINDING_KEYS = frozenset({
     "recommendations", "sources", "next_steps", "warnings", "errors",
     "notes", "tags", "instructions", "hints",
 })
+#: R18-A3: derselbe Beifang als ``*_count``-Feld (``recommendations_count``).
+_NON_FINDING_BASES = _NON_FINDING_KEYS | {"recommendation"}
 
 
 def _finding_count(findings: dict) -> int:
@@ -34,21 +36,29 @@ def _finding_count(findings: dict) -> int:
     Kategorien voellig ({items: [1], critical: [1,2,3,4]} -> 1 statt 5).
     R17-01: nur Fund-Listen zaehlen; ``recommendations``/``sources`` sind
     Beifang und blaehen die Zahl auf.
+    R18-A2/A3: ``*_count``-Felder gelten auch ohne begleitende Liste, und
+    Beifang-Counts (``recommendations_count``) zaehlen nicht mit.
+    R18-A1: ``None``-Werte sind kein Fund (``findings=null`` ergab 1).
     """
     lists = {k: v for k, v in findings.items()
              if isinstance(v, list) and k not in _NON_FINDING_KEYS}
+    counts = [v for k, v in findings.items()
+              if k.endswith("_count") and isinstance(v, int)
+              and k[:-len("_count")] not in _NON_FINDING_BASES]
     if lists:
         total = sum(len(v) for v in lists.values())
         if total == 0:
             # R16-19: ein explizites Zaehlfeld neben leeren Listen
             # ({hot_path_count: 2, hotspots: []}) nennt die Fundzahl selbst.
-            total = sum(int(v) for k, v in findings.items()
-                        if k.endswith("_count") and isinstance(v, int))
+            total = sum(counts)
         return total
+    if counts:
+        # R18-A2: derselbe Inhalt ohne die leere Liste zaehlt jetzt gleich.
+        return sum(counts)
     if any(isinstance(v, list) for v in findings.values()):
         # Nur Beifang-Listen (recommendations/sources) — keine Funde (R17-01).
         return 0
-    return len(findings)
+    return sum(1 for v in findings.values() if v is not None)
 
 
 def analysis_report_tool(args: dict, **kwargs) -> str:
@@ -60,6 +70,10 @@ def analysis_report_tool(args: dict, **kwargs) -> str:
     # haette len() auf Zeichen gezaehlt.
     if isinstance(findings, list):
         findings = {"items": findings}
+    elif findings is None:
+        # R18-A1: ein explizites null heisst "keine Funde" — vorher wurde es
+        # zu {"value": None} und damit als ein Fund gezaehlt.
+        findings = {}
     elif not isinstance(findings, dict):
         findings = {"value": findings}
     # R15-10: recommendations genauso normalisieren wie findings — ein String

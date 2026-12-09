@@ -152,11 +152,22 @@ def _ok(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+#: R18-B5: Fehlertexte tragen die Eingabe in ``error`` UND ``message``.
+#: Eine 100k-Zeichen-``session_id`` ergab damit 600 KB Antwort. Der Deckel
+#: greift nur bei echten Ausreissern; normale Handler-Fehler bleiben voll.
+_MAX_ERROR_CHARS = 2000
+
+
 def _err(msg: str) -> str:
     """Error response.
 
     A-05 (0.6.32): `message` traegt denselben Text wie `error` — ein Consumer,
     der `message` liest, sah bei Handler-Fehlern bisher einen leeren String.
+    R18-B5: Ausreisser werden gekuerzt, damit ein Echo der Eingabe die Antwort
+    nicht auf Hunderte Kilobyte aufblaeht.
     """
-    return json.dumps({"error": msg, "message": msg, "status": "error"},
+    text = str(msg)
+    if len(text) > _MAX_ERROR_CHARS:
+        text = f"{text[:_MAX_ERROR_CHARS]}…(gekuerzt, {len(text)} Zeichen)"
+    return json.dumps({"error": text, "message": text, "status": "error"},
                       ensure_ascii=False)

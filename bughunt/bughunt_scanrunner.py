@@ -421,7 +421,14 @@ def batch_grep_scans(patterns: list[dict], project_root: str, timeout: int | Non
              or (p.get("scan_type") in ("grep", "code_search") and "(?" in p["scan_query"]))
     ]
     if regex_patterns:
-        grep_results.update(regex_batch(regex_patterns, project_root, status=scan_status))
+        # R18-B1: das Zeitbudget gilt auch fuer den Regex-Durchlauf. Vorher
+        # bekam nur grep_batch den timeout, regex_batch lief mit seinem
+        # Default von 60 s — ein Aufruf mit timeout=5 wartete bis zu einer
+        # Minute (bei path='/' gemessen 2:33 min).
+        regex_kwargs: dict = {"status": scan_status}
+        if timeout:
+            regex_kwargs["timeout"] = float(timeout)
+        grep_results.update(regex_batch(regex_patterns, project_root, **regex_kwargs))
 
     for pattern in patterns:
         scan_type = pattern.get("scan_type", "")

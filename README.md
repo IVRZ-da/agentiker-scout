@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3854%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3873%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.56
+**Version:** 0.6.57
 
-**Tests:** 3854 tests
+**Tests:** 3873 tests
 
 **Tools (51):**
 
@@ -156,6 +156,26 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.57] — 2026-12-09
+
+### Bug-Hunt Runde 18 — Tool-Fläche, Session-Writer, Zähler
+
+Dreizehn Befunde auf 0.6.56 (1 P2, 9 P3, 3 INFO) plus vier Zähler-Kanten aus
+der Fixwellen-Prüfung. Report: `skills/references/bughunt-runde18-report.md`.
+
+**R18-B1 (P2) — `scan`: `timeout`/`max_files` wirkten nicht für Regex-Patterns.**
+`batch_grep_scans` reichte den Zeitrahmen nur an `grep_batch` weiter;
+`regex_batch` lief mit seinem Default von 60 s. `scan(path='/', patterns=['security'],
+timeout=5)` lief gemessen 2:33 min bei 99,7 % CPU. Jetzt bekommt auch der
+Regex-Durchlauf den `timeout`.
+
+**R18-B2 (P3) — Antwort-Envelope.** `report`/`stats` setzten `status` auf den
+Session-Status, `close` auf `"closed"`, `start` auf `"open"`, `finding` auf den
+Finding-Status. Jeder Aufrufer, der `status == "ok"` prüft, brach. Jetzt:
+`status` bleibt ok/error, der Zustand steht in `session_status` bzw.
+`finding_status` (Markdown-Zweig inklusive).
+
+
 ## [0.6.56] — 2026-12-09
 
 ### Bug-Hunt Runde 17 — zwei Regressionen der eigenen Fixwellen
@@ -193,25 +213,6 @@ Jetzt getrennt:
 Fünf Tests in `tests/test_bughunt/test_deduce_pattern_errors.py`, darunter die
 Zusicherung, dass ein Programmfehler **nicht** als „Pattern nicht abgeleitet"
 gezählt wird.
-
-## [0.6.54] — 2026-12-09
-
-### Welle 4 aus Bug-Hunt Runde 16 — Doku und INFO-Befunde
-
-**R16-27 — `scan_query=None` starb an `AttributeError`.** Für Nicht-grep-Typen
-ist `None` erlaubt; der Typ wird jetzt geprüft und beim Speichern auf `""`
-normalisiert.
-
-**R16-28 — Backup meldete „nicht gesichert", wenn nichts zu sichern war.**
-Fehlt die Store-Datei, kehrt `_backup_corrupt_patterns` still zurück.
-
-**R16-30 — Duplikat-Vertrag von `save_pattern` stand nur im Code.** Der
-Docstring nennt jetzt Inhalt, ID-Rückgabe und das eng begrenzte Update.
-
-**R16-32 — `research_status` zeigte `status: null` bei `ok=true`.** Ein
-gespeicherter Datensatz ohne Status (ältere Version) wird als `"unknown"`
-ausgewiesen.
-
 
 <!-- END README_AUTO -->
 

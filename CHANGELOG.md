@@ -1,5 +1,72 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.57] — 2026-12-09
+
+### Bug-Hunt Runde 18 — Tool-Fläche, Session-Writer, Zähler
+
+Dreizehn Befunde auf 0.6.56 (1 P2, 9 P3, 3 INFO) plus vier Zähler-Kanten aus
+der Fixwellen-Prüfung. Report: `skills/references/bughunt-runde18-report.md`.
+
+**R18-B1 (P2) — `scan`: `timeout`/`max_files` wirkten nicht für Regex-Patterns.**
+`batch_grep_scans` reichte den Zeitrahmen nur an `grep_batch` weiter;
+`regex_batch` lief mit seinem Default von 60 s. `scan(path='/', patterns=['security'],
+timeout=5)` lief gemessen 2:33 min bei 99,7 % CPU. Jetzt bekommt auch der
+Regex-Durchlauf den `timeout`.
+
+**R18-B2 (P3) — Antwort-Envelope.** `report`/`stats` setzten `status` auf den
+Session-Status, `close` auf `"closed"`, `start` auf `"open"`, `finding` auf den
+Finding-Status. Jeder Aufrufer, der `status == "ok"` prüft, brach. Jetzt:
+`status` bleibt ok/error, der Zustand steht in `session_status` bzw.
+`finding_status` (Markdown-Zweig inklusive).
+
+**R18-B3 (P3) — zweites `close` verwarf die neue Summary**, meldete aber
+`persisted: true`; der Report zeigte weiter die erste. Eine übergebene
+Zusammenfassung wird jetzt übernommen.
+
+**R18-B4 (P3) — close-Warnung** behauptete „blockiert keine weiteren
+Änderungen", während `finding`/`scan` ablehnen und `triage`/`verify` weiterlaufen.
+Der Text nennt jetzt genau das.
+
+**R18-B5 (P3) — Fehler-Echo.** `list(session_id='x'*100000)` lieferte 600.599
+Zeichen Antwort; `delete` 200 KB. `_err` deckelt auf 2.000 Zeichen, die
+Session-ID in Fehlertexten auf 64.
+
+**R18-B7 (P3) — `pattern save` lehnte `scan_type=regex` ab**, obwohl der Scanner
+Regex ausführt und die Built-ins S020–S024 so gespeichert sind. Regex ist jetzt
+erlaubt und wird beim Speichern kompiliert (kaputte Muster fallen sofort auf).
+
+**R18-C1 (P3) — Session-Store ignorierte umask und Dateimodus.**
+`tempfile.mkstemp` legt hart 0600 an: neu 0600 statt 0664 bei umask 0002, eine
+bestehende 0640 wurde auf 0600 zurückgesetzt. Jetzt derselbe Weg wie
+`shared/patterns` (R16-07/R16-12): `os.open(..., 0o666)` plus `fchmod`.
+
+**R18-C2 (P3) — fd-Leak** in `persistence._atomic_write_json`, wenn `os.fdopen`
+scheitert (EMFILE): der mkstemp-fd blieb offen. Wird jetzt im `finally`
+geschlossen.
+
+**R18-C3 (P3) — Session-Writer ohne Temp-Sweep.** R17-02 hatte nur
+`bughunt/core/patterns.py` nachgerüstet; der häufigste Write ließ
+`.sid.json.*.tmp`-Reste bis `cleanup_old_sessions` liegen. Gleiche Frist (1 h).
+
+**R18-C4 (P3) — `_session_lock` blockierte ohne Deadline.** Wie die
+Pattern-Locks wartet er jetzt 10 s und meldet `TimeoutError`.
+
+**R18-A1…A4 (P3/INFO) — `_finding_count`.** `findings=null` zählte als ein Fund;
+ein `*_count`-Feld wirkte nur neben einer leeren Liste; `recommendations_count`
+zählte als Fund. Alle drei behoben; Skalar-Dicts (`{"status": "ok"}` → 1) bleiben
+als dokumentierte Alt-Semantik.
+
+**R18-D1 (P3) — `analysis_ui_inspect` nutzte `hashlib.md5` ohne
+`usedforsecurity=False`** (FIPS-Crash-Risiko), während der bughunt-Core es
+richtig macht.
+
+**R18-B6/B8/B9 (INFO)** — Handler-Ebene typ-lax (der Dispatcher fängt es ab);
+`pattern`-Docstring versprach flache Save-Felder, die der Dispatcher ablehnt
+(Docstring korrigiert); `stats` verschwieg einen Risk-Score-Ausfall als
+`error`-Dict (jetzt `risk_error`).
+
+Tests: 19 Regressionen in `tests/test_bughunt/test_r18_regressions.py`.
+
 ## [0.6.56] — 2026-12-09
 
 ### Bug-Hunt Runde 17 — zwei Regressionen der eigenen Fixwellen

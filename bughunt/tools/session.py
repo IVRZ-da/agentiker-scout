@@ -10,6 +10,19 @@ from . import base  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
+def _short(value: Any, limit: int = 64) -> str:
+    """Eingabe fuer Fehlermeldungen kuerzen (R18-B5).
+
+    ``_err`` schreibt denselben Text in ``error`` und ``message``; eine
+    100k-Zeichen ``session_id`` ergab damit 600 KB Antwort. 64 Zeichen reichen,
+    um die ID im Log wiederzuerkennen.
+    """
+    text = str(value)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}…(len={len(text)})"
+
+
 def _session_load_reason(session_id: str) -> str:
     """Grund, warum eine *existierende* Session nicht ladbar ist ("" = keiner).
 
@@ -38,11 +51,11 @@ def _load_session(core, session_id: str) -> tuple[Any, str]:
     reason = _session_load_reason(session_id)
     if reason:
         return None, base._err(
-            f"Session {session_id} unlesbar: {reason}. Die Datei bleibt erhalten "
+            f"Session {_short(session_id)} unlesbar: {reason}. Die Datei bleibt erhalten "
             "— Speichern bricht ab statt sie zu ueberschreiben. Reparieren oder "
             "mit bughunt(op='delete', session_id=...) entfernen und neu anlegen."
         )
-    return None, base._err(f"Session {session_id} nicht gefunden")
+    return None, base._err(f"Session {_short(session_id)} nicht gefunden")
 
 # ======================================================================
 # Phase 2: Basic Tools
@@ -103,7 +116,7 @@ def bug_hunt_start(args: dict, **kwargs) -> str:
 
     return base._ok({
         "session_id": session.session_id, "project": project, "scope": scope,
-        "focus_areas": focus_areas, "status": "open", "findings_count": 0,
+        "focus_areas": focus_areas, "session_status": "open", "findings_count": 0,
         **plan_info,
         **({"warning": project_warning} if project_warning else {}),
         "instruction": (
@@ -211,7 +224,7 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     if finding.severity in ("P0", "P1"):
         instruction = "P0/P1 Finding. Triage via bug_hunt_triage() oder Fix via bug_hunt_verify()."
     payload = {"finding_id": finding_id, "title": title, "severity": severity,
-               "status": "open", "created": created,
+               "finding_status": "open", "created": created,
                "merged": bool(merged_from),
                "total_findings": len(session.findings),
                "instruction": instruction}
@@ -226,7 +239,7 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         # Vorher kam hier "status: open" mit der id des bestehenden Eintrags —
         # der Aufrufer hielt den neuen Befund fuer gespeichert (66223f0b).
         existing = next((f for f in session.findings if f.get("id") == finding_id), {})
-        payload["status"] = existing.get("status", "open")
+        payload["finding_status"] = existing.get("status", "open")
         payload["duplicate"] = True
         payload.setdefault("note", (
             "an identical finding (same file, line, column, pattern_id and title) "
@@ -251,14 +264,14 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
         # ist ueber bughunt(op='delete') raeumbar. status bleibt "error" — hier
         # gibt es keine Findings zu holen.
         message = (
-            f"Session {session_id} unlesbar: {reason}. Die Datei bleibt erhalten "
+            f"Session {_short(session_id)} unlesbar: {_short(reason, 300)}. Die Datei bleibt erhalten "
             "— Speichern bricht ab statt sie zu ueberschreiben. Mit "
             "bughunt(op='delete', session_id=...) entfernen und neu anlegen."
         )
         return json.dumps({
-            "session_id": session_id,
+            "session_id": _short(session_id),
             "loadable": False,
-            "reason": reason,
+            "reason": _short(reason, 300),
             "findings": [], "count": 0, "total": 0,
             "counts_by_severity": {}, "counts_by_severity_all": {},
             "error": message, "message": message, "status": "error",
@@ -320,11 +333,11 @@ def bug_hunt_delete(args: dict, **kwargs) -> str:
         # Die Ablehnung (Pfad ausserhalb des Stores, ungueltige ID) darf nicht
         # als "gibt es nicht" verschwinden — sie ist ein Sicherheitsbefund.
         if refusal:
-            error = f"Loeschen abgelehnt: {refusal}"
+            error = f"Loeschen abgelehnt: {_short(refusal, 300)}"
         else:
-            error = f"Session {session_id} nicht gefunden — nichts geloescht."
+            error = f"Session {_short(session_id)} nicht gefunden — nichts geloescht."
         return json.dumps({
-            "deleted": False, "session_id": session_id,
+            "deleted": False, "session_id": _short(session_id),
             "error": error, "message": error, "status": "error",
         }, ensure_ascii=False)
 
@@ -375,7 +388,7 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
                 if f.get("status") not in CLOSED_FINDING_STATUSES]
     closed_count = len(session.findings) - len(open_ids)
     payload = {
-        "session_id": session_id, "status": "closed",
+        "session_id": session_id, "session_status": "closed",
         "total_findings": len(session.findings),
         # R4-12: nur offene zaehlen; die geschlossenen stehen daneben.
         "counts_by_severity": session.findings_count(only_open=True),
@@ -401,7 +414,7 @@ def bug_hunt_close(args: dict, **kwargs) -> str:
             f"{len(open_ids)} Finding(s) sind noch nicht abgeschlossen "
             f"({', '.join(str(i) for i in open_ids[:5])}"
             f"{', …' if len(open_ids) > 5 else ''}). "
-            "Close blockiert keine weiteren Aenderungen."
+            "Triage und Verify bleiben offen; finding und scan brauchen eine offene Session."
         )
     return base._ok(payload)
 
@@ -482,6 +495,7 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
             f"{', '.join(sorted(valid_group_by))}")
     if report_format == "markdown":
         return base._ok({"session_id": session_id, "format": "markdown",
+                    "session_status": session.status,
                     "report": core.generate_markdown_report(session, group_by)})
     # B3: group_by wirkte nur im Markdown-Zweig — im Default (json) wurde der
     # validierte Parameter still verworfen. Jetzt liefert JSON dieselbe Gruppierung.
@@ -498,7 +512,7 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
                      if f.get("status") not in CLOSED_FINDING_STATUSES)
     return base._ok({
         "session_id": session_id, "project": session.project,
-        "scope": session.scope, "status": session.status,
+        "scope": session.scope, "session_status": session.status,
         "started_at": session.started_at, "closed_at": session.closed_at,
         "summary": session.summary, "total_findings": len(session.findings),
         "open_findings": open_total,
@@ -592,7 +606,8 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
         "by_severity": by_severity, "by_category": by_category,
         "by_status": by_status,
         "top_files": [{"file": f, "count": c} for f, c in top_files],
-        "scope": session.scope, "project": session.project, "status": session.status,
+        "scope": session.scope, "project": session.project,
+        "session_status": session.status,
     }
 
     # Risk-Score via analysis_risk (falls verfügbar)
@@ -603,6 +618,10 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
             if isinstance(risk_result, dict) and risk_result.get("risk_score") is not None:
                 result["risk_score"] = risk_result["risk_score"]
                 result["risk_level"] = risk_result.get("risk_level", "unknown")
+            elif isinstance(risk_result, dict) and risk_result.get("error"):
+                # R18-B9: der Helper meldet Ausfaelle als error-Dict statt als
+                # Exception. Die fehlende Bewertung war damit unsichtbar.
+                result["risk_error"] = str(risk_result.get("error"))[:200]
         except Exception as exc:
             # R12-03: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
             result["risk_error"] = f"{type(exc).__name__}: {exc}"[:200]

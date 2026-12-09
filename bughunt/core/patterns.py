@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -281,18 +282,25 @@ def _validate_custom_pattern(data: dict) -> Optional[str]:
     # code_intel (code_review op=duplicates|unused_finder) und brauchen keine
     # scan_query.
     if scan_type not in ("grep", "code_search", "code_diagnostics",
-                         "code_duplicates", "code_unused_finder"):
-        return ("scan_type muss eine sein von: grep, code_search, code_diagnostics, "
-                "code_duplicates, code_unused_finder")
+                         "code_duplicates", "code_unused_finder", "regex"):
+        return ("scan_type muss eine sein von: grep, regex, code_search, "
+                "code_diagnostics, code_duplicates, code_unused_finder")
     scan_query = data.get("scan_query", "")
     # R16-27: scan_query=None lief bei Nicht-grep-Typen durch die Pruefung und
     # starb erst in save_custom_pattern an ``.strip()`` (AttributeError statt
     # ValueError, das die Tools fangen).
     if scan_query is not None and not isinstance(scan_query, str):
         return "scan_query muss ein String sein"
-    if scan_type in ("grep", "code_search"):
+    if scan_type in ("grep", "code_search", "regex"):
         if not isinstance(scan_query, str) or not scan_query.strip():
-            return "scan_query ist erforderlich für grep/code_search (String)"
+            return "scan_query ist erforderlich für grep/code_search/regex (String)"
+        if scan_type == "regex":
+            # R18-B7: ein nicht kompilierbares Muster scheiterte bisher erst im
+            # Lauf als invalid_pattern — beim Speichern ist es noch korrigierbar.
+            try:
+                re.compile(scan_query)
+            except re.error as exc:
+                return f"scan_query ist kein gueltiger Python-Regex: {exc}"
     sev_raw = data.get("severity", "P2")
     if not isinstance(sev_raw, str):
         return f"Ungültige severity: {sev_raw!r} (String erwartet)"

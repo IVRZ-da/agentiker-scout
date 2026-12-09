@@ -208,8 +208,9 @@ def bug_hunt_pattern(args: dict, **kwargs) -> str:
     """List, inspect, search, save, or manage bug patterns.
 
     Das Schema buendelt die Save-Felder im ``pattern``-Objekt (haelt die
-    Parameterzahl unter 8). Flache Einzelfelder werden weiter akzeptiert, damit
-    bestehende Aufrufe und Tests nicht brechen.
+    Parameterzahl unter 8). Der Handler verarbeitet flache Einzelfelder zwar
+    ebenfalls, der Dispatcher weist sie aber als unbekannte Parameter ab —
+    Aufrufer muessen das ``pattern``-Objekt verwenden (R18-B8).
     """
     core = base._get_core()
     nested = args.get("pattern")

@@ -400,11 +400,14 @@ class BugHuntSession:
     def close(self, summary: str = "") -> None:
         """Session als abgeschlossen markieren.
 
-        R9-36: idempotent — ein zweiter Aufruf ueberschreibt weder den
-        urspruenglichen Zeitstempel noch eine bereits gesetzte Zusammenfassung.
+        R9-36: idempotent — ein zweiter Aufruf ueberschreibt den
+        urspruenglichen Zeitstempel nicht.
+        R18-B3: eine neue Zusammenfassung wird uebernommen. Vorher verwarf der
+        zweite Aufruf sie still, waehrend der Handler ``persisted: true``
+        meldete und der Report weiter die erste zeigte.
         """
         if str(self.status) == "closed":
-            if summary and not self.summary:
+            if summary:
                 self.summary = summary
             return
         self.status = "closed"

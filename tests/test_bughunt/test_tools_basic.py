@@ -82,7 +82,7 @@ class TestBugHuntStart:
         assert result["session_id"] is not None
         assert result["project"] == "/test/project"
         assert result["scope"] == "quick"
-        assert result["status"] == "open"
+        assert result["session_status"] == "open"
         assert len(result["session_id"]) == 12
 
     def test_start_all_params(self, monkeypatch, tmp_path):
@@ -145,7 +145,7 @@ class TestBugHuntFinding:
             "session_id": s.session_id,
             "title": "Test Finding",
         }))
-        assert result["status"] == "open"
+        assert result["finding_status"] == "open"
         assert result["title"] == "Test Finding"
         assert result["severity"] == "P2"
         assert result["total_findings"] == 1
@@ -170,7 +170,7 @@ class TestBugHuntFinding:
             "suggested_fix": "execFile verwenden",
             "status": "open",
         }))
-        assert result["status"] == "open"
+        assert result["finding_status"] == "open"
         assert result["severity"] == "P0"
         assert result["finding_id"] is not None
 
@@ -221,7 +221,7 @@ class TestBugHuntFinding:
         s = BugHuntSession(project="/test")
         bc.save_session(s)
         result = _ok(bug_hunt_finding({"session_id": s.session_id, "title": "Critical", "severity": "P0"}))
-        assert result["status"] == "open"
+        assert result["finding_status"] == "open"
         assert "instruction" in result
         assert len(result["instruction"]) > 0
 
@@ -306,7 +306,7 @@ class TestBugHuntClose:
         bc.save_session(s)
 
         result = _ok(bug_hunt_close({"session_id": s.session_id, "summary": "Done"}))
-        assert result["status"] == "closed"
+        assert result["session_status"] == "closed"
 
         # Session sollte jetzt geschlossen sein
         loaded = bc.load_session(s.session_id)
@@ -333,7 +333,7 @@ class TestBugHuntClose:
         s = BugHuntSession(project="/test")
         bc.save_session(s)
         result = _ok(bug_hunt_close({"session_id": s.session_id}))
-        assert result["status"] == "closed"
+        assert result["session_status"] == "closed"
         assert result["total_findings"] == 0
 
     def test_close_nonexistent(self, monkeypatch, tmp_path):
@@ -366,10 +366,10 @@ class TestWorkflow:
         # 2. Findings hinzufügen
         f1 = _ok(bug_hunt_finding({"session_id": sid, "title": "P0 Bug",
                                     "severity": "P0", "category": "security"}))
-        assert f1["status"] == "open"
+        assert f1["finding_status"] == "open"
         f2 = _ok(bug_hunt_finding({"session_id": sid, "title": "P2 Bug",
                                     "severity": "P2", "category": "code-quality"}))
-        assert f2["status"] == "open"
+        assert f2["finding_status"] == "open"
 
         # 3. List
         lst = _ok(bug_hunt_list({"session_id": sid}))
@@ -378,7 +378,7 @@ class TestWorkflow:
 
         # 4. Close
         cls = _ok(bug_hunt_close({"session_id": sid, "summary": "2 Findings"}))
-        assert cls["status"] == "closed"
+        assert cls["session_status"] == "closed"
         assert cls["total_findings"] == 2
 
         # 5. Verify session closed on disk

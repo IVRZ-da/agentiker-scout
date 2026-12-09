@@ -6,8 +6,8 @@ import logging
 import math
 import os
 import re
-import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,12 +73,24 @@ def _session_lock(session_id: str) -> Iterator[None]:
 
     Erwartet die *kanonische* ID: ein Lock-Name aus der rohen ID (' abc ')
     wuerde dieselbe Zieldatei unter einem anderen Lock schuetzen.
+    R18-C4: mit Deadline. Vorher blockierte ein haengender Schreiber
+    ``save_session`` unbegrenzt; die Pattern-Stores warten seit jeher 10 s.
     """
     _ensure_dirs()
     lock_path = SESSIONS_DIR / f"{session_id}.lock"
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+    deadline = time.monotonic() + _LOCK_TIMEOUT
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        f"Session-Lock {session_id} nach {_LOCK_TIMEOUT:.0f}s nicht erhalten"
+                    ) from None
+                time.sleep(0.05)
         yield
     finally:
         try:
@@ -87,18 +99,74 @@ def _session_lock(session_id: str) -> Iterator[None]:
             os.close(fd)
 
 
+#: R18-C4: Wartezeit auf den Session-Lock (wie die Pattern-Stores).
+_LOCK_TIMEOUT = 10.0
+
+#: R18-C3: verwaiste Temp-Reste werden erst nach dieser Frist entfernt.
+_TMP_MAX_AGE = 3600.0
+
+
+def _sweep_orphan_tmps(directory: Path, name: str) -> None:
+    """Alte ``.<name>.*.tmp``-Reste wegraeumen (R18-C3).
+
+    R17-02 hat denselben Schutz nur in ``bughunt/core/patterns.py``
+    nachgeruestet; der Session-Writer — der haeufigste Write ueberhaupt —
+    liess sie liegen, bis ``cleanup_old_sessions`` lief.
+    """
+    now = time.time()
+    try:
+        leftovers = list(Path(directory).glob(f".{name}.*.tmp"))
+    except OSError:  # pragma: no cover - unlesbares Verzeichnis
+        return
+    for leftover in leftovers:
+        try:
+            if now - leftover.stat().st_mtime > _TMP_MAX_AGE:
+                leftover.unlink(missing_ok=True)
+        except OSError:  # pragma: no cover - Wettlauf mit einem Schreiber
+            continue
+
+
+def _create_temp_file(path: Path) -> tuple[int, str]:
+    """Temp-Datei mit umask-abgeleitetem Modus anlegen (R18-C1).
+
+    ``mkstemp`` legt hart 0600 an; damit verlor der Session-Store sowohl die
+    umask (0664 bei umask 0002) als auch den Modus einer bestehenden Datei
+    (0640 -> 0600). Identisch zu ``shared/patterns._create_temp_file`` (R16-07).
+    """
+    for _ in range(10):
+        candidate = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:  # pragma: no cover - Namenskollision
+            continue
+        return fd, str(candidate)
+    raise FileExistsError(f"kein freier Temp-Name fuer {path}")  # pragma: no cover
+
+
 def _atomic_write_json(path: Path, data: Any) -> None:
     """Atomischer JSON-Write via eindeutigem Tempfile + rename.
 
-    Der Tempname kommt aus ``mkstemp``: ein gemeinsamer ``.tmp``-Pfad liess
-    parallele Schreiber auf dieselbe Datei kollidieren (7 von 8 Exceptions).
+    R18-C1: der Tempname kommt aus ``_create_temp_file`` — die umask gilt, und
+    der Modus einer bestehenden Datei bleibt erhalten (vorher 0600, weil
+    ``mkstemp`` hart 0600 anlegt).
+    R18-C2: der fd wird auch geschlossen, wenn ``os.fdopen`` scheitert.
+    R18-C3: verwaiste Temp-Reste werden vor dem Schreiben aufgeraeumt.
     Bricht der Write ab, bleibt die Zieldatei unveraendert.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
-                                    prefix=f".{path.name}.", suffix=".tmp")
+    _sweep_orphan_tmps(path.parent, path.name)
     try:
+        existing_mode = path.stat().st_mode & 0o777
+    except OSError:
+        existing_mode = None
+    fd, tmp_name = _create_temp_file(path)
+    try:
+        if existing_mode is not None:
+            try:
+                os.fchmod(fd, existing_mode)
+            except OSError:  # pragma: no cover - exotische Dateisysteme
+                pass
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.flush()
@@ -122,6 +190,13 @@ def _atomic_write_json(path: Path, data: Any) -> None:
             # R12 (C009): Cleanup-Fehler darf den Originalfehler nicht ueberdecken.
             pass
         raise
+    finally:
+        # R18-C2: ``os.fdopen`` schliesst den fd im Erfolgsfall selbst; scheitert
+        # es (EMFILE/ENOMEM), blieb er bisher offen (4 -> 5 fds pro Fehler).
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _int_or_zero(value: Any) -> int:

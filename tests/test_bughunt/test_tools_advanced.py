@@ -417,7 +417,7 @@ class TestBugHuntReport:
         s = BugHuntSession(project=str(tmp_path), scope="comprehensive")
         sessions[s.session_id] = s.to_dict()
         result = _ok(bug_hunt_report({"session_id": s.session_id}))
-        assert result["status"] == "open"
+        assert result["session_status"] == "open"
         assert result["format"] == "json"
         assert "findings" in result
         assert result["project"] == str(tmp_path)
