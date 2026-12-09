@@ -1,5 +1,61 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.50] — 2026-12-09
+
+### Welle 3 aus Bug-Hunt Runde 15 — Store-Parität
+
+**R15-23 (P3) — Migrationsmarker außerhalb des Locks geprüft.** Zwei Prozesse
+sahen „nicht migriert" und hängten denselben Inhalt doppelt an. Der Marker wird
+jetzt im Lock erneut geprüft (double-checked).
+
+**R15-24 (P3) — `dropped`-Pfad ließ den Marker dauerhaft ungesetzt.** Damit
+hing jeder weitere Lauf dieselben ID-losen Einträge erneut an (belegt: 3
+Aufrufe → 3 Kopien). Der Migrationspfad dedupliziert jetzt über `_content_key`
+statt nur über `pattern_id`, und der Marker wird auch bei verworfenen
+Einträgen gesetzt — dann mit `status: "partial"` und `dropped`-Zähler.
+
+**R15-25 (P3) — Docstring behauptete einen Activation-Aufruf, den es nicht
+gibt.** Der Text sagt jetzt, dass der Pfad manuell aufgerufen wird und
+idempotent ist. Funktion und Tests bleiben (sie ist nutzbar und geprüft).
+
+**R15-26 (P3) — Content-Dedupe verwarf neue Metadaten.** Ein zweites
+`save_pattern` mit gleichem Inhalt gab nur die ID zurück; höhere Severity und
+`fix_description` gingen verloren (erreichbar über `_auto_deduce_patterns`).
+Jetzt eng begrenztes Update: Severity nur hochsetzen
+(`_SEVERITY_RANK`), Beschreibungsfelder nur füllen wenn leer; `created_at`
+und `match_count` bleiben.
+
+**R15-27 (P3) — Neuanlage ignorierte die umask.** `mkstemp` legt 0600 an,
+danach wurde hart auf 0644 gesetzt. Neuanlagen folgen jetzt `0o666 & ~umask`;
+bestehende Dateien behalten ihren Modus.
+
+**R15-28 (P3) — `OSError` beim Lesen lief am Statuskanal vorbei.**
+`PermissionError`, `FileNotFoundError` (Datei verschwindet zwischen `exists()`
+und `read_text`) und `IsADirectoryError` werden zu `PatternStoreCorrupt` —
+die analysis-Seite kann sie jetzt als `incomplete`/`pattern_store_error`
+melden statt sie zu verschlucken.
+
+**R15-29 (P3) — Store-Liste mit Nicht-Dict-Elementen wurde akzeptiert.**
+`["nur-ein-string"]` brachte erst `save_pattern` mit `AttributeError` zum
+Absturz. Strukturfehler werden jetzt beim Laden als `PatternStoreCorrupt`
+erkannt (mit Index des ersten fehlerhaften Eintrags).
+
+**R15-31 (P3) — bughunt-Store-Lock ohne Timeout und Reentranz.** Ein
+verschachtelter Aufruf im selben Thread blockierte unbegrenzt (flock über eine
+zweite open file description). Jetzt derselbe Mechanismus wie im
+Shared-Store: `threading.local`-Tiefenzähler, `LOCK_NB` mit 10-s-Deadline und
+`TimeoutError` statt stillem Hänger.
+
+**R15-32 (P3) — `_atomic_write_json` leckte den fd und fsyncte das Verzeichnis
+nicht.** Scheiterte `os.fdopen`, blieb der mkstemp-Deskriptor offen (im
+Shared-Writer mit R14-22 gefixt); nach `os.replace` fehlte der
+Verzeichnis-`fsync`.
+
+**R15-33 (P3) — zweiter Korruptionsfall überschrieb das `.bak` des ersten.**
+Backups sind jetzt zeitgestempelt (`custom_patterns.json.<ts>.bak`, mit
+Mikrosekunden, weil zwei Fälle in derselben Sekunde sonst wieder kollidieren)
+und der Pfad wird geloggt.
+
 ## [0.6.49] — 2026-12-09
 
 ### Welle 2 aus Bug-Hunt Runde 15 — Kennzahlen, Grenzen, Fehlargumente

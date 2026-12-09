@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import tempfile
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,13 +76,35 @@ def _atomic_write_json(path: Path, data: list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
                                     prefix=f".{path.name}.", suffix=".tmp")
+    handle = None
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.flush()
-            os.fsync(fh.fileno())
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        # R15-32: fdopen hat den Deskriptor uebernommen. Vorher blieb er offen,
+        # wenn fdopen selbst scheiterte (EMFILE/ENOMEM) — derselbe Fix wie
+        # R14-22 im Shared-Writer.
+        fd = -1
+        with handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp_name, path)
+        # R15-32: Verzeichnis-fsync — ohne ihn kann der Rename nach einem
+        # Stromausfall verloren gehen (der Shared-Writer macht das seit R13).
+        dir_fd = None
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            os.fsync(dir_fd)
+        except OSError:  # pragma: no cover - nicht ueberall erlaubt
+            pass
+        finally:
+            if dir_fd is not None:
+                os.close(dir_fd)
     except BaseException:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:  # pragma: no cover
+                pass
         try:
             os.unlink(tmp_name)
         except OSError:
@@ -91,6 +115,13 @@ def _atomic_write_json(path: Path, data: list) -> None:
         raise
 
 
+#: R15-31: Reentranz-Zaehler je Thread (verschachtelter Aufruf im selben
+#: Thread darf nicht gegen die eigene open file description blockieren).
+_pattern_lock_state = threading.local()
+#: Wartezeit auf den Store-Lock, danach TimeoutError statt stillem Haenger.
+_PATTERN_LOCK_TIMEOUT = 10.0
+
+
 @contextmanager
 def _patterns_lock() -> Iterator[None]:
     """Exklusiver Datei-Lock fuer den Custom-Pattern-Store (R9-04).
@@ -98,18 +129,46 @@ def _patterns_lock() -> Iterator[None]:
     Ohne ihn lasen parallele Schreiber denselben Stand, vergaben beide
     ``CUSTOM_001`` und der letzte gewann — die Datei enthielt danach zwei
     Eintraege mit derselben ID.
+
+    R15-31: reentrant und mit Deadline wie ``shared/patterns.py:_store_lock``.
+    Vorher blockierte ein verschachtelter Aufruf im selben Thread unbegrenzt
+    (flock ueber eine zweite open file description).
     """
     _ensure_dirs()
+    depth = getattr(_pattern_lock_state, "depth", 0)
+    if depth:
+        _pattern_lock_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            _pattern_lock_state.depth -= 1
+        return
     lock_path = CUSTOM_PATTERNS_FILE.with_suffix(".lock")
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
+        deadline = time.monotonic() + _PATTERN_LOCK_TIMEOUT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Custom-Pattern-Store-Lock nicht innerhalb von "
+                        f"{_PATTERN_LOCK_TIMEOUT:.0f}s frei ({lock_path})"
+                    )
+                time.sleep(0.05)
+        _pattern_lock_state.depth = 1
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            yield
         finally:
-            os.close(fd)
+            _pattern_lock_state.depth = 0
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:  # pragma: no cover
+                pass
+    finally:
+        os.close(fd)
 
 
 # ======================================================================
@@ -343,8 +402,15 @@ def _dict_to_pattern(d: dict) -> object:
 def _backup_corrupt_patterns() -> None:
     """Kaputte Store-Datei weglegen, statt sie still zu ueberschreiben (R9-17)."""
     try:
-        backup = CUSTOM_PATTERNS_FILE.with_suffix(".json.bak")
+        # R15-33: ein fester .bak-Name ueberschrieb das Backup des ersten
+        # Korruptionsfalls. Jetzt zeitgestempelt, damit jeder Stand erhalten
+        # bleibt; der Pfad wird geloggt (sonst weiss niemand, wo er liegt).
+        # Mikrosekunden, weil zwei Korruptionsfaelle in derselben Sekunde
+        # sonst wieder denselben Namen bekaemen (R15-33).
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+        backup = CUSTOM_PATTERNS_FILE.with_suffix(f".json.{stamp}.bak")
         CUSTOM_PATTERNS_FILE.replace(backup)
+        logger.warning("Kaputte Pattern-Datei gesichert: %s", backup)
     except OSError as exc:
         # R12 (C009): vorher ``pass``. Scheitert das Backup, bleibt die
         # kaputte Datei liegen und wird ueberschrieben — das muss sichtbar sein.

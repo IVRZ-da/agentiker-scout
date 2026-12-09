@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.49-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3776%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.50-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3787%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.49
+**Version:** 0.6.50
 
-**Tests:** 3776 tests
+**Tests:** 3787 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.50] — 2026-12-09
+
+### Welle 3 aus Bug-Hunt Runde 15 — Store-Parität
+
+**R15-23 (P3) — Migrationsmarker außerhalb des Locks geprüft.** Zwei Prozesse
+sahen „nicht migriert" und hängten denselben Inhalt doppelt an. Der Marker wird
+jetzt im Lock erneut geprüft (double-checked).
+
+**R15-24 (P3) — `dropped`-Pfad ließ den Marker dauerhaft ungesetzt.** Damit
+hing jeder weitere Lauf dieselben ID-losen Einträge erneut an (belegt: 3
+Aufrufe → 3 Kopien). Der Migrationspfad dedupliziert jetzt über `_content_key`
+statt nur über `pattern_id`, und der Marker wird auch bei verworfenen
+Einträgen gesetzt — dann mit `status: "partial"` und `dropped`-Zähler.
+
+**R15-25 (P3) — Docstring behauptete einen Activation-Aufruf, den es nicht
+gibt.** Der Text sagt jetzt, dass der Pfad manuell aufgerufen wird und
+idempotent ist. Funktion und Tests bleiben (sie ist nutzbar und geprüft).
+
+
 ## [0.6.49] — 2026-12-09
 
 ### Welle 2 aus Bug-Hunt Runde 15 — Kennzahlen, Grenzen, Fehlargumente
@@ -190,24 +209,6 @@ Budget-Ende bekamen die restlichen Glob-Gruppen und die ERE-Sonderfälle nie
 einen Status, der Runner meldete sie als sauber. Jetzt werden alle nicht
 gelaufenen Patterns auf `timeout` gesetzt (über `_set_status`, das einen
 stärkeren Status nicht überschreibt).
-
-
-## [0.6.47] — 2026-12-08
-
-### Welle 4 aus Bug-Hunt Runde 14 — Scan-Rauschen und Hooks
-
-**R14-12 (P2) — Fixture-Deckel griff nur bei P0/P1.** C011 („assert als
-Production-Check") ist als P2 definiert und bestimmte mit 6211 Treffern aus
-`tests/` Zählung und Cap. Jetzt wird jeder Treffer aus einem Fixture-Pfad auf
-P3 gedeckelt (P4/INFO bleiben), und die Zahl steht getrennt als
-`fixture_findings_count` in der Antwort.
-
-**R14-13 (P2) — Command-Injection-Gegenprobe lief im Scan-Pfad nie.** Zwei
-Ursachen: `bug_hunt_scan` rief `_verify_command_injection` nicht auf, und der
-Filter `"COMMAND"/"SHELL" in rule` übersah die Pattern-ID `S023`. Jetzt greift
-die Gegenprobe auch für Preset-Treffer, und sie liest nur Code: ein Kommentar,
-der `shell=True` beschreibt, bestätigt den Befund nicht mehr
-(`_strip_code_comment`).
 
 
 <!-- END README_AUTO -->

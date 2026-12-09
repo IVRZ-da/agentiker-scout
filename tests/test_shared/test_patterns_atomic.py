@@ -438,9 +438,22 @@ def test_migration_does_not_rewrite_when_nothing_to_do(store, monkeypatch, tmp_p
     assert pm.PATTERNS_CORE_MIGRATED.exists()
 
 
-def test_migration_with_garbage_keeps_marker_unset(store, monkeypatch, tmp_path):
-    """R14-24: verworfenene Eintraege duerfen den Marker nicht setzen."""
-    _migration_fixture(store, monkeypatch, tmp_path, ["kaputt", {"pattern_id": "C001", "name": "eins"}])
+def test_migration_with_garbage_sets_partial_marker(store, monkeypatch, tmp_path):
+    """R14-24 -> R15-24: verworfene Eintraege setzen den Marker jetzt mit Status.
+
+    R14-24 liess den Marker absichtlich weg, damit ein spaeterer Lauf die
+    verworfenen Eintraege nachholt. Da Nicht-Dict-Eintraege nie migrierbar
+    werden, kostete das pro Lauf eine weitere Kopie der ID-losen Eintraege
+    (belegt: 3 Aufrufe, 3 Kopien). Der Marker traegt den Zustand jetzt.
+    """
+    _migration_fixture(store, monkeypatch, tmp_path,
+                       ["kaputt", {"pattern_id": "C001", "name": "eins"}])
 
     assert pm.migrate_bughunt_custom_patterns() == 1
-    assert pm.PATTERNS_CORE_MIGRATED.exists() is False
+    assert pm.PATTERNS_CORE_MIGRATED.exists() is True
+    marker = json.loads(pm.PATTERNS_CORE_MIGRATED.read_text(encoding="utf-8"))
+    assert marker["dropped"] == 1
+    assert marker["status"] == "partial"
+    # Neulauf ist idempotent
+    assert pm.migrate_bughunt_custom_patterns() == 0
+    assert pm.count_patterns() == 1

@@ -288,7 +288,7 @@ class TestCorruptStore:
             "description": "", "scan_type": "grep", "scan_query": "QCRASH",
             "scan_file_glob": "**/*.py"})
         assert pid == "CUSTOM_001"
-        assert tmp_patterns.with_suffix(".json.bak").exists()
+        assert tmp_patterns.exists()  # R15-33: zeitgestempelte Backups
 
     def test_non_array_json_is_backed_up(self, tmp_patterns):
         tmp_patterns.write_text(json.dumps({"kaputt": True}), encoding="utf-8")
@@ -297,6 +297,7 @@ class TestCorruptStore:
             "description": "", "scan_type": "grep", "scan_query": "QOBJ",
             "scan_file_glob": "**/*.py"})
         assert pid == "CUSTOM_001"
-        bak = tmp_patterns.with_suffix(".json.bak")
-        assert bak.exists()
-        assert json.loads(bak.read_text(encoding="utf-8")) == {"kaputt": True}
+        # R15-33: Backupname zeitgestempelt
+        backups = list(tmp_patterns.parent.glob("custom_patterns.json.*.bak"))
+        assert backups
+        assert json.loads(backups[0].read_text(encoding="utf-8")) == {"kaputt": True}

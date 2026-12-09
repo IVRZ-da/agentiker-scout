@@ -227,12 +227,19 @@ class TestCorruptFile:
 
         assert pat._load_custom_patterns_raw() == []
         assert not clean_state.exists()
-        assert clean_state.with_suffix(".json.bak").exists()
+        # R15-33: der Backupname ist zeitgestempelt
+        assert list(clean_state.parent.glob("custom_patterns.json.*.bak"))
 
-    def test_failing_backup_rename_still_returns_empty(self, clean_state):
+    def test_failing_backup_rename_still_returns_empty(self, clean_state, monkeypatch):
         clean_state.write_text("{ kein json", encoding="utf-8")
-        # Backup-Ziel als Verzeichnis → rename scheitert mit OSError
-        clean_state.with_suffix(".json.bak").mkdir()
+        # R15-33: der Name ist zeitgestempelt, ein festes Zielverzeichnis laesst
+        # sich nicht mehr vorbereiten — der Rename wird direkt erzwungen.
+        from pathlib import Path as _Path
+
+        def boom(self, target):
+            raise OSError("rename kaputt")
+
+        monkeypatch.setattr(_Path, "replace", boom)
 
         assert pat._load_custom_patterns_raw() == []
 

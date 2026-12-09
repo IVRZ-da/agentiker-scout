@@ -55,10 +55,26 @@ def _load_patterns() -> list[dict]:
     if not SHARED_PATTERNS_FILE.exists():
         return []
     try:
-        data = json.loads(SHARED_PATTERNS_FILE.read_text(encoding="utf-8"))
+        raw = SHARED_PATTERNS_FILE.read_text(encoding="utf-8")
+    except OSError as e:
+        # R15-28: PermissionError, FileNotFoundError (Datei verschwindet zwischen
+        # exists() und read_text) und IsADirectoryError liefen als roher OSError
+        # am Statuskanal der analysis-Seite vorbei, die nur PatternStoreCorrupt
+        # kennt — "Store nicht lesbar" sah dann aus wie "keine Patterns".
+        raise PatternStoreCorrupt(f"{SHARED_PATTERNS_FILE}: {e}") from e
+    try:
+        data = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise PatternStoreCorrupt(f"{SHARED_PATTERNS_FILE}: {e}") from e
     if isinstance(data, list):
+        # R15-29: eine Liste mit Nicht-Dict-Elementen wurde akzeptiert; erst
+        # save_pattern/increment_match_counts starben mit AttributeError.
+        bad = [i for i, item in enumerate(data) if not isinstance(item, dict)]
+        if bad:
+            raise PatternStoreCorrupt(
+                f"{SHARED_PATTERNS_FILE}: {len(bad)} Eintrag/Eintraege sind "
+                f"kein Objekt (erster Index {bad[0]})"
+            )
         return data
     if isinstance(data, dict) and isinstance(data.get("patterns"), list):
         return data["patterns"]
@@ -102,7 +118,12 @@ def _write_json_atomic(path: Path, data) -> None:
     try:
         mode = path.stat().st_mode & 0o777
     except OSError:
-        mode = 0o644
+        # R15-27: mkstemp legt 0600 an, danach wurde hart auf 0644 gesetzt —
+        # eine restriktive umask (z. B. 077) verlor. Neuanlage folgt der umask,
+        # wie es write_text taete.
+        mask = os.umask(0)
+        os.umask(mask)
+        mode = 0o666 & ~mask
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
                                     prefix=f".{path.name}.", suffix=".tmp")
     handle = None
@@ -198,6 +219,10 @@ def _store_lock() -> Iterator[None]:
 # ─── Public API ──────────────────────────────────────────────────────────
 
 # Felder, die ein Update aus dem Altbestand uebernimmt (R13/C): Statistik und Herkunft.
+#: R15-26: Rangfolge fuer das eng begrenzte Update im Duplikat-Zweig.
+#: Severity wird nur hochgesetzt, nie heruntergestuft.
+_SEVERITY_RANK = {"INFO": 0, "P3": 1, "P2": 2, "P1": 3, "P0": 4}
+
 _ERHALT_FELDER = ("created_at", "match_count")
 
 
@@ -272,12 +297,31 @@ def save_pattern(pattern_data: dict) -> str:
             # (Live-Store: 3922 Eintraege, 200 eindeutig, ein Pattern 1262x).
             key = _content_key(pattern_data)
             if key:
-                for p in patterns:
+                for idx, p in enumerate(patterns):
                     if _content_key(p) == key:
+                        # R15-26: der Duplikat-Zweig gab nur die bestehende ID
+                        # zurueck — neue Severity und fix_description gingen
+                        # verloren (_auto_deduce_patterns gibt beides mit).
+                        # Eng begrenztes Update: Severity nur hochsetzen,
+                        # Beschreibungsfelder nur fuellen wenn leer; Zaehler
+                        # und created_at bleiben unangetastet.
+                        updated = dict(p)
+                        new_sev = str(pattern_data.get("severity") or "").upper()
+                        old_sev = str(updated.get("severity") or "").upper()
+                        if (new_sev in _SEVERITY_RANK
+                                and _SEVERITY_RANK[new_sev]
+                                > _SEVERITY_RANK.get(old_sev, -1)):
+                            updated["severity"] = new_sev
+                        for field in ("fix_description", "suggested_fix"):
+                            if pattern_data.get(field) and not updated.get(field):
+                                updated[field] = pattern_data[field]
+                        if updated != p:
+                            patterns[idx] = updated
+                            _save_patterns(patterns)
                         logger.debug(
                             "scout.patterns: Duplikat erkannt, nutze bestehende ID %s",
-                            p.get("pattern_id"))
-                        return str(p.get("pattern_id") or "")
+                            updated.get("pattern_id"))
+                        return str(updated.get("pattern_id") or "")
             pid = _next_pattern_id(existing_ids)
             pattern_data["pattern_id"] = pid
             pattern_data["created_at"] = _now()
@@ -472,10 +516,15 @@ def delete_pattern(pattern_id: str) -> bool:
 def migrate_bughunt_custom_patterns() -> int:
     """Migrate custom patterns from bughunt's local store into shared repository.
 
-    Called once during scout activation. F: Lesen, Mergen und Schreiben laufen
-    unter einem Lock in einer einzigen Schreibung. Der Marker wird erst NACH dem
-    erfolgreichen Schreiben gesetzt (atomar), damit ein Abbruch einen Neulauf
-    erlaubt statt die Migration als erledigt zu markieren.
+    R15-25: wird **nicht** automatisch beim Laden aufgerufen — der frueher hier
+    behauptete Activation-Hook existiert nicht. Aufruf manuell (Skript/Test).
+    Der Pfad ist idempotent: Content-Key-Dedupe (R15-24) verhindert, dass ein
+    zweiter Lauf dieselben Eintraege erneut anhaengt.
+
+    F: Lesen, Mergen und Schreiben laufen unter einem Lock in einer einzigen
+    Schreibung. Der Marker wird erst NACH dem erfolgreichen Schreiben gesetzt
+    (atomar), damit ein Abbruch einen Neulauf erlaubt statt die Migration als
+    erledigt zu markieren.
     """
     bughunt_custom = BUGHUNT_CUSTOM_FILE
     if not bughunt_custom.exists():
@@ -494,8 +543,17 @@ def migrate_bughunt_custom_patterns() -> int:
 
     try:
         with _store_lock():
+            # R15-23: der Marker wurde vor dem Lock geprueft. Zwei Prozesse
+            # sahen "nicht migriert" und haengten denselben Inhalt doppelt an.
+            if PATTERNS_CORE_MIGRATED.exists():
+                return 0
             patterns = _load_patterns()
             existing_ids = {p.get("pattern_id") for p in patterns}
+            # R15-24: Dedupe ueber Inhalt, nicht nur ueber pattern_id —
+            # ID-lose Eintraege bekommen sonst bei jedem Lauf eine neue ID.
+            known_keys = {
+                _content_key(p) for p in patterns if isinstance(p, dict)
+            }
             migrated = 0
             dropped = 0
             for pat in custom_data:
@@ -508,31 +566,34 @@ def migrate_bughunt_custom_patterns() -> int:
                     # R14-24: Eintraege ohne ID wurden still verworfen, obwohl
                     # der Marker anschliessend "erledigt" behauptete.
                     pid = _next_pattern_id(existing_ids)
-                if pid in existing_ids:
+                key = _content_key(entry)
+                if pid in existing_ids or (key and key in known_keys):
                     continue
                 entry["pattern_id"] = pid
                 entry.setdefault("created_at", _now())
                 patterns.append(entry)
                 existing_ids.add(pid)
+                if key:
+                    known_keys.add(key)
                 migrated += 1
             # R14-24: bei 0 Migrationen wird der Store nicht neu geschrieben
             # (voller Rewrite + fsync nur fuer den Marker waere Unsinn).
             if migrated:
                 _save_patterns(patterns)
+            # R15-24: der Marker wird AUCH bei verworfenen Eintraegen gesetzt.
+            # Vorher blieb er weg, und jeder weitere Lauf haengte dieselben
+            # ID-losen Eintraege erneut an (3 Aufrufe -> 3 Kopien). Nicht-Dict-
+            # Eintraege lassen sich ohnehin nicht migrieren; der Neulauf bringt
+            # nichts, der Zustand steht jetzt im Marker.
+            payload = {"migrated": migrated, "timestamp": _now()}
             if dropped:
-                # R14-24: Marker NICHT setzen, solange Eintraege verworfen
-                # wurden — sonst holt sie kein spaeterer Lauf mehr nach.
+                payload["dropped"] = dropped
+                payload["status"] = "partial"
                 logger.warning(
-                    "scout.patterns: %d Eintraege ohne Dict-Struktur verworfen, "
-                    "Migrationsmarker wird nicht gesetzt", dropped,
+                    "scout.patterns: %d Eintraege ohne Dict-Struktur dauerhaft "
+                    "verworfen (Migrationsmarker: partial)", dropped,
                 )
-                return migrated
-            # Marker erst NACH dem Store-Write (atomar), damit ein Abbruch
-            # vorher einen Neulauf erlaubt.
-            _write_json_atomic(
-                PATTERNS_CORE_MIGRATED,
-                {"migrated": migrated, "timestamp": _now()},
-            )
+            _write_json_atomic(PATTERNS_CORE_MIGRATED, payload)
         logger.info("scout.patterns: %d custom patterns migriert", migrated)
         return migrated
     except PatternStoreCorrupt as e:
