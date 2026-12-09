@@ -1,8 +1,11 @@
 """R15-15/34: Dispatcher-Grenzen und Schema-Budget.
 
 - `depth` bewarb max=5 (inspect), `architecture` prueft gegen max=3 — ein
-  schema-konformer Aufruf wurde abgewiesen (Grenzen waren die des ersten Ops)
-- `_OP_DESC_LIMIT=34` war mit dem 18k-Budget begruendet, das auch mit 45 passt
+  schema-konformer Aufruf wurde abgewiesen (Grenzen waren die des ersten Ops).
+  R16-34: architecture kappt nicht mehr still, `depth_requested` steht im Report.
+- `_OP_DESC_LIMIT=34`: die Zahl war mit dem 18k-Budget begruendet, obwohl auch
+  45 Zeichen gepasst haetten; sie bleibt als Sicherheitsabstand
+  (Ist: 17.623 von 18.000 Zeichen, der Test haelt die Summe fest).
 """
 from __future__ import annotations
 

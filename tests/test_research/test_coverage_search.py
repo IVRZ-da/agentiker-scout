@@ -238,12 +238,13 @@ class TestOrphanPlans:
 
 
 def test_memory_check_returns_false_on_error(monkeypatch):
-    from scout.shared.registry import registry
+    """R16-33: unabhaengig vom echten Store — der Probe selbst wirft."""
+    import scout.shared.memory as mem
 
     def _boom(*_a, **_kw):
-        raise RuntimeError("registry down")
+        raise RuntimeError("memory probe down")
 
-    monkeypatch.setattr(registry, "get_entry", _boom, raising=True)
+    monkeypatch.setattr(mem, "memory_available", _boom, raising=True)
 
     assert search_mod._memory_available() is False
 

@@ -56,7 +56,15 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
     """Architektur-Analyse mit cycle_detector + dependency_graph."""
     path = args.get("path", "")
     fmt = str(args.get("format") or "text").strip().lower()
-    depth = min(args.get("depth", 2), 3)
+    # R16-34: das Schema bewirbt depth 1..5, der Handler kappte still auf 3.
+    # Jetzt steht im Report, was angefordert und was benutzt wurde; ein
+    # Nicht-Integer faellt nicht mehr in einen TypeError.
+    depth_requested = args.get("depth", 2)
+    try:
+        depth_requested = int(depth_requested)
+    except (TypeError, ValueError):
+        depth_requested = 2
+    depth = max(1, min(depth_requested, 3))
     # R11-01: ``code_dependency_graph`` kennt nur mermaid|tree|json. Das
     # analysis-Schema (und der Default) sagt "text" — ungefiltert
     # durchgereicht fiel die Sektion bei *jedem* Aufruf mit einem
@@ -77,6 +85,7 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
         "path": path,
         "format": fmt,
         "depth": depth,
+        "depth_requested": depth_requested,
         "sections": {},
         "summary": {},
     }

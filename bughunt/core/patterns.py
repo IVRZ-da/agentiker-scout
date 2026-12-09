@@ -258,6 +258,11 @@ def _validate_custom_pattern(data: dict) -> Optional[str]:
         return ("scan_type muss eine sein von: grep, code_search, code_diagnostics, "
                 "code_duplicates, code_unused_finder")
     scan_query = data.get("scan_query", "")
+    # R16-27: scan_query=None lief bei Nicht-grep-Typen durch die Pruefung und
+    # starb erst in save_custom_pattern an ``.strip()`` (AttributeError statt
+    # ValueError, das die Tools fangen).
+    if scan_query is not None and not isinstance(scan_query, str):
+        return "scan_query muss ein String sein"
     if scan_type in ("grep", "code_search"):
         if not isinstance(scan_query, str) or not scan_query.strip():
             return "scan_query ist erforderlich für grep/code_search (String)"
@@ -295,7 +300,8 @@ def save_custom_pattern(pattern_data: dict) -> str:
         raise ValueError(err)
 
     name = pattern_data["name"].strip()
-    scan_query = pattern_data.get("scan_query", "").strip()
+    scan_query = (pattern_data.get("scan_query") or "")
+    scan_query = scan_query.strip() if isinstance(scan_query, str) else str(scan_query)
     new_hash = _pattern_hash(name, scan_query)
 
     with _patterns_lock():
@@ -429,7 +435,14 @@ def _dict_to_pattern(d: dict) -> object:
 
 
 def _backup_corrupt_patterns() -> None:
-    """Kaputte Store-Datei weglegen, statt sie still zu ueberschreiben (R9-17)."""
+    """Kaputte Store-Datei weglegen, statt sie still zu ueberschreiben (R9-17).
+
+    R16-28: fehlt die Datei (Aufruf nach einem Wettlauf oder nach dem ersten
+    ``replace``), meldete der Fehlerzweig "nicht gesichert" — ein falscher
+    Alarm. Es gibt dann nichts zu sichern.
+    """
+    if not CUSTOM_PATTERNS_FILE.exists():
+        return
     try:
         # R15-33: ein fester .bak-Name ueberschrieb das Backup des ersten
         # Korruptionsfalls. Jetzt zeitgestempelt, damit jeder Stand erhalten

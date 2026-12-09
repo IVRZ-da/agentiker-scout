@@ -1,5 +1,34 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.54] — 2026-12-09
+
+### Welle 4 aus Bug-Hunt Runde 16 — Doku und INFO-Befunde
+
+**R16-27 — `scan_query=None` starb an `AttributeError`.** Für Nicht-grep-Typen
+ist `None` erlaubt; der Typ wird jetzt geprüft und beim Speichern auf `""`
+normalisiert.
+
+**R16-28 — Backup meldete „nicht gesichert", wenn nichts zu sichern war.**
+Fehlt die Store-Datei, kehrt `_backup_corrupt_patterns` still zurück.
+
+**R16-30 — Duplikat-Vertrag von `save_pattern` stand nur im Code.** Der
+Docstring nennt jetzt Inhalt, ID-Rückgabe und das eng begrenzte Update.
+
+**R16-32 — `research_status` zeigte `status: null` bei `ok=true`.** Ein
+gespeicherter Datensatz ohne Status (ältere Version) wird als `"unknown"`
+ausgewiesen.
+
+**R16-33 — zwei Research-Tests hingen am echten fts5-Store.** Der Fehlerpfad
+wird jetzt am Probe selbst gepatcht (`memory_available`), nicht am Registry —
+damit ist der Test in jeder Umgebung deterministisch.
+
+**R16-34 — `depth` 1–5 beworben, architecture kappte still auf 3.** Der Report
+nennt `depth_requested` und `depth`; ein Nicht-Integer fällt nicht mehr in einen
+TypeError, sondern auf den Default zurück.
+
+**R16-26 — widersprüchlicher Docstring im Budget-Test** korrigiert (Ist-Wert
+17.623 / 18.000, die 34 Zeichen sind Sicherheitsabstand).
+
 ## [0.6.53] — 2026-12-09
 
 ### Welle 3 aus Bug-Hunt Runde 16 — Zähler, Dedupe, Persistenz

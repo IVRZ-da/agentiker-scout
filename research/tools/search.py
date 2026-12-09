@@ -420,7 +420,10 @@ def research_status(args: dict, **kwargs) -> str:
 
         return fmt_research_status({
             "research_id": research_id,
-            "status": result.get("status", "unknown"),
+            # R16-32: ein gespeicherter Datensatz ohne Status (oder aus einer
+            # aelteren Version) zeigte status:null bei ok=true. "unknown" macht
+            # den fehlenden Wert sichtbar, ohne den Erfolg zu bestreiten.
+            "status": result.get("status") or "unknown",
             "query": result.get("query", ""),
             "depth": result.get("depth", 0),
             "summary": (result.get("summary", "") or "")[:500],

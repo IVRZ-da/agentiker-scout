@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3837%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3843%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.53
+**Version:** 0.6.54
 
-**Tests:** 3837 tests
+**Tests:** 3843 tests
 
 **Tools (51):**
 
@@ -156,6 +156,25 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.54] — 2026-12-09
+
+### Welle 4 aus Bug-Hunt Runde 16 — Doku und INFO-Befunde
+
+**R16-27 — `scan_query=None` starb an `AttributeError`.** Für Nicht-grep-Typen
+ist `None` erlaubt; der Typ wird jetzt geprüft und beim Speichern auf `""`
+normalisiert.
+
+**R16-28 — Backup meldete „nicht gesichert", wenn nichts zu sichern war.**
+Fehlt die Store-Datei, kehrt `_backup_corrupt_patterns` still zurück.
+
+**R16-30 — Duplikat-Vertrag von `save_pattern` stand nur im Code.** Der
+Docstring nennt jetzt Inhalt, ID-Rückgabe und das eng begrenzte Update.
+
+**R16-32 — `research_status` zeigte `status: null` bei `ok=true`.** Ein
+gespeicherter Datensatz ohne Status (ältere Version) wird als `"unknown"`
+ausgewiesen.
+
+
 ## [0.6.53] — 2026-12-09
 
 ### Welle 3 aus Bug-Hunt Runde 16 — Zähler, Dedupe, Persistenz
@@ -191,24 +210,6 @@ jedem Schreiben per `os.umask(0)/os.umask(mask)` — prozessweit, ohne
 dazwischen ließ umask 0000 zurück. Die Temp-Datei entsteht jetzt per
 `os.open(..., 0o666)`, der Kernel wendet die umask an; bestehende Dateien
 behalten ihren Modus (R14-20).
-
-
-## [0.6.51] — 2026-12-09
-
-### Welle 1 aus Bug-Hunt Runde 16 — Fehlsignale
-
-**R16-01 (P2) — S010 lief an der Gegenprobe vorbei.** „Python
-subprocess(shell=True)" ist dasselbe Muster wie S023, wurde aber nicht geprüft:
-ein Kommentar, der `shell=True` nur erwähnt, landete als P0 in der Session.
-`_looks_like_command_injection` und der Filter in `_verify_command_injection`
-kennen jetzt S010 und Titel mit SHELL-Bezug.
-
-**R16-02 (P2) — Severity wurde zweimal berechnet.** `_add_auto_findings`
-deckelte im Kandidaten, `bug_hunt_scan` rechnete für die Antwort erneut — und las
-die gedeckelte Severity als Rohwert. Folge: `severity_reason` war leer, der
-Fixture-Zusatz fehlte im Antwort-Text, jede Fundstelle wurde doppelt geöffnet.
-Jetzt gibt es `_finalize_candidates` (einmal je Kandidat, idempotent); Antwort
-und Session lesen dasselbe.
 
 
 <!-- END README_AUTO -->

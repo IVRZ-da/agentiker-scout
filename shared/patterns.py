@@ -303,6 +303,12 @@ def save_pattern(pattern_data: dict) -> str:
     2. Der explizite-ID-Pfad defaultete ``created_at`` nie. Nach
        ``delete_pattern`` + ``save_pattern`` mit derselben ID war das Feld weg,
        waehrend der Auto-ID-Pfad es setzte.
+
+    R16-30: der Duplikat-Vertrag steht hier, nicht nur im Code. Ein Pattern
+    ohne ``pattern_id`` mit identischem Inhalt (Name + Scan-Query, gehasht)
+    bekommt die bestehende ID zurueck; dabei wird die Severity hoechstens
+    hochgesetzt, ``fix_description``/``suggested_fix`` nur gefuellt, wenn sie
+    leer sind, und ``match_count``/``created_at`` bleiben unangetastet.
     """
     reset_stats = bool(pattern_data.get("reset_stats"))
     with _store_lock():
