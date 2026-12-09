@@ -95,6 +95,35 @@ Alle 36 Fixes halten. Mit Vorbehalt:
 * Lane C/C-3: Kern ist die fehlende Degradationsposition, nicht der `summary`-Typ →
   R16-05 (P2) + R16-25 (P3).
 
+## Fixwellen-Bilanz (2026-12-09)
+
+| Welle | Version | Commit | Befunde |
+|---|---|---|---|
+| 1 | 0.6.51 | `0ca54d0` | R16-01/02/03/04/05/13/20/21/23 |
+| 2 | 0.6.52 | `7dd735e` | R16-06/07/08/09/10/11/12 |
+| 3 | 0.6.53 | `8e445b2` | R16-15/16/17/19/24 |
+| 4 | 0.6.54 | `6108cb9` | R16-26/27/28/30/32/33/34 |
+
+**29 Befunde gefixt, 4 als kein Defekt eingeordnet** (R16-18, 25, 29, 31),
+**1 offen**: R16-14 (`_auto_deduce_patterns` verschluckt Programmierfehler und
+nennt nur den ersten Grund) — Verhaltensänderung braucht eigene Entscheidung,
+in die nächste Runde verschoben.
+
+Jede Welle lief durch den Pre-Commit-Hook (14 Checks: Ruff, Manifest,
+Schema-Budget unverändert 17.623 Zeichen, volle Suite, Coverage ≥ 69 %,
+Memory-Migration). Endstand: **3.835 Tests grün, 8 skipped**.
+
+### Korrekturen an den Befunden
+
+* **R16-05:** betroffen sind vier Tools (architecture, diff_analysis, security;
+  inspect erst auf Dateien — der Verzeichnis-Pfad liefert legitim „ok"). Das
+  fünfte genannte Tool, deadcode, wirft ohne code_intel keine Exception, sondern
+  liefert leere Dicts; dort greift `_degradation_from_errors` nur bei echten
+  Fehlerschlüsseln.
+* **R16-22** war mit `_degradation` in Welle 1 miterledigt.
+* **R16-34:** die Lane-Behauptung „weist 4 und 5 ab" war falsch (stilles Kappen);
+  jetzt steht `depth_requested` im Report.
+
 ## Widerlegt
 
 Lock-Reentranz/Timeout, Migrations-Idempotenz (3 Läufe → 1 Eintrag), `.bak`-Kollision,
