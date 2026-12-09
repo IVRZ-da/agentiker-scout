@@ -693,6 +693,8 @@ def _build_summary_line(report: Dict[str, Any], metadata: Dict[str, Any]) -> str
         parts.append(f"unused={metadata['total_unused']}")
     if "finding_count" in metadata:
         parts.append(f"findings={metadata['finding_count']}")
+    if "recommendation_count" in metadata:
+        parts.append(f"recs={metadata['recommendation_count']}")
     if metadata.get("status"):
         parts.append(f"status={metadata['status']}")
     return " | ".join(parts)

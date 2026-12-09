@@ -414,6 +414,8 @@ def _add_auto_findings(session, scan_result: dict, core,
     if "fixture_findings_count" not in scan_result:
         scan_result["fixture_findings_count"] = sum(
             1 for f in candidates if _is_fixture_file(f.get("file", "")))
+    # R16-16: die Summary nennt, was gespeichert wurde — nicht die Kandidaten.
+    scan_result["created_count"] = created_count
     scan_result["cap_dropped"] = {
         "count": dropped,
         "by_severity": dropped_sev,

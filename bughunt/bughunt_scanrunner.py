@@ -557,6 +557,7 @@ def get_scan_summary(scan_result: dict) -> str:
     notes = scan_result.get("scan_notes", [])
 
     lines = []
+    created = scan_result.get("created_count")
     if auto_findings:
         # Group by severity
         by_sev: dict[str, list] = {}
@@ -564,11 +565,26 @@ def get_scan_summary(scan_result: dict) -> str:
             sev = f.get("severity", "P2")
             by_sev.setdefault(sev, []).append(f)
 
-        lines.append(f"🔍 {len(auto_findings)} automatische Treffer:")
+        # R16-16: die Zahl im Kopf ist, was in der Session steht (neu
+        # gespeicherte Findings), nicht die Kandidatenzahl. Weichen beide ab,
+        # werden Kandidaten und Cap-Verwurf daneben genannt.
+        if isinstance(created, int) and created != len(auto_findings):
+            lines.append(
+                f"🔍 {created} automatische Findings "
+                f"({len(auto_findings)} Kandidaten)")
+        elif isinstance(created, int):
+            lines.append(f"🔍 {created} automatische Findings:")
+        else:
+            lines.append(f"🔍 {len(auto_findings)} automatische Treffer:")
         for sev in ["P0", "P1", "P2", "P3", "INFO"]:
             if sev in by_sev:
                 icon = SEVERITY_ICONS.get(sev, "•")
                 lines.append(f"  {icon} {sev}: {len(by_sev[sev])} Treffer")
+        dropped = (scan_result.get("cap_dropped") or {}).get("count")
+        if dropped:
+            lines.append(f"  ⚠️ {dropped} Kandidat(en) ueber dem Cap nicht gespeichert")
+    elif isinstance(created, int) and created:
+        lines.append(f"🔍 {created} automatische Findings:")
     else:
         lines.append("🔍 Keine automatischen Treffer")
 

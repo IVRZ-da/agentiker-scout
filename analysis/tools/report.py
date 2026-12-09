@@ -17,13 +17,22 @@ logger = logging.getLogger("analysis")
 
 
 def _finding_count(findings: dict) -> int:
-    """Anzahl der Funde in einem Report-Dict (R15-11)."""
-    items = findings.get("items")
-    if isinstance(items, list):
-        return len(items)
-    lists = [v for v in findings.values() if isinstance(v, list) and v]
+    """Anzahl der Funde in einem Report-Dict (R15-11).
+
+    R16-19: Listen werden gezaehlt, auch wenn sie leer sind. Vorher fielen leere
+    Listen aus der Summe, dann wurden die Schluessel gezaehlt — {critical: [],
+    high: []} ergab 2 statt 0, und ein vorhandenes ``items`` verdraengte die
+    Kategorien voellig ({items: [1], critical: [1,2,3,4]} -> 1 statt 5).
+    """
+    lists = {k: v for k, v in findings.items() if isinstance(v, list)}
     if lists:
-        return sum(len(v) for v in lists)
+        total = sum(len(v) for v in lists.values())
+        if total == 0:
+            # R16-19: ein explizites Zaehlfeld neben leeren Listen
+            # ({hot_path_count: 2, hotspots: []}) nennt die Fundzahl selbst.
+            total = sum(int(v) for k, v in findings.items()
+                        if k.endswith("_count") and isinstance(v, int))
+        return total
     return len(findings)
 
 
@@ -66,12 +75,16 @@ def analysis_report_tool(args: dict, **kwargs) -> str:
         try:
             # R15-12: der Persistenz-Aufruf gab nur scope/findings/
             # recommendations weiter — _build_summary_line kennt keines davon
-            # und schrieb eine leere summary plus leeren path. analysis_trend
-            # konnte daraus nie etwas anzeigen.
-            _persist_analysis("report", report, {
-                "path": scope,
+            # und schrieb eine leere summary plus leeren path.
+            # R16-24: ohne scope stand trotzdem ein leerer ``path=`` in der
+            # Historie. Der Schluessel faellt jetzt weg, statt leer zu bleiben.
+            meta = {
                 "finding_count": report["summary"]["finding_count"],
-            })
+                "recommendation_count": report["summary"]["recommendation_count"],
+            }
+            if scope:
+                meta["path"] = scope
+            _persist_analysis("report", report, meta)
         except Exception as e:
             logger.info("analysis persist skipped — Memory-Backend nicht verfuegbar: %s", e)
 

@@ -283,7 +283,13 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
                     session = core.load_session(sid)
                     break
     if session:
-        existing_titles = {f.get("title") for f in session.findings if isinstance(f, dict)}
+        # R16-17: die Dublette ist die Fundstelle, nicht der Titel. Vorher galt
+        # jeder gleiche Titel als Dublette — ein zweiter Fund in einer anderen
+        # Datei verschwand still, und im selben Lauf wurde gar nicht dedupliziert.
+        existing_titles = {
+            (f.get("title"), f.get("file") or "", int(f.get("line") or 0))
+            for f in session.findings if isinstance(f, dict)
+        }
     else:
         # R7-13: der Scan gehoert zu keiner offenen Session. Vorher entstand
         # eine Session-Datei, die weder aktiv noch fuer den Aufrufer benannt
@@ -314,7 +320,10 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
             rejected_verify += 1
             continue
         title = f"🔴 {finding.get('severity', 'MEDIUM')}: {finding.get('title', finding.get('description', 'Security Finding'))[:80]}"
-        if session and title in existing_titles:
+        finding_file = finding.get("file", path or "")
+        finding_line = int(finding.get("line", 0) or 0)
+        dedupe_key = (title[:120], finding_file, finding_line)
+        if session and dedupe_key in existing_titles:
             duplicate_title += 1
             continue
         try:
@@ -322,8 +331,8 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
                 title=title[:120],
                 severity=_map_security_severity(finding.get("severity", "MEDIUM")),
                 category=finding.get("category", "security"),
-                file=finding.get("file", path or ""),
-                line=finding.get("line", 0),
+                file=finding_file,
+                line=finding_line,
                 evidence=str(finding.get("evidence", finding.get("description", "")))[:200],
                 pattern_id=str(finding.get("rule") or finding.get("pattern_id") or "SECURITY_SCAN")[:40],
                 description=str(finding.get("description", ""))[:200],
@@ -332,6 +341,8 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
             # Hunt-Befunden unterscheidbar (Triage per notes-Filter).
             f.notes = "auto: analysis(op=security)"
             session.add_finding(f)
+            # R16-17: im selben Lauf mitdeduplizieren.
+            existing_titles.add(dedupe_key)
             added += 1
         except Exception as exc:
             # R12-01: vorher ``except Exception: pass`` — ein fehlgeschlagener
@@ -345,6 +356,12 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
 
     if dropped:
         logger.warning("%d auto-finding(s) bei analysis(op=security) verworfen", dropped)
+    # R16-15: Gegenprobe-Verwurf und Titeldublette waren zwar gezaehlt, aber
+    # nirgends gemeldet — der Aufrufer erfuhr nur bei capped>0 etwas.
+    if rejected_verify or duplicate_title:
+        logger.info(
+            "analysis(op=security): %d per Gegenprobe, %d als Titeldublette verworfen",
+            rejected_verify, duplicate_title)
 
     core.save_session(session)
     if new_auto_session:

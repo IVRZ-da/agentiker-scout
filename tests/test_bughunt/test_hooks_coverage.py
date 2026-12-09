@@ -389,11 +389,15 @@ class TestAutoCreateFindingsFromSecurity:
         tracker = core.get_tracker()
         # R11-12: der Hook schreibt nur in auto-Sessions.
         s = core.BugHuntSession(project="/test", scope="auto")
-        # Add a finding with the same title that would be created
+        # Add a finding with the same title AND the same site — R16-17: die
+        # Dublette ist Titel + Datei + Zeile, ein gleicher Titel an einer
+        # anderen Stelle bleibt ein eigener Fund.
         s.add_finding(core.Finding(
             title="🔴 HIGH: Hardcoded API Key",
             severity="P1",
             category="secrets",
+            file="/src/config.py",
+            line=42,
         ))
         core.save_session(s)
         tracker.start(s.session_id)

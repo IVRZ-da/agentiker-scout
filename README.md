@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.52-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3826%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3837%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.52
+**Version:** 0.6.53
 
-**Tests:** 3826 tests
+**Tests:** 3837 tests
 
 **Tools (51):**
 
@@ -156,6 +156,26 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.53] — 2026-12-09
+
+### Welle 3 aus Bug-Hunt Runde 16 — Zähler, Dedupe, Persistenz
+
+**R16-19 (P3) — `_finding_count` zählte Kategorien statt Funde.**
+`{critical: [], high: []}` ergab 2, und ein vorhandenes `items` verdrängte die
+Kategorien (`{items: [1], critical: [1,2,3,4]}` → 1 statt 5). Jetzt werden
+Listenlängen summiert (leere Listen = 0); steht neben leeren Listen ein
+explizites `*_count`-Feld, gilt dessen Zahl.
+
+**R16-16 (P3) — Scan-Summary zählte Kandidaten als Treffer.** Der Kopf nennt
+jetzt `created_count` (was in der Session steht) und, wenn abweichend, die
+Kandidatenzahl; ein Cap-Verwurf wird als Zeile ausgewiesen (`cap_dropped`).
+
+**R16-17 (P3) — Titeldublette verwarf fremde Fundstellen.** Die Dublette ist
+jetzt Titel + Datei + Zeile; im selben Lauf wird mitdedupliziert. Vorher
+verschwand ein zweiter Fund mit gleichem Titel in einer anderen Datei still,
+und Dubletten innerhalb eines Laufs wurden gar nicht erkannt.
+
+
 ## [0.6.52] — 2026-12-09
 
 ### Welle 2 aus Bug-Hunt Runde 16 — Store-Parität
@@ -189,25 +209,6 @@ die gedeckelte Severity als Rohwert. Folge: `severity_reason` war leer, der
 Fixture-Zusatz fehlte im Antwort-Text, jede Fundstelle wurde doppelt geöffnet.
 Jetzt gibt es `_finalize_candidates` (einmal je Kandidat, idempotent); Antwort
 und Session lesen dasselbe.
-
-
-## [0.6.50] — 2026-12-09
-
-### Welle 3 aus Bug-Hunt Runde 15 — Store-Parität
-
-**R15-23 (P3) — Migrationsmarker außerhalb des Locks geprüft.** Zwei Prozesse
-sahen „nicht migriert" und hängten denselben Inhalt doppelt an. Der Marker wird
-jetzt im Lock erneut geprüft (double-checked).
-
-**R15-24 (P3) — `dropped`-Pfad ließ den Marker dauerhaft ungesetzt.** Damit
-hing jeder weitere Lauf dieselben ID-losen Einträge erneut an (belegt: 3
-Aufrufe → 3 Kopien). Der Migrationspfad dedupliziert jetzt über `_content_key`
-statt nur über `pattern_id`, und der Marker wird auch bei verworfenen
-Einträgen gesetzt — dann mit `status: "partial"` und `dropped`-Zähler.
-
-**R15-25 (P3) — Docstring behauptete einen Activation-Aufruf, den es nicht
-gibt.** Der Text sagt jetzt, dass der Pfad manuell aufgerufen wird und
-idempotent ist. Funktion und Tests bleiben (sie ist nutzbar und geprüft).
 
 
 <!-- END README_AUTO -->

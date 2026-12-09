@@ -1,5 +1,32 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.53] — 2026-12-09
+
+### Welle 3 aus Bug-Hunt Runde 16 — Zähler, Dedupe, Persistenz
+
+**R16-19 (P3) — `_finding_count` zählte Kategorien statt Funde.**
+`{critical: [], high: []}` ergab 2, und ein vorhandenes `items` verdrängte die
+Kategorien (`{items: [1], critical: [1,2,3,4]}` → 1 statt 5). Jetzt werden
+Listenlängen summiert (leere Listen = 0); steht neben leeren Listen ein
+explizites `*_count`-Feld, gilt dessen Zahl.
+
+**R16-16 (P3) — Scan-Summary zählte Kandidaten als Treffer.** Der Kopf nennt
+jetzt `created_count` (was in der Session steht) und, wenn abweichend, die
+Kandidatenzahl; ein Cap-Verwurf wird als Zeile ausgewiesen (`cap_dropped`).
+
+**R16-17 (P3) — Titeldublette verwarf fremde Fundstellen.** Die Dublette ist
+jetzt Titel + Datei + Zeile; im selben Lauf wird mitdedupliziert. Vorher
+verschwand ein zweiter Fund mit gleichem Titel in einer anderen Datei still,
+und Dubletten innerhalb eines Laufs wurden gar nicht erkannt.
+
+**R16-15 (P3) — Gegenprobe-/Dubletten-Zähler ohne Konsument.** Der Hook loggt
+beide Zahlen jetzt, wenn sie > 0 sind — vorher erfuhr der Aufrufer nur bei
+`capped` etwas.
+
+**R16-24 (P3) — Report ohne Scope schrieb `path=` leer.** Der `path`-Schlüssel
+fällt weg statt leer zu bleiben; die Persistenz-Zeile nennt zusätzlich
+`recs=N`.
+
 ## [0.6.52] — 2026-12-09
 
 ### Welle 2 aus Bug-Hunt Runde 16 — Store-Parität
