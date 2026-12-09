@@ -76,7 +76,7 @@ Basis: 0.6.47 (`a26afdd`), Suite 3739 passed / 8 skipped · Diff-Fenster `b1ea83
 
 | ID | Datei:Zeile | Kurz |
 |---|---|---|
-| R15-34 | `namespaces.py:55` | `_OP_DESC_LIMIT=34` mit dem 18k-Budget nicht begründet (45→15.288, 60→16.064 Zeichen) |
+| R15-34 | `namespaces.py:55` | `_OP_DESC_LIMIT=34` mit dem 18k-Budget nicht begründet. **Korrektur nach Gegenprobe (0.6.49):** die Messung der Analyse (45→15.288) war unvollständig — mit `allow_file` und voller Dispatcher-Serialisierung sind es 45→18.367; 34→17.196. Gelöst mit 38→17.710. |
 | R15-35 | `analysis/tools/graph_patterns.py:329` | `# pragma: no cover — dead code` auf regulär erreichbarem Zweig |
 | R15-36 | `bughunt/tools/scan.py:56` | toter Zweig in `_is_fixture_file` (immer False) |
 
