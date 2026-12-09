@@ -5,9 +5,9 @@ import hashlib
 import json
 import logging
 import os
-import tempfile
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +22,25 @@ from scout.bughunt.core.model import (
 )
 from scout.shared import paths as _paths
 
+try:  # gemeinsame Klasse — Aufrufer behandeln beide Stores gleich
+    from scout.shared.patterns import PatternStoreCorrupt
+except ImportError:  # pragma: no cover - Top-Level-Import im Testlauf
+    class PatternStoreCorrupt(RuntimeError):
+        """Custom-Pattern-Datei ist nicht lesbar oder strukturell kaputt."""
+
 logger = logging.getLogger(__name__)
+
+
+def _create_temp_file(path: Path) -> tuple[int, str]:
+    """Temp-Datei mit umask-abgeleitetem Modus anlegen (R16-12, wie R16-07)."""
+    for _ in range(10):
+        candidate = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:  # pragma: no cover - Namenskollision
+            continue
+        return fd, str(candidate)
+    raise FileExistsError(f"kein freier Temp-Name fuer {path}")  # pragma: no cover
 
 # ======================================================================
 # Konstanten
@@ -71,13 +89,24 @@ def _atomic_write_json(path: Path, data: list) -> None:
     kollidierten — zwei Schreiber benannten das Tempfile des anderen weg
     (11 von 20 Saves scheiterten mit FileNotFoundError). ``mkstemp`` vergibt
     einen eindeutigen Namen; ``os.replace`` bleibt atomar.
+    R16-12: mkstemp legt 0600 an und der Modus wurde uebernommen — eine
+    0640-Datei wurde beim ersten Save still zu 0600. Der alte Modus wird jetzt
+    wie im Shared-Writer bewahrt, Neuanlage folgt der umask.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
-                                    prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        existing_mode = path.stat().st_mode & 0o777
+    except OSError:
+        existing_mode = None
+    fd, tmp_name = _create_temp_file(path)
     handle = None
     try:
+        if existing_mode is not None:
+            try:
+                os.fchmod(fd, existing_mode)
+            except OSError:  # pragma: no cover - exotische Dateisysteme
+                pass
         handle = os.fdopen(fd, "w", encoding="utf-8")
         # R15-32: fdopen hat den Deskriptor uebernommen. Vorher blieb er offen,
         # wenn fdopen selbst scheiterte (EMFILE/ENOMEM) — derselbe Fix wie
@@ -423,16 +452,42 @@ def _load_custom_patterns_raw() -> list[dict]:
     R9-17: Nicht-UTF-8 und ein gueltiges JSON, das kein Array ist, galten
     vorher als "keine Patterns" — der naechste Save ueberschrieb die Datei
     ohne Backup. Beides wird jetzt wie eine Korruption behandelt.
+
+    R16-10/11: zwei Loecher geschlossen.
+    * Ein ``OSError`` (EACCES, EIO) ist KEINE Korruption: die Datei wurde
+      weggeschoben und als leer gemeldet, der naechste Save schrieb eine frische
+      Datei — der Bestand war weg. Jetzt wird ``PatternStoreCorrupt`` geworfen,
+      die Datei bleibt liegen.
+    * Eine Liste mit Nicht-Dict-Elementen wurde durchgereicht; erst
+      ``delete_custom_pattern``/``save_custom_pattern`` starben mit
+      AttributeError. Jetzt dieselbe Behandlung wie im Shared-Store.
     """
     if not CUSTOM_PATTERNS_FILE.exists():
         return []
     try:
-        data = json.loads(CUSTOM_PATTERNS_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        raw = CUSTOM_PATTERNS_FILE.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        logger.warning("Custom patterns file corrupted, starting fresh: %s", e)
+        _backup_corrupt_patterns()
+        return []
+    except OSError as e:
+        logger.warning("Custom patterns file nicht lesbar: %s", e)
+        raise PatternStoreCorrupt(f"{CUSTOM_PATTERNS_FILE}: nicht lesbar ({e})") from e
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         logger.warning("Custom patterns file corrupted, starting fresh: %s", e)
         _backup_corrupt_patterns()
         return []
     if isinstance(data, list):
+        bad = [i for i, item in enumerate(data) if not isinstance(item, dict)]
+        if bad:
+            logger.warning("Custom patterns: %d Eintrag/Eintraege sind kein Objekt",
+                           len(bad))
+            raise PatternStoreCorrupt(
+                f"{CUSTOM_PATTERNS_FILE}: {len(bad)} Eintrag/Eintraege sind kein "
+                f"Objekt (erster Index {bad[0]})"
+            )
         return data
     logger.warning("Custom patterns file enthaelt kein Array (%s) — Backup angelegt",
                    type(data).__name__)

@@ -71,13 +71,19 @@ def test_file_as_scan_path_is_rejected(project):
     assert "Datei" in result.get("error") or "Datei" in json.dumps(result)
 
 
-def test_allow_file_keeps_single_file_scans_possible(project):
+def test_allow_file_is_gone_and_does_not_open_the_door(project):
+    """R16-06: der Opt-in ``allow_file`` war nie im Schema und ist entfernt.
+
+    Ein direkt uebergebenes ``allow_file=True`` darf die Datei-Pruefung nicht
+    mehr umgehen — sonst waere der Parameter ein unsichtbarer Hintereingang.
+    """
     sid = call(bug_hunt_start, {"project": str(project)})["session_id"]
     result = call(bug_hunt_scan, {
         "session_id": sid, "path": str(project / "a.py"),
         "patterns": ["C007"], "allow_file": True,
     })
-    assert result.get("status") != "error"
+    assert result.get("status") == "error"
+    assert "Datei" in json.dumps(result)
 
 
 def test_effective_scan_path_is_reported(project):

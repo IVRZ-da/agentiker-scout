@@ -13,9 +13,9 @@ import fcntl
 import json
 import logging
 import os
-import tempfile
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional
@@ -36,6 +36,25 @@ BUGHUNT_CUSTOM_FILE = (
 )
 
 # ─── Lazy init ────────────────────────────────────────────────────────────
+
+
+def _create_temp_file(path: Path) -> tuple[int, str]:
+    """Temp-Datei anlegen, deren Modus die umask des Prozesses traegt.
+
+    R16-07: ``mkstemp`` legt hart 0600 an; der frueher benutzte
+    ``umask(0)/umask(mask)``-Trick war prozessweit und nicht thread-sicher.
+    ``os.open(..., 0o666)`` laesst den Kernel die umask anwenden — wie
+    ``write_text`` — ohne den Prozesszustand anzufassen.
+    """
+    for _ in range(10):
+        candidate = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:  # pragma: no cover - Namenskollision
+            continue
+        return fd, str(candidate)
+    raise FileExistsError(f"kein freier Temp-Name fuer {path}")  # pragma: no cover
+
 
 def _ensure_dirs() -> None:
     PATTERNS_DIR.mkdir(parents=True, exist_ok=True)
@@ -77,7 +96,17 @@ def _load_patterns() -> list[dict]:
             )
         return data
     if isinstance(data, dict) and isinstance(data.get("patterns"), list):
-        return data["patterns"]
+        # R16-09: die Nicht-Dict-Pruefung galt nur fuer die Listenform. Ein
+        # Store im Umschlag {"patterns": [42]} reichte 42 an save_pattern und
+        # increment_match_counts weiter -> AttributeError statt StoreCorrupt.
+        nested = data["patterns"]
+        bad = [i for i, item in enumerate(nested) if not isinstance(item, dict)]
+        if bad:
+            raise PatternStoreCorrupt(
+                f"{SHARED_PATTERNS_FILE}: {len(bad)} Eintrag/Eintraege sind "
+                f"kein Objekt (erster Index {bad[0]})"
+            )
+        return nested
     raise PatternStoreCorrupt(f"{SHARED_PATTERNS_FILE}: unerwartete Struktur")
 
 _TMP_MAX_AGE = 3600.0  # verwaiste Temp-Dateien aelter als eine Stunde
@@ -116,22 +145,19 @@ def _write_json_atomic(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     _sweep_orphan_tmps(path.parent, path.name)
     try:
-        mode = path.stat().st_mode & 0o777
+        existing_mode = path.stat().st_mode & 0o777
     except OSError:
-        # R15-27: mkstemp legt 0600 an, danach wurde hart auf 0644 gesetzt —
-        # eine restriktive umask (z. B. 077) verlor. Neuanlage folgt der umask,
-        # wie es write_text taete.
-        mask = os.umask(0)
-        os.umask(mask)
-        mode = 0o666 & ~mask
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
-                                    prefix=f".{path.name}.", suffix=".tmp")
+        existing_mode = None
+    # R16-07: neue Dateien erben die umask (Kernel wendet sie an), bestehende
+    # behalten ihren Modus (R14-20).
+    fd, tmp_name = _create_temp_file(path)
     handle = None
     try:
-        try:
-            os.fchmod(fd, mode)
-        except OSError:  # pragma: no cover - exotische Dateisysteme
-            pass
+        if existing_mode is not None:
+            try:
+                os.fchmod(fd, existing_mode)
+            except OSError:  # pragma: no cover - exotische Dateisysteme
+                pass
         handle = os.fdopen(fd, "w", encoding="utf-8")
         fd = -1  # fdopen hat den Deskriptor uebernommen
         with handle:
@@ -222,6 +248,18 @@ def _store_lock() -> Iterator[None]:
 #: R15-26: Rangfolge fuer das eng begrenzte Update im Duplikat-Zweig.
 #: Severity wird nur hochgesetzt, nie heruntergestuft.
 _SEVERITY_RANK = {"INFO": 0, "P3": 1, "P2": 2, "P1": 3, "P0": 4}
+#: Fremde Skalen (bughunt-Scanner, security-Scans) auf die eigenen P-Level.
+_SEVERITY_ALIASES = {
+    "CRITICAL": "P0", "SEVERE": "P1", "HIGH": "P1", "MEDIUM": "P2",
+    "MODERATE": "P2", "LOW": "P3", "MINOR": "P3",
+}
+
+
+def _severity_rank(value: str) -> int | None:
+    """Rang einer Severity, auch fuer fremde Skalen (R16-08)."""
+    key = str(value or "").strip().upper()
+    key = _SEVERITY_ALIASES.get(key, key)
+    return _SEVERITY_RANK.get(key)
 
 _ERHALT_FELDER = ("created_at", "match_count")
 
@@ -308,9 +346,14 @@ def save_pattern(pattern_data: dict) -> str:
                         updated = dict(p)
                         new_sev = str(pattern_data.get("severity") or "").upper()
                         old_sev = str(updated.get("severity") or "").upper()
-                        if (new_sev in _SEVERITY_RANK
-                                and _SEVERITY_RANK[new_sev]
-                                > _SEVERITY_RANK.get(old_sev, -1)):
+                        # R16-08: unbekannte Altwerte (HIGH/MEDIUM aus fremden
+                        # Quellen) hatten Rang -1, damit "gewann" sogar INFO.
+                        # Aliase bilden sie ab; ist der Altwerk unbekannt, gilt
+                        # der neue Wert als einzige Information.
+                        _old_rank = _severity_rank(old_sev)
+                        _new_rank = _severity_rank(new_sev)
+                        if _new_rank is not None and (_old_rank is None
+                                                      or _new_rank > _old_rank):
                             updated["severity"] = new_sev
                         for field in ("fix_description", "suggested_fix"):
                             if pattern_data.get(field) and not updated.get(field):

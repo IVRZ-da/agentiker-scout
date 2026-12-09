@@ -1,5 +1,43 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.52] — 2026-12-09
+
+### Welle 2 aus Bug-Hunt Runde 16 — Store-Parität
+
+**R16-06 (P3) — `allow_file` war ein unsichtbarer Hintereingang.** Der Handler
+wertete den Parameter aus, das Schema (8-Parameter-Limit) kannte ihn nie. Der
+Zweig ist entfernt; ein Dateipfad wird jetzt immer mit Hinweis auf das
+Verzeichnis abgewiesen, auch wenn der Parameter direkt mitgegeben wird.
+
+**R16-07 (P3) — umask-Fenster beseitigt.** Der Shared-Writer las die umask bei
+jedem Schreiben per `os.umask(0)/os.umask(mask)` — prozessweit, ohne
+`try/finally`: fremde Threads legten in dem Fenster 0666-Dateien an, ein Abbruch
+dazwischen ließ umask 0000 zurück. Die Temp-Datei entsteht jetzt per
+`os.open(..., 0o666)`, der Kernel wendet die umask an; bestehende Dateien
+behalten ihren Modus (R14-20).
+
+**R16-08 (P3) — „Severity nie runter" kippte bei fremden Skalen.** Unbekannte
+Altwerte hatten Rang -1, damit überschrieb sogar INFO ein bestehendes HIGH.
+`CRITICAL/HIGH/MEDIUM/LOW` werden jetzt auf P-Level abgebildet, unbekannte
+Altwerte gelten als „keine Information" und werden nicht gesenkt.
+
+**R16-09 (P3) — Umschlagform umging die Typ-Prüfung.**
+`{"patterns": [42]}` reichte 42 an `save_pattern`/`increment_match_counts`
+weiter (AttributeError). Die Elementprüfung gilt jetzt für beide Formen.
+
+**R16-10 (P3) — OSError wurde als Korruption behandelt.** Ein EACCES/EIO beim
+Lesen schob den bughunt-Store weg und meldete „leer"; der nächste Save schrieb
+eine frische Datei. Jetzt: `PatternStoreCorrupt`, Datei bleibt liegen.
+Nicht-UTF-8 gilt weiter als Korruption (Backup wie bisher).
+
+**R16-11 (P3) — bughunt-Store akzeptierte Nicht-Dict-Elemente.** Dieselbe
+Prüfung wie im Shared-Store (R15-29) fehlte; `delete_custom_pattern` starb mit
+AttributeError. Jetzt `PatternStoreCorrupt`.
+
+**R16-12 (P3) — bughunt-Writer verlor den Dateimodus.** `mkstemp` (0600) ersetzte
+eine 0640-Datei. Der Modus wird wie im Shared-Store bewahrt, Neuanlage folgt der
+umask.
+
 ## [0.6.51] — 2026-12-09
 
 ### Welle 1 aus Bug-Hunt Runde 16 — Fehlsignale

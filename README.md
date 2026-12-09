@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.51-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3814%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.52-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3826%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.51
+**Version:** 0.6.52
 
-**Tests:** 3814 tests
+**Tests:** 3826 tests
 
 **Tools (51):**
 
@@ -156,6 +156,23 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.52] — 2026-12-09
+
+### Welle 2 aus Bug-Hunt Runde 16 — Store-Parität
+
+**R16-06 (P3) — `allow_file` war ein unsichtbarer Hintereingang.** Der Handler
+wertete den Parameter aus, das Schema (8-Parameter-Limit) kannte ihn nie. Der
+Zweig ist entfernt; ein Dateipfad wird jetzt immer mit Hinweis auf das
+Verzeichnis abgewiesen, auch wenn der Parameter direkt mitgegeben wird.
+
+**R16-07 (P3) — umask-Fenster beseitigt.** Der Shared-Writer las die umask bei
+jedem Schreiben per `os.umask(0)/os.umask(mask)` — prozessweit, ohne
+`try/finally`: fremde Threads legten in dem Fenster 0666-Dateien an, ein Abbruch
+dazwischen ließ umask 0000 zurück. Die Temp-Datei entsteht jetzt per
+`os.open(..., 0o666)`, der Kernel wendet die umask an; bestehende Dateien
+behalten ihren Modus (R14-20).
+
+
 ## [0.6.51] — 2026-12-09
 
 ### Welle 1 aus Bug-Hunt Runde 16 — Fehlsignale
@@ -191,24 +208,6 @@ Einträgen gesetzt — dann mit `status: "partial"` und `dropped`-Zähler.
 **R15-25 (P3) — Docstring behauptete einen Activation-Aufruf, den es nicht
 gibt.** Der Text sagt jetzt, dass der Pfad manuell aufgerufen wird und
 idempotent ist. Funktion und Tests bleiben (sie ist nutzbar und geprüft).
-
-
-## [0.6.49] — 2026-12-09
-
-### Welle 2 aus Bug-Hunt Runde 15 — Kennzahlen, Grenzen, Fehlargumente
-
-**R15-10 (P3) — `recommendations` nicht normalisiert.** Ein String wurde
-zeichenweise gezählt (`"kein Array"` → 10). Jetzt wie `findings`: String wird
-zur Ein-Element-Liste, alles andere zur leeren Liste.
-
-**R15-11 (P3) — `finding_count` zählte bei Objekt-Payload die Schlüssel.**
-`{"critical": [1,2], "high": [3]}` meldete 2 statt 3; das `perf_sec`-Dict
-`{"hot_path_count", "hotspots"}` immer 2. Listenwerte werden jetzt summiert,
-leere Listen zählen nicht als Fundliste.
-
-**R15-12 (P3) — Report-Persistenz schrieb leere `summary` und leeren `path`.**
-Der Aufruf gab nur `scope`/`findings`/`recommendations` weiter, `_build_summary_line`
-kennt keines davon. Jetzt `path=scope` + `finding_count`.
 
 
 <!-- END README_AUTO -->

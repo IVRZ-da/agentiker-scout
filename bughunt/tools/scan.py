@@ -612,13 +612,11 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # Ergebnis bewertet (und nicht jeden gemockten Test pfadvalidierend macht).
     # R14-07: eine Datei als Projektpfad lief durch und meldete
     # "keine Treffer" — die Patterns matchen Globs auf Baeume, das war eine
-    # falsche Sauberkeitsaussage. allow_file=true bleibt expliziter Opt-in.
-    if (os.path.exists(scan_path) and not os.path.isdir(scan_path)
-            and not args.get("allow_file")):
-        # R15-20: der Hinweis auf allow_file=true war unerreichbar — der Opt-in
-        # haette bug_hunt_scan auf 9 Parameter gebracht (Limit 8) und stand
-        # deshalb nicht im Schema. Die Meldung nennt jetzt nur den Weg, der
-        # ueber das Schema erreichbar ist.
+    # falsche Sauberkeitsaussage.
+    # R16-06: der frueher hier ausgewertete Opt-in ``allow_file`` war nie im
+    # Schema (8-Parameter-Limit) und damit fuer Schema-Leser unerreichbar. Der
+    # Zweig ist entfernt; die Meldung nennt den einzigen Weg.
+    if os.path.exists(scan_path) and not os.path.isdir(scan_path):
         return base._err(
             f"Scan-Pfad ist eine Datei, erwartet wird ein Projektverzeichnis: "
             f"{scan_path}. Pattern-Globs matchen Verzeichnisbaeume; bitte das "
