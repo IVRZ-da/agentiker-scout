@@ -16,6 +16,7 @@ from ..tools.base import _try_create_plan_follow_plan
 from .base import (
     _call_tool,
     _clear_symbol_line_cache,
+    _degradation,
     _find_symbol_line,
     _persist_analysis,
     _summarize_diagnostics,
@@ -150,6 +151,12 @@ def analysis_inspect_tool(args: dict, **kwargs) -> str:
     if depth >= 4:
         _try_create_plan_follow_plan("analysis_inspect", path)
 
+    # R16-05: ausgefallene Layer waren bisher unsichtbar — das Tool meldete "ok",
+    # auch wenn kein einziger Layer Daten geliefert hatte.
+    degraded = _degradation(report, report["layers"], len(report["layers"]),
+                            "analysis_inspect")
+    if degraded:
+        return degraded
     return fmt_ok(report)
 
 

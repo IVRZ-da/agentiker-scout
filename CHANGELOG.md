@@ -1,5 +1,45 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.51] — 2026-12-09
+
+### Welle 1 aus Bug-Hunt Runde 16 — Fehlsignale
+
+**R16-01 (P2) — S010 lief an der Gegenprobe vorbei.** „Python
+subprocess(shell=True)" ist dasselbe Muster wie S023, wurde aber nicht geprüft:
+ein Kommentar, der `shell=True` nur erwähnt, landete als P0 in der Session.
+`_looks_like_command_injection` und der Filter in `_verify_command_injection`
+kennen jetzt S010 und Titel mit SHELL-Bezug.
+
+**R16-02 (P2) — Severity wurde zweimal berechnet.** `_add_auto_findings`
+deckelte im Kandidaten, `bug_hunt_scan` rechnete für die Antwort erneut — und las
+die gedeckelte Severity als Rohwert. Folge: `severity_reason` war leer, der
+Fixture-Zusatz fehlte im Antwort-Text, jede Fundstelle wurde doppelt geöffnet.
+Jetzt gibt es `_finalize_candidates` (einmal je Kandidat, idempotent); Antwort
+und Session lesen dasselbe.
+
+**R16-03/13 (P2/P3) — Kommentarzeichen sind sprachabhängig.**
+`_strip_code_comment` bekam einen Sprachparameter: in Python ist `n // 2` eine
+Division, kein Kommentar (vorher wurde `shell=True` dahinter unsichtbar und ein
+echter P0 auf P3 gedeckelt). In JS/TS ist `#` kein Kommentar, RegExp-Literale
+werden übersprungen, Backslash-Escapes gelten auch im Template-String.
+
+**R16-04 (P2) — Review erfand Null-Sektionen.** Fiel `diff_analysis` aus, stand
+trotzdem `diff_overview = {0,0,0}` und `review_summary = "{}"` in der Antwort,
+`degraded` blieb False. Jetzt werden nur Sektionen übernommen, die geantwortet
+haben; ein Teilausfall ist `status=partial` mit „N von M Sektionen ausgefallen".
+
+**R16-05 (P2) — Degradationsvertrag für alle Analyse-Tools.** Nur
+`analysis_performance` und `analysis_review` meldeten einen Ausfall. Fünf andere
+Tools antworteten `ok`, auch wenn keine Sektion geliefert hatte. Der Vertrag
+steht jetzt einmal in `base._degradation` (`sections_requested`,
+`sections_completed`, `degraded`, `status=partial|error`) und ist in inspect,
+architecture, deadcode, diff_analysis und security verdrahtet.
+
+**R16-20/21/23 (P3) — Security-Persistenz und Meldungen.** Die Persistenz sieht
+jetzt den Status (partial/error statt sauberer „0 Funde"-Zeile), die Meldung
+nennt den echten Grund (Store vs. Timeout), und `vulnerabilities_found` zählt
+auch `shared_patterns`-Treffer.
+
 ## [0.6.50] — 2026-12-09
 
 ### Welle 3 aus Bug-Hunt Runde 15 — Store-Parität

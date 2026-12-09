@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 
 from scout._fmt import fmt_err, fmt_ok
 
-from .base import _validate_and_resolve_path
+from .base import _degradation, _validate_and_resolve_path
 from .intents import TREND_INTENTS
 
 logger = logging.getLogger("analysis")
@@ -482,6 +482,7 @@ def analysis_diff_analysis_tool(args: dict, **kwargs) -> str:
                 ]
     except Exception as e:
         logger.debug("code_diff_analysis skipped: %s", e)
+        result["sections"]["diff_overview_error"] = str(e)
 
     # 2. Uncommitted diff
     try:
@@ -493,6 +494,7 @@ def analysis_diff_analysis_tool(args: dict, **kwargs) -> str:
             }
     except Exception as e:
         logger.debug("code_git_diff_file skipped: %s", e)
+        result["sections"]["uncommitted_error"] = str(e)
 
     parts = [f"📊 Diff-Analyse: {base} → {head}"]
     overview = result.get("sections", {}).get("diff_overview", {})
@@ -504,4 +506,17 @@ def analysis_diff_analysis_tool(args: dict, **kwargs) -> str:
         parts.append(f"  {len(funcs)} Funktionen geändert")
     result["summary"] = "\n".join(parts)
 
+    # R16-05: zwei Sektionen, beide bisher ohne Fehlermeldung. Die Sektion
+    # "diff_overview" schreibt zwei Schluessel (overview + changed_functions) —
+    # gezaehlt wird die Sektion, nicht die Schluesselzahl.
+    groups = {
+        "diff_overview": (result["sections"].get("diff_overview")
+                          or result["sections"].get("changed_functions")
+                          or {"status": "error"}),
+        "uncommitted": (result["sections"].get("uncommitted")
+                        or {"status": "error"}),
+    }
+    degraded = _degradation(result, groups, 2, "analysis_diff_analysis")
+    if degraded:
+        return degraded
     return fmt_ok(result)

@@ -20,8 +20,10 @@ from typing import Any, Dict
 from .base import (
     _call_tool,
     _count_completed,
+    _degradation,
     _parallel_dispatch,
     _persist_analysis,
+    _status_json,
     _validate_and_resolve_path,
     _validate_path,
 )
@@ -137,34 +139,26 @@ def analysis_performance_tool(args: dict, **kwargs) -> str:
     # Hotspots — Aufrufer lesen data["findings"] unbedingt.
     report.setdefault("findings", {})
 
+    # R16-05/R16-22: Degradationsvertrag auch hier — und ein Teilausfall (1 von
+    # 3 Sektionen) ist "partial", nicht "ok".
+    sections = report.get("sections") or {}
+    degraded_resp = _degradation(report, sections, len(sections), "analysis_performance")
+
     # D-11: persist war hier ein No-Op (verworfener args.get-Aufruf). Schema
     # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
     if persist:
         # R15-14: ein Lauf ohne Sektion ist ein Ausfall und darf nicht als
-        # saubere Analyse in der Historie landen (die Zeile war von einem
-        # echten Lauf mit 0 Befunden nicht zu unterscheiden).
+        # saubere Analyse in der Historie landen.
         _persist_analysis("performance", report, {
             "path": path,
             "finding_count": report.get("findings", {}).get("hot_path_count", 0),
-            "status": ("error" if report["summary"].get("sections_completed") == 0
-                       else "ok"),
+            "status": ("error" if not sections or report.get("sections_completed") == 0
+                       else ("partial" if report.get("degraded") else "ok")),
         })
 
-    # R14-09: ein Lauf, in dem keine einzige Sektion geantwortet hat, ist kein
-    # "ok". Der Totalausfall stand nur in sections[*_error] und im
-    # verschachtelten summary.degraded; fmt_ok setzte status=ok, ok=true.
-    if report["summary"].get("sections_completed") == 0:
-        data = json.loads(fmt_ok(report))
+    if degraded_resp:
         # Auch im Ausfall eine stabile Form: Aufrufer lesen data["findings"].
-        data.setdefault("findings", {})
-        data["status"] = "error"
-        data["ok"] = False
-        data["degraded"] = True
-        data["message"] = (
-            "analysis_performance: keine Sektion lieferbar "
-            "(code_intel nicht verfuegbar?)"
-        )
-        return json.dumps(data, ensure_ascii=False)
+        return degraded_resp
     return fmt_ok(report)
 
 
@@ -196,6 +190,9 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
         "summary": {"errors_scanned": 0, "vulnerabilities_found": 0},
     }
     errors: list[Any] = []
+    # R16-05: Status je angeforderter Sektion — "keine Treffer" ist ein
+    # Ergebnis, "Sektion kaputt" nicht. Grundlage fuer den Degradationsvertrag.
+    section_status: dict[str, Any] = {}
 
     try:
         if "errors" in kinds or "all" in kinds:
@@ -210,10 +207,16 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                              "(z.B. error='ImportError')",
                     "skipped": True,
                 })
+                section_status["orphaned_errors"] = {"status": "skipped"}
             else:
                 err_result = _call_tool("code_search_by_error", path=path, error=error_text)
+                section_status["orphaned_errors"] = {"status": "ok"}
                 if err_result:
                     items, errs = _split_findings(err_result)
+                    if errs:
+                        # R16-05: ein unerwarteter Ergebnistyp liefert keine
+                        # verwertbare Sektion — die zaehlt als ausgefallen.
+                        section_status["orphaned_errors"] = {"status": "error"}
                     if items:
                         report["findings"]["orphaned_errors"] = items
                         report["summary"]["errors_scanned"] = len(items)
@@ -233,9 +236,11 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                     if items:
                         report["findings"]["security_patterns"] = items
                     errors.extend(errs)
+                    section_status["security_patterns"] = {"status": "ok"}
             except Exception as e:
                 logger.info("security pattern scan skipped: %s", e)
                 errors.append({"error": f"security pattern scan failed: {e}"})
+                section_status["security_patterns"] = {"status": "error"}
 
             # Shared Pattern Scans (P3) — Security Patterns.
             # Nur bei vulnerabilities/all: kinds muss den Report bestimmen,
@@ -256,8 +261,13 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                 if shared.get("pattern_matches"):
                     report["findings"]["shared_patterns"] = shared["pattern_matches"]
                     report["summary"]["shared_patterns_count"] = len(shared["pattern_matches"])
+                section_status["shared_patterns"] = {"status": "ok"}
             except Exception as e:
                 logger.debug("shared pattern scan skipped: %s", e)
+                # R16-05: ein stiller Ausfall war nicht von "keine Treffer"
+                # zu unterscheiden.
+                errors.append({"error": f"shared pattern scan failed: {e}"})
+                section_status["shared_patterns"] = {"status": "error"}
 
             # code_security_scan Integration (code_intel Plugin)
             try:
@@ -270,13 +280,19 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                         report["findings"]["vulnerability_scan"] = items
                         report["summary"]["vulnerability_scan_count"] = len(items)
                     errors.extend(errs)
+                    section_status["vulnerability_scan"] = {"status": "ok"}
             except Exception as e:
                 logger.debug("code_security_scan skipped: %s", e)
+                # R16-05: wichtigster Fall — ohne diesen Eintrag meldete das
+                # Tool "ok/0 Vulnerabilities", wenn code_intel fehlte.
+                errors.append({"error": f"code_security_scan failed: {e}"})
+                section_status["vulnerability_scan"] = {"status": "error"}
 
         # Nur echte Fundlisten zaehlen; Fehler-Dicts landen in `errors` (D-10).
         report["summary"]["vulnerabilities_found"] = sum(
             len(_split_findings(report["findings"].get(key, []))[0])
-            for key in ("orphaned_errors", "security_patterns", "vulnerability_scan")
+            for key in ("orphaned_errors", "security_patterns", "vulnerability_scan",
+                        "shared_patterns")
         )
         if errors:
             report["errors"] = errors
@@ -286,24 +302,53 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
 
     # D-11: persist war ein No-Op (verworfener args.get-Aufruf). Schema
     # verspricht Speicherung, daher wie analysis_deadcode wirklich schreiben.
+    # R16-05: jeder Ausfall zaehlt — nicht nur ein kaputter Pattern-Store.
+    # R16-20: die Persistenz sieht den Status; vorher stand eine Degradierung
+    # als saubere "0 Funde"-Zeile in der Historie.
+    # R16-21: die Meldung nennt den tatsaechlichen Grund (Store, Timeout oder
+    # ausgefallene Sektion), nicht pauschal den Store.
+    store_error = bool(report["summary"].get("pattern_store_error"))
+    incomplete = bool(report["summary"].get("incomplete"))
+    fatal = report["summary"].get("error")
+    # R16-05: ein kaputter Store oder ein Timeout ist eine ausgefallene Sektion,
+    # auch wenn alle Scans "ok" meldeten.
+    if store_error:
+        section_status["pattern_store"] = {"status": "error"}
+    if incomplete:
+        section_status["pattern_scan"] = {"status": "error"}
+    hard_errors = [
+        e for e in errors
+        if not (isinstance(e, dict) and e.get("skipped"))
+    ]
+    if hard_errors:
+        report["sections_failed"] = [
+            str(e.get("error", ""))[:120] for e in hard_errors if isinstance(e, dict)]
+    if fatal:
+        report["degraded"] = True
+        report["degradation_reason"] = "fatal"
+        degraded_resp = _status_json(report, "error", f"analysis_security: {fatal}")
+    else:
+        degraded_resp = _degradation(
+            report, section_status, len(section_status), "analysis_security")
+        if degraded_resp and (store_error or incomplete):
+            # R16-21: den echten Grund nennen, nicht pauschal den Store.
+            data = json.loads(degraded_resp)
+            data["degradation_reason"] = "pattern_store" if store_error else "scan_timeout"
+            data["message"] = (
+                "analysis_security: Pattern-Store nicht lesbar — Vulnerability-Zahl unvollstaendig"
+                if store_error else
+                "analysis_security: Pattern-Scan unvollstaendig (Timeout) — Vulnerability-Zahl unvollstaendig"
+            )
+            degraded_resp = json.dumps(data, ensure_ascii=False)
     if persist:
         _persist_analysis("security", report, {
             "path": path,
             "finding_count": report["summary"].get("vulnerabilities_found", 0),
+            "status": ("error" if fatal else ("partial" if report.get("degraded") else "ok")),
         })
 
-    # R15-06: Degradierung sichtbar machen — dieselbe Form wie arch_deadcode.
-    # Ohne Store-Signal sah ein korrupter Store wie "0 Vulnerabilities" aus.
-    if report["summary"].get("pattern_store_error") or report["summary"].get("incomplete"):
-        data = json.loads(fmt_ok(report))
-        data["status"] = "partial"
-        data["degraded"] = True
-        data["message"] = (
-            "analysis_security: Pattern-Store nicht lesbar — "
-            "Vulnerability-Zahl unvollstaendig"
-        )
-        return json.dumps(data, ensure_ascii=False)
-
+    if degraded_resp:
+        return degraded_resp
     return fmt_ok(report)
 
 

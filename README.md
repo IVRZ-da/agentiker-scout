@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.50-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3787%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.51-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3814%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.50
+**Version:** 0.6.51
 
-**Tests:** 3787 tests
+**Tests:** 3814 tests
 
 **Tools (51):**
 
@@ -156,6 +156,24 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.51] — 2026-12-09
+
+### Welle 1 aus Bug-Hunt Runde 16 — Fehlsignale
+
+**R16-01 (P2) — S010 lief an der Gegenprobe vorbei.** „Python
+subprocess(shell=True)" ist dasselbe Muster wie S023, wurde aber nicht geprüft:
+ein Kommentar, der `shell=True` nur erwähnt, landete als P0 in der Session.
+`_looks_like_command_injection` und der Filter in `_verify_command_injection`
+kennen jetzt S010 und Titel mit SHELL-Bezug.
+
+**R16-02 (P2) — Severity wurde zweimal berechnet.** `_add_auto_findings`
+deckelte im Kandidaten, `bug_hunt_scan` rechnete für die Antwort erneut — und las
+die gedeckelte Severity als Rohwert. Folge: `severity_reason` war leer, der
+Fixture-Zusatz fehlte im Antwort-Text, jede Fundstelle wurde doppelt geöffnet.
+Jetzt gibt es `_finalize_candidates` (einmal je Kandidat, idempotent); Antwort
+und Session lesen dasselbe.
+
+
 ## [0.6.50] — 2026-12-09
 
 ### Welle 3 aus Bug-Hunt Runde 15 — Store-Parität
@@ -191,24 +209,6 @@ leere Listen zählen nicht als Fundliste.
 **R15-12 (P3) — Report-Persistenz schrieb leere `summary` und leeren `path`.**
 Der Aufruf gab nur `scope`/`findings`/`recommendations` weiter, `_build_summary_line`
 kennt keines davon. Jetzt `path=scope` + `finding_count`.
-
-
-## [0.6.48] — 2026-12-08
-
-### Welle 1 aus Bug-Hunt Runde 15 — Scan-Absturz, Gegenprobe, Ausfallsignale
-
-**R15-01 (P1) — Abbruch durch das Gesamtbudget ließ den Scan abstürzen.** Der
-Budget-Zweig im Chunk-Loop kehrte mit nacktem `return` zurück; `grep_batch`
-lieferte `None`, `batch_grep_scans` rief `.get()` darauf und `bug_hunt_scan`
-endete mit `AttributeError`. Jetzt kehrt die Funktion regulär mit `results`
-zurück; zusätzlich fängt der Handler eine Runner-Ausnahme als Fehlerantwort
-statt als Ausnahme.
-
-**R15-07 (P2) — Abgebrochene Patterns galten als „keine Treffer".** Nach dem
-Budget-Ende bekamen die restlichen Glob-Gruppen und die ERE-Sonderfälle nie
-einen Status, der Runner meldete sie als sauber. Jetzt werden alle nicht
-gelaufenen Patterns auf `timeout` gesetzt (über `_set_status`, das einen
-stärkeren Status nicht überschreibt).
 
 
 <!-- END README_AUTO -->

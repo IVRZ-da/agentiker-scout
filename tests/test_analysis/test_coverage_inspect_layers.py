@@ -65,7 +65,9 @@ class TestInspectLayerErrors:
         with patch(CALL_TOOL, side_effect=RuntimeError("code_symbols down")):
             data = _run({"path": str(project), "depth": 0, "persist": False})
 
-        assert data["status"] == "ok"
+        # R16-05: der einzige Layer ist ausgefallen -> error, nicht "ok".
+        assert data["status"] == "error"
+        assert data["degraded"] is True
         assert "code_symbols down" in data["layers"]["1_symbols"]["error"]
 
     def test_layer2_diagnostics_error(self, project: Path) -> None:
@@ -154,7 +156,8 @@ class TestInspectLayerErrors:
         assert "alles down" in data["layers"]["8_timeline"]["diff_error"]
         assert "alles down" in data["layers"]["9_duplicates"]["error"]
         assert "alles down" in data["layers"]["10_dependency_risk"]["error"]
-        assert data["status"] == "ok"
+        # R16-05: alle Layer ausgefallen -> partial/error statt "ok".
+        assert data["status"] in ("partial", "error")
 
     def test_missing_path_returns_error(self, tmp_path: Path) -> None:
         data = _run({"path": str(tmp_path / "gibtsnicht"), "persist": False})

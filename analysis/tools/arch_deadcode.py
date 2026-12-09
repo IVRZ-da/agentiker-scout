@@ -22,6 +22,8 @@ from .base import (
     _call_tool,
     _call_tool_direct,
     _count_completed,
+    _degradation,
+    _degradation_from_errors,
     _parallel_dispatch,
     _persist_analysis,
     _try_create_bughunt_finding,
@@ -132,6 +134,12 @@ def analysis_architecture_tool(args: dict, **kwargs) -> str:
     # debug-Log, und niemand erfuhr, dass kein Finding entstanden ist.
     report.setdefault("integrations", {})["bughunt"] = _json_safe_integration(bridge)
 
+    # R16-05: Ausfall sichtbar machen — auch wenn nur eine Sektion fehlt.
+    # Vorher antwortete das Tool mit "ok", sobald irgendeine Sektion lieferte.
+    degraded = _degradation(report, report["sections"], len(arch_calls),
+                            "analysis_architecture")
+    if degraded:
+        return degraded
     return fmt_ok(report)
 
 
@@ -268,6 +276,11 @@ def analysis_deadcode_tool(args: dict, **kwargs) -> str:
         data = json.loads(out)
         data["status"] = "partial"
         return json.dumps(data, ensure_ascii=False)
+    # R16-05: ein ausgefallener Abschnitt (code_unused_finder, code_duplicates …)
+    # war bisher unsichtbar, solange ein anderer Daten lieferte.
+    degraded = _degradation_from_errors(report, report["findings"], "analysis_deadcode")
+    if degraded:
+        return degraded
     return out
 
 

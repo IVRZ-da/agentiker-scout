@@ -478,6 +478,10 @@ def _section_failed(value: Any) -> bool:
         status = value.get("status")
         if isinstance(status, str) and status.strip().lower() in _FAILED_STATUS:
             return True
+        # R16-05: inspect-Layer schreiben einen Ausfall als {"error": ...} —
+        # ohne diese Form zaehlten sie als erledigt.
+        if value and set(value) == {"error"}:
+            return True
     return False
 
 
@@ -491,6 +495,82 @@ def _count_completed(sections: dict[str, Any]) -> int:
         and key != "dispatch_error"
         and not _section_failed(value)
     )
+
+
+def _status_json(result: dict[str, Any], status: str, message: str) -> str:
+    """Antwort mit gesetztem Werkzeug-Verdikt (error/partial).
+
+    Bewusst ohne ``fmt_ok``: der Test-Doppel von ``scout._fmt`` liefert nicht
+    denselben Umschlag, und der Vertrag hier ist fest (R8-04: ``ok`` traegt
+    das Verdikt des Werkzeugs, nicht das eines Datenfelds).
+    """
+    data: dict[str, Any] = {"status": status, "ok": status != "error"}
+    if isinstance(result, dict):
+        data.update(result)
+    data["status"] = status
+    data["ok"] = status != "error"
+    data["message"] = message
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _degradation(result: dict[str, Any], sections: dict[str, Any],
+                 requested: int, tool: str) -> str | None:
+    """Setzt den Degradationsvertrag und liefert bei Ausfall die Antwort.
+
+    R16-05: nur ``analysis_performance`` und ``analysis_review`` meldeten einen
+    Ausfall als ``partial``/``error``; die anderen Tools antworteten ``ok``,
+    auch wenn keine einzige Sektion geliefert hatte. Der Vertrag steht jetzt
+    einmal hier: ``sections_requested``, ``sections_completed``, ``degraded``
+    und ein Status, den ein Aufrufer ohne Kenntnis des Tools lesen kann.
+
+    Rueckgabe ``None`` = alle Sektionen haben geliefert, der Aufrufer antwortet
+    normal.
+    """
+    completed = _count_completed(sections)
+    result["sections_requested"] = requested
+    result["sections_completed"] = completed
+    result["degraded"] = completed < requested
+    if requested <= 0 or (completed == 0 and not sections):
+        # Der Dispatch selbst ist gescheitert (oder hat nichts angefordert):
+        # das ist ein Ausfall, kein leeres Ergebnis.
+        result["degraded"] = True
+        return _status_json(
+            result, "error", f"{tool}: keine Sektion ausgefuehrt — Ergebnis leer")
+    if completed == 0:
+        return _status_json(
+            result, "error", f"{tool}: keine Sektion lieferbar — Ergebnis leer")
+    if completed < requested:
+        missing = requested - completed
+        return _status_json(
+            result, "partial",
+            f"{tool}: {missing} von {requested} Sektionen ausgefallen — Ergebnis unvollstaendig")
+    return None
+
+
+def _degradation_from_errors(result: dict[str, Any], sections: dict[str, Any],
+                             tool: str) -> str | None:
+    """Degradation fuer Tools, deren Sektionen als ``<name>_error`` landen.
+
+    ``analysis_deadcode``/``analysis_dependency_risk`` schreiben Fehler als
+    eigenen Schluessel; eine Gesamtzahl angeforderter Sektionen gibt es dort
+    nicht. Gemeldet wird deshalb nur, was belegbar ist: Totalausfall (nur
+    Fehler-Schluessel) oder Teilausfall (Fehler neben Daten).
+    """
+    if not isinstance(sections, dict):
+        return None
+    failed = [k for k in sections if str(k).endswith("_error") and sections.get(k)]
+    if not failed:
+        return None
+    usable = [k for k in sections if not str(k).endswith("_error")]
+    result["degraded"] = True
+    result["failed_sections"] = sorted(str(k) for k in failed)
+    if not usable:
+        return _status_json(
+            result, "error",
+            f"{tool}: alle Sektionen ausgefallen ({', '.join(sorted(failed))})")
+    return _status_json(
+        result, "partial",
+        f"{tool}: {len(failed)} Sektion(en) ausgefallen ({', '.join(sorted(failed))})")
 
 
 # ---------------------------------------------------------------------------

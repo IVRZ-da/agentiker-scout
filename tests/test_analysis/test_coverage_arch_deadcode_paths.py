@@ -65,7 +65,8 @@ class TestArchitectureTool:
         ):
             data = json.loads(analysis_architecture_tool({"path": str(project)}))
 
-        assert data["status"] == "ok"
+        # R16-05: der Mock liefert 2 von 4 angeforderten Sektionen -> partial.
+        assert data["status"] == "partial"
         finding.assert_called_once()
         kwargs = finding.call_args.kwargs
         assert kwargs["severity"] == "high"
@@ -119,7 +120,8 @@ class TestArchitectureTool:
         ):
             data = json.loads(analysis_architecture_tool({"path": str(project)}))
 
-        assert data["status"] == "ok"
+        # R16-05: ohne eine einzige Sektion ist das ein Ausfall, kein "ok".
+        assert data["status"] == "error"
         assert log.called
 
     def test_depth_controls_section_count(self, project: Path) -> None:

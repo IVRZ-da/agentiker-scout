@@ -224,7 +224,8 @@ class TestSecurityScanIntegration:
                 )
             )
 
-        assert data["status"] == "ok"
+        # R16-05: der Registry-Fehler wird jetzt gemeldet -> partial.
+        assert data["status"] == "partial"
         assert "security_patterns" not in data["findings"]
 
     def test_shared_patterns_are_merged(self, project: Path) -> None:
@@ -325,7 +326,8 @@ class TestSecurityScanIntegration:
                 )
             )
 
-        assert data["status"] == "ok"
+        # R16-05: ein ausgefallener Scan ist nicht mehr still -> partial.
+        assert data["status"] == "partial"
         assert "vulnerability_scan" not in data["findings"]
 
     def test_unexpected_result_type_sets_summary_error(self, project: Path) -> None:
@@ -347,8 +349,9 @@ class TestSecurityScanIntegration:
             )
 
         # D-10: unerwarteter Typ ist kein Fund, wird aber als Fehler
-        # ausgewiesen statt an len() zu scheitern.
-        assert data["status"] == "ok"
+        # ausgewiesen statt an len() zu scheitern. R16-05: die einzige
+        # angeforderte Sektion ist damit ausgefallen -> error.
+        assert data["status"] == "error"
         assert any("unerwarteter Ergebnistyp" in json.dumps(e) for e in data["errors"])
 
     def test_invalid_path_returns_error(self) -> None:

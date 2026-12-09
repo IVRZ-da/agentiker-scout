@@ -209,10 +209,20 @@ def _tree_too_large(root: str, max_files: int, deadline: float) -> tuple[bool, i
 
 
 def _looks_like_command_injection(finding: dict) -> bool:
-    """True, wenn der Treffer ein Command-Injection-Muster ist (R14-13)."""
+    """True, wenn der Treffer ein Command-Injection-Muster ist (R14-13).
+
+    R16-01: S010 ("subprocess mit shell=True") ist dasselbe Muster wie S023 und
+    lief bisher an der Gegenprobe vorbei — ein Kommentar, der ``shell=True``
+    nur erwaehnt, wurde als P0 gespeichert. Titel mit SHELL-Bezug zaehlen
+    ebenfalls, damit neue Pattern-IDs nicht wieder durchfallen.
+    """
     rule = str(finding.get("pattern_id") or finding.get("rule") or "").upper()
     title = str(finding.get("title") or "").upper()
-    return rule.startswith("S023") or "COMMAND INJECTION" in title or "SHELL" in rule
+    if rule.startswith(("S023", "S010")):
+        return True
+    if "COMMAND INJECTION" in title or "SHELL" in rule:
+        return True
+    return "SHELL=TRUE" in title or "SHELL INJECTION" in title
 
 
 def _final_severity(candidate: dict) -> tuple[str, str]:
@@ -236,6 +246,47 @@ def _final_severity(candidate: dict) -> tuple[str, str]:
         except ImportError:  # pragma: no cover — importlib-Pfad
             pass
     return severity, reason
+
+
+def _finalize_candidates(scan_result: dict) -> int:
+    """Severity EINMAL je Kandidat bestimmen — Fixture-Deckel und Gegenprobe.
+
+    R16-02: ``_add_auto_findings`` deckelte im Kandidaten-Dict, danach rechnete
+    ``bug_hunt_scan`` fuer die Antwort alles noch einmal. Der zweite Lauf las die
+    bereits gedeckelte Severity als Rohwert: ``severity_reason`` war leer, der
+    Fixture-Zusatz fehlte im Antwort-Text, und jede Fundstelle wurde doppelt
+    geoeffnet. Jetzt gibt es genau einen Durchlauf, dessen Ergebnis Antwort und
+    Session gemeinsam lesen.
+
+    Rueckgabe: Anzahl der Kandidaten aus Fixture-Pfaden (R15-17: der Zaehler
+    gehoert dorthin, wo die Kandidaten entstehen — auch ohne ``auto_add``).
+    """
+    fixture_count = 0
+    for candidate in (scan_result.get("auto_findings") or []):
+        if not isinstance(candidate, dict):
+            continue
+        if _is_fixture_file(candidate.get("file", "")):
+            fixture_count += 1
+        if "severity_reason" in candidate:
+            # R16-02: schon finalisiert — nicht neu rechnen, sonst geht der
+            # Grund verloren (die gedeckelte Severity saehe wie ein Rohwert aus).
+            continue
+        raw = candidate.get("severity", "")
+        severity, reason = _final_severity(candidate)
+        candidate["severity_raw"] = raw
+        candidate["severity"] = severity
+        candidate["severity_reason"] = reason
+        description = candidate.get("description", "")
+        if reason == "gegenprobe":
+            candidate["description"] = (
+                f"{description} (Gegenprobe: kein shell=True im Code)"
+            ).strip()
+        elif reason == "fixture":
+            candidate["description"] = (
+                f"{description} (Fixture-Pfad: Severity {raw} -> {severity})"
+            ).strip()
+    scan_result["fixture_findings_count"] = fixture_count
+    return fixture_count
 
 
 def _add_auto_findings(session, scan_result: dict, core,
@@ -285,28 +336,32 @@ def _add_auto_findings(session, scan_result: dict, core,
     # die schweren Kandidaten.
     candidates = list(scan_result.get("auto_findings") or [])
     candidates.sort(key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 9))
-    fixture_findings = 0
     for f_data in candidates:
-        if _is_fixture_file(f_data.get("file", "")):
-            fixture_findings += 1
-        raw_severity = f_data.get("severity", "")
-        severity, cap_reason = _final_severity(f_data)
-        # R15-05: die finale Severity zurueck in den Kandidaten, damit Antwort,
-        # Summary und Session dieselbe Zahl nennen.
-        f_data["severity"] = severity
-        f_data["severity_reason"] = cap_reason
-        description = f_data.get("description", "")
-        # R15-18: nur der Grund, der tatsaechlich gegriffen hat, kommt in den
-        # Text — vorher stand bei einem Gegenprobe-Fund zusaetzlich
-        # "Fixture-Pfad", obwohl die Datei in src/ lag.
-        if cap_reason == "gegenprobe":
-            description = (
-                f"{description} (Gegenprobe: kein shell=True im Code)"
-            ).strip()
-        elif cap_reason == "fixture":
-            description = (
-                f"{description} (Fixture-Pfad: Severity {raw_severity} -> {severity})"
-            ).strip()
+        # R16-02: ist der Kandidat schon finalisiert (``_finalize_candidates``),
+        # wird der Wert uebernommen statt neu gerechnet.
+        if "severity_reason" in f_data:
+            severity = f_data.get("severity", "")
+            description = f_data.get("description", "")
+        else:
+            raw_severity = f_data.get("severity", "")
+            severity, cap_reason = _final_severity(f_data)
+            # R15-05: die finale Severity zurueck in den Kandidaten, damit Antwort,
+            # Summary und Session dieselbe Zahl nennen.
+            f_data["severity"] = severity
+            f_data["severity_reason"] = cap_reason
+            f_data["severity_raw"] = raw_severity
+            description = f_data.get("description", "")
+            # R15-18: nur der Grund, der tatsaechlich gegriffen hat, kommt in den
+            # Text — vorher stand bei einem Gegenprobe-Fund zusaetzlich
+            # "Fixture-Pfad", obwohl die Datei in src/ lag.
+            if cap_reason == "gegenprobe":
+                description = (
+                    f"{description} (Gegenprobe: kein shell=True im Code)"
+                ).strip()
+            elif cap_reason == "fixture":
+                description = (
+                    f"{description} (Fixture-Pfad: Severity {raw_severity} -> {severity})"
+                ).strip()
         f = core.Finding(
             title=f_data["title"],
             severity=severity,
@@ -354,7 +409,11 @@ def _add_auto_findings(session, scan_result: dict, core,
     # vorher nannte findings_truncated nur eine Zahl.
     # R14-12: wie viele Kandidaten aus Fixture-Pfaden kamen — die Zahl wird
     # getrennt ausgewiesen, statt die Session-Bilanz zu dominieren.
-    scan_result["fixture_findings_count"] = fixture_findings
+    # R16-02: gesetzt von ``_finalize_candidates`` (gilt auch ohne auto_add).
+    # Direktaufrufe von ``_add_auto_findings`` (Tests) setzen den Wert hier.
+    if "fixture_findings_count" not in scan_result:
+        scan_result["fixture_findings_count"] = sum(
+            1 for f in candidates if _is_fixture_file(f.get("file", "")))
     scan_result["cap_dropped"] = {
         "count": dropped,
         "by_severity": dropped_sev,
@@ -572,6 +631,9 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         )
 
     # Auto-Findings
+    # R16-02: Severity + Grund EINMAL je Kandidat (Antwort und Session lesen
+    # dasselbe); danach speichert _add_auto_findings nur noch.
+    _finalize_candidates(scan_result)
     added_findings = []
     duplicates = 0
     if auto_add:
@@ -580,20 +642,12 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     session.scan_count = _int_or_zero(session.scan_count) + 1
     core.save_session(session)
 
-    # R14-03: Severity EINMAL zentral deckeln. Vorher baute die Summary ihre
-    # Zahlen aus den Roh-Severities, waehrend _add_auto_findings erst beim
-    # Speichern deckelte — eine Antwort nannte 41 P0, die Session hatte 2.
-    # R15-17: der Fixture-Zaehler wurde nur im Speicherpfad gesetzt — bei
-    # auto_add_findings=false stand "0" in der Antwort, obwohl Fixture-Kandidaten
-    # gelistet wurden. Er gehoert dorthin, wo die Kandidaten entstehen.
-    fixture_count = 0
-    for candidate in (scan_result.get("auto_findings") or []):
-        # R15-05: derselbe Weg wie beim Speichern (Fixture + Gegenprobe).
-        candidate["severity"], candidate["severity_reason"] = _final_severity(candidate)
-        if _is_fixture_file(candidate.get("file", "")):
-            fixture_count += 1
-    scan_result["fixture_findings_count"] = fixture_count
-
+    # R14-03: Severity wird EINMAL zentral gedeckelt (`_finalize_candidates`,
+    # oben vor dem Speichern). Vorher baute die Summary ihre Zahlen aus den
+    # Roh-Severities, waehrend _add_auto_findings erst beim Speichern deckelte —
+    # eine Antwort nannte 41 P0, die Session hatte 2.
+    # R15-17: der Fixture-Zaehler wird dort gesetzt, wo die Kandidaten entstehen;
+    # R16-02: der zweite Durchlauf entfaellt (er loeschte `severity_reason`).
     summary = runner.get_scan_summary(scan_result)
     result = _build_scan_result(
         session_id, pattern_ids, resolved, added_findings,

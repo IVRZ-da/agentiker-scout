@@ -100,8 +100,10 @@ def test_d10_security_kinds_and_error_dicts_are_not_findings(project: Path) -> N
     assert errors_only_scan_calls == 0
     assert "shared_patterns" not in errors_only["findings"]
 
-    # Fehler-Dict ist kein Fund, sondern wird separat ausgewiesen
-    assert vulnerable["summary"]["vulnerabilities_found"] == 0
+    # Fehler-Dict ist kein Fund, sondern wird separat ausgewiesen.
+    # R16-23: der eine echte shared_patterns-Treffer zaehlt jetzt mit; vorher
+    # meldete die Summary 0, obwohl die Sektion einen Fund hatte.
+    assert vulnerable["summary"]["vulnerabilities_found"] == 1
     assert "security_patterns" not in vulnerable["findings"]
     assert any(
         "Unknown tool" in json.dumps(item) for item in vulnerable.get("errors", [])
@@ -114,6 +116,12 @@ def test_d10_security_kinds_and_error_dicts_are_not_findings(project: Path) -> N
         patch(
             "scout.shared.registry.registry.dispatch",
             return_value={"findings": [{"rule": "x"}]},
+        ),
+        # R16-23: der Shared-Scan zaehlt jetzt mit — hier isolieren, sonst
+        # haengt die Zahl am echten Pattern-Store der Maschine.
+        patch(
+            "scout.analysis.tools.base._run_shared_pattern_scans",
+            return_value={},
         ),
     ):
         real = json.loads(

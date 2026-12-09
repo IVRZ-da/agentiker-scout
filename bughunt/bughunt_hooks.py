@@ -361,25 +361,91 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
     }
 
 
-def _strip_code_comment(line: str) -> str:
+_C_LIKE_SUFFIXES = frozenset({
+    "js", "mjs", "cjs", "jsx", "ts", "tsx", "go", "rs", "c", "h", "cc", "cpp",
+    "hpp", "java", "kt", "kts", "swift", "cs", "php", "scala", "dart", "css",
+    "scss", "json5", "proto",
+})
+_JS_SUFFIXES = frozenset({"js", "mjs", "cjs", "jsx", "ts", "tsx"})
+_HASH_SUFFIXES = frozenset({
+    "py", "pyi", "pyx", "sh", "bash", "zsh", "ksh", "rb", "pl", "pm", "yml",
+    "yaml", "toml", "cfg", "ini", "conf", "ps1", "r", "jl", "ex", "exs", "nim",
+    "tf", "hcl", "mk", "dockerfile", "env",
+})
+
+
+def _language_for(path: str) -> str:
+    """Dateiendung als Sprachkuerzel (``app.tsx`` -> ``tsx``)."""
+    name = str(path or "").rsplit("/", 1)[-1]
+    if "." not in name:
+        return ""
+    return name.rsplit(".", 1)[-1].lower()
+
+
+def _regex_can_start(line: str, i: int) -> bool:
+    """Steht das ``/`` an einer Stelle, an der JS ein RegExp-Literal erlaubt?"""
+    j = i - 1
+    while j >= 0 and line[j] in " \t":
+        j -= 1
+    if j < 0:
+        return False
+    if line[j] in "=(,:[!&|?;{}":
+        return True
+    word = line[max(0, j - 5):j + 1].strip().lower()
+    return word.endswith(("return", "typeof", "case"))
+
+
+def _skip_regex(line: str, i: int) -> int:
+    """Index hinter dem schliessenden ``/`` eines RegExp-Literals."""
+    n = len(line)
+    j = i + 1
+    while j < n:
+        ch = line[j]
+        if ch == "\\":
+            j += 2
+            continue
+        if ch == "[":
+            j += 1
+            while j < n and line[j] != "]":
+                j += 2 if line[j] == "\\" else 1
+            j += 1
+            continue
+        if ch == "/":
+            return j + 1
+        j += 1
+    return n
+
+
+def _strip_code_comment(line: str, language: str = "") -> str:
     """Schneidet einen Zeilenkommentar ab, ohne String-Literale zu zerlegen.
 
     Zustandsmaschine ueber ``'``, ``"`` und Backtick mit Backslash-Escapes:
-    ``#`` und ``//`` zaehlen nur ausserhalb von Strings, und ``//`` nach einem
+    Kommentarzeichen zaehlen nur ausserhalb von Strings, und ``//`` nach einem
     Doppelpunkt ist Teil einer URL, kein Kommentar.
 
-    R15-04: der erste Fassung schnitt am rohen Text. Ein ``//`` in
+    R15-04: die erste Fassung schnitt am rohen Text. Ein ``//`` in
     ``f"curl http://{host}/api"`` oder ein ``#`` in ``--grep=#{issue}`` lag
     damit VOR dem echten ``shell=True`` derselben Zeile — die Gegenprobe
     verwarf einen echten Command-Injection-Fund und deckelte P0 auf P3.
+
+    R16-03/13: die Kommentarzeichen sind sprachabhaengig. In Python ist
+    ``n // 2`` eine Division, kein Kommentar — vorher wurde die Zeile dort
+    abgeschnitten und ``shell=True`` dahinter unsichtbar. In JS/TS/Go ist ``#``
+    kein Kommentar (private fields), und ein RegExp-Literal (``/a\\/b/``) wird
+    uebersprungen statt als Kommentarbeginn gelesen. Ohne Sprachangabe bleibt
+    das alte, konservative Verhalten (beide Zeichen duerfen Kommentar sein).
     """
+    lang = (language or "").lower().lstrip(".")
+    slash_is_comment = lang not in _HASH_SUFFIXES
+    hash_is_comment = lang not in _C_LIKE_SUFFIXES
+    js_like = lang in _JS_SUFFIXES
     quote = None
     i = 0
     n = len(line)
     while i < n:
         ch = line[i]
         if quote:
-            if ch == "\\" and quote != "`":
+            if ch == "\\":
                 i += 2
                 continue
             if ch == quote:
@@ -390,13 +456,18 @@ def _strip_code_comment(line: str) -> str:
             quote = ch
             i += 1
             continue
-        if ch == "#":
+        if ch == "#" and hash_is_comment:
             return line[:i]
-        if ch == "/" and i + 1 < n and line[i + 1] == "/":
-            if i > 0 and line[i - 1] == ":":
-                i += 2
+        if ch == "/" and i + 1 < n:
+            nxt = line[i + 1]
+            if nxt == "/" and slash_is_comment:
+                if i > 0 and line[i - 1] == ":":
+                    i += 2
+                    continue
+                return line[:i]
+            if js_like and nxt not in ("/", "*") and _regex_can_start(line, i):
+                i = _skip_regex(line, i)
                 continue
-            return line[:i]
         i += 1
     return line
 
@@ -411,9 +482,16 @@ def _verify_command_injection(finding: dict) -> bool:
     stehen (im Zweifel nicht verwerfen).
     """
     rule = str(finding.get("rule") or finding.get("pattern_id") or "").upper()
+    title = str(finding.get("title") or "").upper()
     # R14-13: S023 ist die Pattern-ID der Command-Injection-Regel — sie fiel
     # durch diesen Filter, die Gegenprobe lief fuer Preset-Treffer also nie.
-    if "S023" not in rule and "COMMAND" not in rule and "SHELL" not in rule:
+    # R16-01: S010 ("subprocess mit shell=True") ist dasselbe Muster und lief
+    # aus demselben Grund vorbei; Titel mit SHELL-Bezug zaehlen ebenfalls, damit
+    # neue Pattern-IDs nicht wieder durchfallen.
+    if not (rule.startswith(("S023", "S010"))
+            or "COMMAND" in rule or "SHELL" in rule
+            or "COMMAND INJECTION" in title or "SHELL=TRUE" in title
+            or "SHELL INJECTION" in title):
         return True
     file = finding.get("file") or ""
     line = finding.get("line") or 0
@@ -430,14 +508,25 @@ def _verify_command_injection(finding: dict) -> bool:
         return True
     # R14-13: der Vergleich lief ueber rohen Text — ein Kommentar, der
     # "shell=True" nur beschreibt, bestaetigte den Befund. Kommentare zaehlen
-    # nicht mehr.
-    window = [_strip_code_comment(x) for x in lines[max(0, line - 3):line + 3]]
+    # nicht mehr. R16-03: welche Zeichen Kommentar sind, haengt von der Sprache
+    # ab (Python kennt kein "//"-Kommentar, JS kein "#").
+    lang = _language_for(file)
+    window = [_strip_code_comment(x, lang) for x in lines[max(0, line - 3):line + 3]]
     snippet = "".join(window)
     if "shell=True" in snippet or "shell = True" in snippet:
         return True
-    if "subprocess." in snippet and "[" in snippet and "shell" not in snippet:
+    # R16-01: nach dem Entfernen der Kommentare entscheidet der bereinigte Code.
+    # Steht dort noch ein Shell-Aufruf (auch mit Variable statt True), bleibt der
+    # Befund; ein Treffer, der NUR im Kommentar stand, faellt weg.
+    lowered = snippet.lower()
+    if "shell" in lowered and ("subprocess." in snippet or "popen" in lowered
+                               or "os.system" in snippet):
+        return True
+    if "subprocess." in snippet and "[" in snippet and "shell" not in lowered:
         return False
-    return True
+    if "subprocess." in snippet or "os.system" in snippet:
+        return True
+    return False
 
 
 def _map_security_severity(sev: str) -> str:
