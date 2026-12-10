@@ -727,6 +727,39 @@ Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten dar
   test_calls_ensure_dirs` besteht auf genau EINEM `_ensure_dirs`-Aufruf. Wer ihn
   zusaetzlich in den Lock-Helfer legt, macht den Test rot — den zweiten Aufruf im
   Code entfernen, nicht den Test aufweichen.
+- **Ein Lock auf einem geloeschten Inode ist kein Lock.** Die `.lock`-Datei nur im
+  gehaltenen `flock` entfernen und nach dem `flock` pruefen, ob der Pfad noch auf
+  denselben Inode zeigt (`os.fstat(fd)` gegen `os.stat(path)`, sonst neu oeffnen):
+  sonst gibt es ein Fenster, in dem Prozess A einen namenlosen Inode sperrt,
+  waehrend B eine neue Datei anlegt — zwei „exklusive" Halter auf demselben Namen.
+  `cleanup_old_sessions` entfernt eine Session nur unter ihrem Session-Lock und
+  ueberspringt belegte Kandidaten; sonst arbeitet ein aktiver Halter nach dem
+  Loeschen unter einem Lock, der seine Datei nicht mehr schuetzt.
+- **Der Cleanup-Lock darf `session_start` nicht ausbremsen.** `cleanup_old_sessions`
+  laeuft in `session_start`. Nimmt `_remove_session_file` den normalen Session-Lock
+  mit `_LOCK_TIMEOUT` (10 s), kostet jeder Start 10 s pro gleichzeitig gehaltener
+  Alt-Session — seriell (gemessen 10,03 s bei 1, 30,09 s bei 3 Haltern, R20-A1).
+  Cleanup braucht `LOCK_NB` oder einen eigenen kurzen Timeout. Zweitens: die
+  Kandidatur nach dem Lock erneut pruefen (mtime/Existenz). Wer vor dem Lock
+  auswaehlt, loescht die Datei, die ein paralleler Writer in der Wartezeit frisch
+  geschrieben hat (R20-A7, Datenverlust).
+- **Dedupe ueber einen Bucket, nicht linear.** `_dedupe_incoming` verglich je Eintrag
+  gegen den ganzen Bestand (quadratisch bis kubisch, 1.000 Annahmen ~77 s). Schluessel
+  ist die exakte Partition des Vergleichs — `(file, line, pattern_id)` — und der
+  eigentliche Vergleich bleibt `is_same_finding` (er behandelt `column` als Wildcard,
+  deshalb gehoert `column` NICHT in den Bucket). Nach dem Umbau die Semantik gegen
+  beide Faelle pruefen: Spalten-Wildcard verschmilzt, abgeschlossene Findings nicht.
+  **Der Bucket-Schluessel muss aus hashbaren Skalaren bestehen:** ein `file`/`line`
+  als Liste wirft `TypeError: unhashable type`, und zwar mitten in `save_session` —
+  die lineare Fassung merged dieselben Eingaben fehlerfrei (R20-A2).
+- **`_atomic_write_json` schreibt kein NaN.** `json.dump(..., allow_nan=False)` plus
+  Validierung am Handler (`line` als bool/float/NaN/Infinity ablehnen, `scope` als
+  Nicht-String als Envelope-Fehler) — sonst entsteht JSON, das `json.loads` mit
+  strengem Parser nicht mehr liest und der naechste Ladeversuch meldet „korrupt"
+  statt „ungueltiger Wert". **Die Gegenrichtung fehlt damit noch:** eine Datei, die
+  NaN schon enthaelt (Altbestand), laedt fehlerfrei und ist danach bei jedem Save
+  mit `ValueError` blockiert, waehrend `session_load_error` `None` meldet (R20-A4).
+  Numerische Felder beim Laden sanieren oder als Defekt melden.
 
 ### Persistenz: fts5-memory (ersetzt das abgeschaltete Host-Memory)
 
@@ -901,6 +934,19 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
   fehlt (z.B. `auto_findings_omitted`) oder ein neuer Fehlertext kommt nicht — dann ist
   das Submodul gecacht (`bughunt.tools.scan`, `shared.grep_batch`, `analysis.tools.*`),
   nicht der Handler. Der Fix ist im Frischprozess belegt, live erst nach Neustart.
+- **Argumente in Fehlertexten und Antworten an EINER Stelle kuerzen.**
+  `base.short_arg(value, limit=64)` liefert `…(len=N)` fuer lange Eingaben,
+  `session._short` ist nur ein Alias darauf. Jeder Handler, der eine `session_id` in
+  `_err(...)`, in ein Echo-Feld oder in eine `instruction` setzt, ruft ihn auf —
+  `_err` schreibt denselben Text in `error` und `message`, eine 100k-Zeichen-ID ergab
+  sonst Kilobyte-Antworten. Echo-Felder, die der Client braucht, mit `limit=200`
+  kuerzen, damit normale IDs unveraendert zurueckkommen. Gegenprobe parametrisiert
+  ueber ALLE Handler-Ops statt nur ueber die gemeldete Stelle: derselbe Pfad lag in
+  `scan`, `verify` und `fix`, waehrend `list`/`close` schon sauber waren. **Auch die
+  Ops abseits der Hauptachse mitnehmen:** `history` und `pattern`
+  (`save_from_session`/`import_from_session`) schrieben die Roh-ID weiter und
+  lieferten 4101 B, weil die A5-Testliste sie nicht enthielt (R20-B2). Wer eine
+  Ops-Liste fuer die Gegenprobe schreibt, aus dem Schema generieren, nicht abschreiben.
 - `bug_hunt_export` schreibt **ausschliesslich** unter `EXPORTS_DIR`
   (`plugin-data/agentiker-scout/bughunt/exports`): relative Pfade werden dorthin
   aufgelöst, `../` und Ziele wie `~/.bashrc` sind gesperrt, und ein absoluter Pfad
