@@ -3,6 +3,18 @@
 Datum: 2026-12-10 · Repo `/home/jo/dev/plugins/scout` · Basis-Commit 4605627 (0.6.59)
 Session `7caef438-c62` (geschlossen, `persisted: true`)
 
+## Fix-Stand 0.6.60
+
+Gefixt mit Regressionsdatei `tests/test_bughunt/test_r20_regressions.py`:
+A1, A2, A4, A7, C6 (P2) sowie aus der P3-Liste R20-01, B1, B2, B3, B5.
+C7 wurde nach der Pruefung **verworfen** (siehe unten). Offen bleiben A3, B4, B6-B8,
+C1-C5, C8.
+
+- **C7 verworfen:** "skipped" heisst "nicht angefordert", nicht "ausgefallen". Als
+  Ausfall gezaehlt kippten ein Lauf mit fehlendem `error`-Parameter und der
+  `shared_pattern_scan_failure`-Fall auf `status: error`; beide Tests pinnen das
+  bewusst. Das Verhalten ist jetzt per Test festgehalten.
+
 ## Vorgehen
 
 1. **Baseline**: 3908 passed, 8 skipped (`--no-cov`, `env -u PYTHONPATH`, hermes-agent venv).

@@ -81,14 +81,15 @@ def _pattern_save_from_session(args: dict, core) -> str:
 
     session = core.load_session(session_id)
     if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+        return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
     finding = None
     for f in session.findings:
         if f.get("id") == finding_id:
             finding = f
             break
     if not finding:
-        return base._err(f"Finding {finding_id} nicht in Session {session_id}")
+        return base._err(f"Finding {base.short_arg(finding_id)} nicht in Session "
+                     f"{base.short_arg(session_id)}")
 
     pattern_data = _deduce_pattern_from_finding(finding, session_id, session, auto_deduce)
 
@@ -168,7 +169,7 @@ def _pattern_import_from_session(args: dict, core) -> str:
         return base._err("session_id ist erforderlich")
     session = core.load_session(session_id)
     if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+        return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
 
     findings = session.findings
     imported = []

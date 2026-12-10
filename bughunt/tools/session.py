@@ -3,7 +3,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from . import base  # noqa: F401
 
@@ -154,6 +154,63 @@ def _field_error(args: dict) -> str:
     return ""
 
 
+def _line_value(raw: Any) -> int:
+    """Zeile als ``int`` (R20-B3).
+
+    ``_line_error`` prueft den Wert, gespeichert wurde aber der Rohwert:
+    ``"3"`` und ``3`` waren damit zwei Findings fuer dieselbe Zeile, weil
+    ``_index_key`` typgenau vergleicht.
+    """
+    if raw in (None, ""):
+        return 0
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):  # pragma: no cover - von _line_error abgefangen
+        return 0
+
+
+def _filter_error(core: Any, args: dict) -> Optional[str]:
+    """Filterwerte der Liste pruefen (R20-B1).
+
+    Vorher gingen sie roh an ``BugHuntSession.get_findings``: ``severity=5``
+    warf ``AttributeError: 'int' object has no attribute 'upper'``, waehrend
+    ``status=5`` still ``count: 0`` lieferte — zwei Antworten auf denselben
+    Eingabefehler. Unbekannte Werte sind jetzt ein Envelope-Fehler.
+    """
+    severity = args.get("severity")
+    if severity not in (None, ""):
+        allowed = list(getattr(core, "SEVERITY_VALUES", ()) or ())
+        if (not isinstance(severity, str) or not allowed
+                or severity.strip().upper() not in allowed):
+            return (f"Ungueltige severity: {severity!r} — erlaubt: "
+                    f"{', '.join(allowed) or 'P0, P1, P2, P3, INFO'}")
+    for field, attr in (("status", "FINDING_STATUSES"),
+                        ("category", "FINDING_CATEGORIES")):
+        raw = args.get(field)
+        if raw in (None, ""):
+            continue
+        if not isinstance(raw, str):
+            return f"{field} muss Text sein (war {type(raw).__name__})"
+        allowed = list(getattr(core, attr, ()) or ())
+        if field == "status":
+            # Sammelfilter der Liste: "closed" deckt alle abgeschlossenen
+            # Status (get_findings wertet ihn speziell aus), "all" hebt auf.
+            try:
+                from scout.bughunt.core.model import CLOSED_FINDING_STATUSES
+
+                allowed += [str(s) for s in CLOSED_FINDING_STATUSES]
+            except Exception:  # pragma: no cover - aeltere Core-Staende
+                pass
+            allowed += ["closed", "all"]
+        if allowed and raw.strip().lower() not in {str(a).lower() for a in allowed}:
+            return (f"Ungueltige {field}: {raw!r} — erlaubt: "
+                    f"{', '.join(sorted(map(str, allowed)))}")
+    raw_file = args.get("file")
+    if raw_file not in (None, "") and not isinstance(raw_file, str):
+        return f"file muss Text sein (war {type(raw_file).__name__})"
+    return None
+
+
 def _line_error(args: dict) -> str:
     """``line`` pruefen — Rueckgabe: Fehlertext oder "" (R19-B5).
 
@@ -191,7 +248,8 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
     # nahm das Tool ihn an, der Report zaehlte ihn nie und niemand sah ihn.
     if str(getattr(session, "status", "open")) != "open":
         return base._err(
-            f"Session {session_id} ist geschlossen (seit {session.closed_at or 'unbekannt'}). "
+            f"Session {base.short_arg(session_id)} ist geschlossen "
+            f"(seit {session.closed_at or 'unbekannt'}). "
             "Neue Findings brauchen eine offene Session: bughunt(op='start', project=...)."
         )
     severity = core.normalize_severity(args.get("severity", "P2"))
@@ -217,7 +275,7 @@ def bug_hunt_finding(args: dict, **kwargs) -> str:
         return base._err("title ist erforderlich")
     finding = core.Finding(
         title=title, severity=severity, category=category,
-        file=args.get("file", ""), line=args.get("line", 0),
+        file=args.get("file", ""), line=_line_value(args.get("line")),
         # R4-01: evidence ist ein eigener Parameter. Vorher wurde description
         # doppelt gespeichert und der Report druckte die Beschreibung als Beweis.
         description=args.get("description", ""),
@@ -294,7 +352,7 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
     if session is None:
         reason = _session_load_reason(session_id)
         if not reason:
-            return base._err(f"Session {session_id} nicht gefunden")
+            return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
         # R1 (0.6.33): eine unlesbare Datei nicht unterschlagen. Sie steht mit
         # loadable=false und dem Grund aus session_load_error in der Antwort und
         # ist ueber bughunt(op='delete') raeumbar. status bleibt "error" — hier
@@ -312,6 +370,9 @@ def bug_hunt_list(args: dict, **kwargs) -> str:
             "counts_by_severity": {}, "counts_by_severity_all": {},
             "error": message, "message": message, "status": "error",
         }, ensure_ascii=False)
+    filter_error = _filter_error(core, args)
+    if filter_error:
+        return base._err(f"list abgelehnt: {filter_error}")
     findings = session.get_findings(
         severity=args.get("severity"), status=args.get("status"),
         category=args.get("category"), file=args.get("file"),
@@ -497,7 +558,7 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
     unknown = [fid for fid in finding_ids if fid not in known]
     if unknown and not updated:
         return base._err(
-            f"keine der IDs existiert in Session {session_id}: {', '.join(map(str, unknown))}"
+            f"keine der IDs existiert in Session {base.short_arg(session_id)}: {', '.join(map(str, unknown))}"
         )
     payload = {"session_id": session_id, "finding_ids": finding_ids,
                "updated": updated, "updates": updates}
@@ -664,7 +725,9 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
     project_path = session.project
     if project_path and project_path != "/test":
         try:
-            risk_result = base._call_tool("analysis_risk", path=project_path)
+            # R20-01: der Einzelname ist seit der analysis-Fusion weg und steht nicht
+            # in der Alias-Tabelle (die deckt nur code_intel ab).
+            risk_result = base._call_tool("analysis", op="risk", path=project_path)
             if isinstance(risk_result, dict) and risk_result.get("risk_score") is not None:
                 result["risk_score"] = risk_result["risk_score"]
                 result["risk_level"] = risk_result.get("risk_level", "unknown")

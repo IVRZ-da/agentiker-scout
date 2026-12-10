@@ -15,7 +15,7 @@ packages = []
 
 [project]
 name = "scout"
-version = "0.6.59"
+version = "0.6.60"
 description = "Unified analysis, bug-hunt, and web-research plugin for Hermes Agent"
 authors = [{ name = "agentiker" }]
 license = { text = "MIT" }

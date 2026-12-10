@@ -288,7 +288,14 @@ def analysis_security_tool(args: dict, **kwargs) -> str:
                         report["findings"]["vulnerability_scan"] = items
                         report["summary"]["vulnerability_scan_count"] = len(items)
                     errors.extend(errs)
-                    section_status["vulnerability_scan"] = {"status": "ok"}
+                    # R20-C6: ein Fehler-Dict (Timeout, fehlendes Tool) ist
+                    # kein "ok" — sonst liest der Agent eine saubere Sektion,
+                    # obwohl vulnerabilities_found nur zufaellig 0 ist.
+                    if errs:
+                        section_status["vulnerability_scan"] = {
+                            "status": "partial" if items else "error"}
+                    else:
+                        section_status["vulnerability_scan"] = {"status": "ok"}
             except Exception as e:
                 logger.debug("code_security_scan skipped: %s", e)
                 # R16-05: wichtigster Fall — ohne diesen Eintrag meldete das

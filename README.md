@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.59-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3916%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.60-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3927%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.59
+**Version:** 0.6.60
 
-**Tests:** 3916 tests
+**Tests:** 3927 tests
 
 **Tools (51):**
 
@@ -156,6 +156,14 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.60] — 2026-12-10
+
+### Runde-20-Fixwelle — Cleanup-Latenz, Dedupe, NaN, Sicherheits-Timeout (R20-A1/A2/A4/A7, C6)
+
+Fuenf P2-Befunde aus Runde 20, jeder mit Regression in
+`tests/test_bughunt/test_r20_regressions.py` (11 Tests, ohne den Fix rot):
+
+
 ## [0.6.59] — 2026-12-10
 
 ### Runde-19-Nachtrag — `session_id`-Echo in den Scan-Tools (R19-A5)
@@ -194,26 +202,6 @@ in 3 von 3 Läufen mit `[Errno 9]`). Jetzt Sentinel `fd = -1` wie in `shared/pat
 Detector ein eigenes `rglob` ohne Deadline; ein Tippfehler in `patterns` kostete auf `/tmp`
 149 s trotz `timeout=1`. `timeout`/`max_files`/`_tree_too_large` laufen jetzt zuerst, die
 Auto-Erkennung nur noch ohne explizite Auswahl (dort speist sie keinen Filter).
-
-
-## [0.6.57] — 2026-12-09
-
-### Bug-Hunt Runde 18 — Tool-Fläche, Session-Writer, Zähler
-
-Dreizehn Befunde auf 0.6.56 (1 P2, 9 P3, 3 INFO) plus vier Zähler-Kanten aus
-der Fixwellen-Prüfung. Report: `skills/references/bughunt-runde18-report.md`.
-
-**R18-B1 (P2) — `scan`: `timeout`/`max_files` wirkten nicht für Regex-Patterns.**
-`batch_grep_scans` reichte den Zeitrahmen nur an `grep_batch` weiter;
-`regex_batch` lief mit seinem Default von 60 s. `scan(path='/', patterns=['security'],
-timeout=5)` lief gemessen 2:33 min bei 99,7 % CPU. Jetzt bekommt auch der
-Regex-Durchlauf den `timeout`.
-
-**R18-B2 (P3) — Antwort-Envelope.** `report`/`stats` setzten `status` auf den
-Session-Status, `close` auf `"closed"`, `start` auf `"open"`, `finding` auf den
-Finding-Status. Jeder Aufrufer, der `status == "ok"` prüft, brach. Jetzt:
-`status` bleibt ok/error, der Zustand steht in `session_status` bzw.
-`finding_status` (Markdown-Zweig inklusive).
 
 
 <!-- END README_AUTO -->

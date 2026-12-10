@@ -596,17 +596,10 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # geprueft; der Walk selbst hat ein eigenes Budget.
     # R19-D4: ``inconclusive`` heisst, die Zaehlung lief in ihre Deadline — die
     # Obergrenze ist dann unbewiesen und das steht in der Antwort.
-    count_detail: dict = {}
-    too_big, counted = _tree_too_large(scan_path, max_files,
-                                       deadline=min(timeout, 10),
-                                       detail=count_detail)
-    if too_big:
-        return base._err(
-            f"Scan-Pfad ist zu gross (>{max_files} Dateien, gezaehlt {counted}). "
-            "Bitte ein Unterverzeichnis scannen oder max_files erhoehen."
-        )
-
-    # Patterns auflösen (Preset + Framework-Filter)
+    # Patterns auflösen (Preset + Framework-Filter) — R20-B5: VOR dem
+    # Zaehlwalk. Ein Tippfehler in ``patterns`` kostete sonst den vollen Walk
+    # (gemessen 4,13 s auf 300k Dateien), obwohl feststand, dass nichts zu
+    # scannen ist.
     try:
         resolved, fw_list, fw_profile = _resolve_scan_patterns(
             pattern_ids, preset_name, fw_list, core, scan_path
@@ -616,6 +609,16 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
 
     if not resolved:
         return base._err(f"Keine Patterns gefunden für: {pattern_ids}")
+
+    count_detail: dict = {}
+    too_big, counted = _tree_too_large(scan_path, max_files,
+                                       deadline=min(timeout, 10),
+                                       detail=count_detail)
+    if too_big:
+        return base._err(
+            f"Scan-Pfad ist zu gross (>{max_files} Dateien, gezaehlt {counted}). "
+            "Bitte ein Unterverzeichnis scannen oder max_files erhoehen."
+        )
 
     # Scan-Runner für grep-basierte Patterns
     try:

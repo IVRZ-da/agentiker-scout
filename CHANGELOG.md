@@ -1,5 +1,52 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.60] — 2026-12-10
+
+### Runde-20-Fixwelle — Cleanup-Latenz, Dedupe, NaN, Sicherheits-Timeout (R20-A1/A2/A4/A7, C6)
+
+Fuenf P2-Befunde aus Runde 20, jeder mit Regression in
+`tests/test_bughunt/test_r20_regressions.py` (11 Tests, ohne den Fix rot):
+
+- **R20-A1** `cleanup_old_sessions` nahm fuer jede Kandidatendatei den Session-Lock mit
+  10-s-Deadline und blockierte damit `session_start`: gemessen 10,03 s bei einem
+  gehaltenen Lock, 30,09 s bei drei; `bug_hunt_start` real 10,04 s, mit normaler Antwort.
+  `_session_lock` hat jetzt einen `timeout`-Parameter, der Cleanup versucht es mit
+  `timeout=0`.
+- **R20-A7** Der Cleanup waehlte die Kandidaten vor dem Lock und loeschte nach dem Erwerb
+  auch eine Datei, die ein paralleler Writer in der Zwischenzeit frisch geschrieben hatte
+  (Datenverlust). `_remove_session_file` prueft die mtime nach dem Lock erneut.
+- **R20-A2** `_dedupe_bucket` hasht `(file, line, pattern_id)`; ein `file` oder `line` als
+  Liste warf `TypeError: unhashable type` mitten in `save_session`, waehrend
+  `session_load_error` die Datei als gesund meldete. Nicht-skalare Werte werden kanonisch
+  serialisiert.
+- **R20-A4** Eine Session-Datei mit `NaN` lud fehlerfrei und war danach bei jedem Save mit
+  `ValueError` blockiert, ohne Feldnamen. `_sanitize_nonfinite` setzt NaN/Infinity beim
+  Laden auf `None` und protokolliert es.
+- **R20-C6** Ein Fehler-Dict der Sicherheitssektion (`code_security_scan` Timeout) landete
+  in derselben Verzweigung wie der Erfolgsfall: `status: ok`, `degraded: false`. Die
+  Sektion meldet jetzt `partial` (mit Treffern) bzw. `error` (ohne).
+
+### Dazu aus der P3-Liste
+
+- **R20-01** `bug_hunt_stats` rief `analysis_risk` — den Einzelnamen gibt es seit der
+  analysis-Fusion nicht, und die Alias-Tabelle deckt nur `code_intel` ab. Jede
+  stats-Antwort trug `risk_error` statt `risk_score`. Jetzt `analysis` mit `op=risk`.
+- **R20-B1** `bug_hunt_list` warf `AttributeError` bei `severity=5`/`file=5`, waehrend
+  `status=5` still `count: 0` lieferte. Filter werden jetzt validiert (Envelope-Fehler);
+  die Sammelfilter `closed`/`all` bleiben erlaubt.
+- **R20-B2** `history` und `pattern` schrieben die rohe `session_id` in Fehlertexte
+  (4101 B bei 100k Zeichen). Alle Handler-Echos nutzen `base.short_arg`.
+- **R20-B3** `line` wurde unnormalisiert gespeichert: `"3"` und `3` waren zwei Findings
+  fuer dieselbe Zeile. `_line_value` konvertiert nach der Pruefung.
+- **R20-B5** Der Zaehlwalk lief vor der Pattern-Validierung; ein Tippfehler kostete 4,13 s
+  auf 300k Dateien. Die Patterns werden jetzt zuerst aufgeloest.
+
+**Verworfen:** R20-C7 (`skipped` als Ausfall zaehlen) — "skipped" heisst "nicht
+angefordert", nicht "ausgefallen"; als Ausfall gezaehlt kippte ein sauberer Lauf auf
+`status: error` (zwei Tests pinnen das bewusst). Das Verhalten ist jetzt per Test
+festgehalten.
+
+
 ## [0.6.59] — 2026-12-10
 
 ### Runde-19-Nachtrag — `session_id`-Echo in den Scan-Tools (R19-A5)

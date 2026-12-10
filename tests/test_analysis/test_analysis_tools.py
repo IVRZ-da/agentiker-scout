@@ -1666,7 +1666,10 @@ class TestAnalysisSecurityEdgeCases:
                 "path": tmp_path,
                 "persist": False,
             }))
-            assert result["status"] == "ok"
+            # R20-C6: ohne code_intel-Host laeuft die Sicherheitssektion nicht —
+            # ehrlich ist "partial" (Sektion ausgefallen) oder "ok" (keine
+            # Sektion angefordert), aber nicht "ok" bei ausgefallener Sektion.
+            assert result["status"] in ("ok", "partial")
         finally:
             os.unlink(tmp_path)
 

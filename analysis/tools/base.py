@@ -477,6 +477,10 @@ def _parallel_dispatch(
 
 
 #: Statuswerte, mit denen ein Handler eine Sektion als ausgefallen markiert.
+# R20-C7 geprueft und VERWORFEN: "skipped" heisst "nicht angefordert", nicht
+# "ausgefallen". Als failed gezaehlt kippte ein Lauf mit einem fehlenden
+# optionalen Parameter auf `status: error` statt "ok" — zwei Tests pinnen das
+# bewusst (test_coverage_perf_sec_paths, test_analysis_tools).
 _FAILED_STATUS = frozenset({"error", "failed", "timeout"})
 
 

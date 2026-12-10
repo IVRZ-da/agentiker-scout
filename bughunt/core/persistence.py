@@ -89,7 +89,7 @@ def _session_path(session_id: str) -> Path:
 
 
 @contextmanager
-def _session_lock(session_id: str) -> Iterator[None]:
+def _session_lock(session_id: str, timeout: Optional[float] = None) -> Iterator[None]:
     """Exklusiver Lock je Session — serialisiert Schreibvorgaenge ueber Prozesse.
 
     Erwartet die *kanonische* ID: ein Lock-Name aus der rohen ID (' abc ')
@@ -104,7 +104,10 @@ def _session_lock(session_id: str) -> Iterator[None]:
     """
     _ensure_dirs()
     lock_path = SESSIONS_DIR / f"{session_id}.lock"
-    deadline = time.monotonic() + _LOCK_TIMEOUT
+    # R20-A1: ``timeout=0`` ist der "einmal versuchen, nicht warten"-Modus
+    # fuer den Cleanup (laeuft in ``session_start``).
+    wait = _LOCK_TIMEOUT if timeout is None else max(0.0, float(timeout))
+    deadline = time.monotonic() + wait
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
     locked = False
     try:
@@ -127,7 +130,7 @@ def _session_lock(session_id: str) -> Iterator[None]:
                 continue
             if time.monotonic() >= deadline:
                 raise TimeoutError(
-                    f"Session-Lock {session_id} nach {_LOCK_TIMEOUT:.0f}s nicht erhalten"
+                    f"Session-Lock {session_id} nach {wait:g}s nicht erhalten"
                 ) from None
             time.sleep(0.05)
         yield
@@ -359,7 +362,24 @@ def _dedupe_bucket(f: dict) -> tuple:
     Suche ueber den ganzen Bestand (O(n^2) je Speichern, kumuliert kubisch:
     1.000 Annahmen = 76,6 s).
     """
-    return (f.get("file"), f.get("line"), f.get("pattern_id"))
+    return (_bucket_value(f.get("file")), _bucket_value(f.get("line")),
+            _bucket_value(f.get("pattern_id")))
+
+
+def _bucket_value(value: Any) -> Any:
+    """Hashbarer Stellvertreter fuer den Bucket-Schluessel (R20-A2).
+
+    Skalare bleiben, wie sie sind — der Bucket muss ``is_same_finding`` exakt
+    nachbilden, und ``1 == True`` gilt dort wie hier. Alles andere (Liste, Dict)
+    wird kanonisch serialisiert: gleiche Werte ergeben denselben Schluessel,
+    statt ``TypeError: unhashable type`` mitten in ``save_session``.
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    try:
+        return json.dumps(value, sort_keys=True, default=str, ensure_ascii=False)
+    except (TypeError, ValueError):  # pragma: no cover - exotische Objekte
+        return repr(value)
 
 
 def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> list[dict]:
@@ -489,6 +509,26 @@ class SessionUnreadableError(RuntimeError):
     """
 
 
+def _sanitize_nonfinite(value: Any, _depth: int = 0) -> Any:
+    """NaN/Infinity rekursiv zu ``None`` (R20-A4).
+
+    ``_atomic_write_json`` schreibt mit ``allow_nan=False``, aber eine Datei aus
+    der Zeit davor laedt fehlerfrei und war danach bei JEDEM Save blockiert
+    (``ValueError`` ohne Feldnamen, ``session_load_error`` meldete ``None``).
+    ``None`` heisst "unbekannt" und ist fuer ``line``/``column`` die richtige
+    Aussage.
+    """
+    if _depth > 32:
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_nonfinite(v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_nonfinite(v, _depth + 1) for v in value]
+    return value
+
+
 def _read_payload_with_reason(path: Path) -> tuple[Optional[dict], str]:
     """Session-Datei lesen und den Grund getrennt zurueckgeben (R19-B4).
 
@@ -508,6 +548,12 @@ def _read_payload_with_reason(path: Path) -> tuple[Optional[dict], str]:
         return None, f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
     try:
         data = json.loads(raw)
+        clean = _sanitize_nonfinite(data)
+        if clean != data:
+            logger.warning(
+                "Session %s enthielt NaN/Infinity — Werte auf None gesetzt (R20-A4)",
+                path.name)
+            data = clean
     except json.JSONDecodeError as e:
         logger.warning("Session %s unlesbar: %s", path.name, e)
         return None, f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
@@ -881,7 +927,8 @@ def _sessions_by_mtime() -> list[tuple[Path, float]]:
                   key=lambda pair: pair[1], reverse=True)
 
 
-def _remove_session_file(path: Path) -> bool:
+def _remove_session_file(path: Path,
+                         expected_mtime: Optional[float] = None) -> bool:
     """Session-Datei samt Lock **unter dem Session-Lock** entfernen (R19-C2/C3).
 
     ``delete_session`` lockt seit R9-13; der Cleanup lief am Lock vorbei und
@@ -892,7 +939,18 @@ def _remove_session_file(path: Path) -> bool:
     """
     lock_path = path.with_suffix(".lock")
     try:
-        with _session_lock(path.stem):
+        # R20-A1: ``timeout=0`` — der Cleanup laeuft in ``session_start`` und
+        # darf dort nicht ``_LOCK_TIMEOUT`` pro belegter Alt-Session absitzen
+        # (gemessen 10 s je Halter, seriell).
+        with _session_lock(path.stem, timeout=0):
+            # R20-A7: die Kandidatur wurde VOR dem Lock anhand der mtime
+            # ausgewaehlt. Hat ein paralleler Writer die Datei in der
+            # Zwischenzeit geschrieben, ist sie nicht mehr alt — nicht loeschen.
+            if expected_mtime is not None and _stat_mtime(path) != expected_mtime:
+                logger.info(
+                    "Session %s wurde zwischenzeitlich geschrieben — Cleanup "
+                    "ueberspringt sie", path.name)
+                return False
             path.unlink()
             try:
                 lock_path.unlink()
@@ -924,12 +982,12 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
 
     # Remove by age
     for f, mtime in _sessions_by_mtime():
-        if mtime < cutoff and _remove_session_file(f):
+        if mtime < cutoff and _remove_session_file(f, mtime):
             deleted += 1
 
     # Remove by count (keep newest max_sessions)
     for f, _mtime in _sessions_by_mtime()[max_sessions:]:
-        if _remove_session_file(f):
+        if _remove_session_file(f, _mtime):
             deleted += 1
 
     # S1-04: verwaiste mkstemp-Reste. Sie entstehen, wenn ein Prozess zwischen
