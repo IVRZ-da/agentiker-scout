@@ -337,7 +337,9 @@ def run_research(
         outcome.gaps = list(plan.sub_queries)
         return outcome
 
-    pages = _read_pages(fetcher, hits[: max_sources * 2], outcome)
+    # R20-C5: der Plan kappt max_sources (1..50). Der Rohparameter tat es
+    # nicht — -1 hob die Kappung auf, 1000 las 60 Seiten, 0 keine.
+    pages = _read_pages(fetcher, hits[: plan.max_sources * 2], outcome)
     # R7-06: Abdeckung ist "es gab eine Passage zur Teilfrage", nicht "der Text
     # hat den Dedupe ueberlebt".
     covered_queries: set[str] = set()

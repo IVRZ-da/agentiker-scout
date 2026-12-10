@@ -6,9 +6,11 @@ Session `7caef438-c62` (geschlossen, `persisted: true`)
 ## Fix-Stand 0.6.60
 
 Gefixt mit Regressionsdatei `tests/test_bughunt/test_r20_regressions.py`:
-A1, A2, A4, A7, C6 (P2) sowie aus der P3-Liste R20-01, B1, B2, B3, B5.
-C7 wurde nach der Pruefung **verworfen** (siehe unten). Offen bleiben A3, B4, B6-B8,
-C1-C5, C8.
+A1, A2, A4, A7, C6 (P2) sowie aus der P3-Liste R20-01, B1, B2, B3, B5 in **0.6.60**.
+
+**0.6.61** schliesst die P3/INFO-Nachwelle: A3, B4, B6, B7, B8, C1, C2, C3, C5, C8.
+Verworfen: C7 (0.6.60) und C4 (0.6.61, dokumentierte R19-A3-Semantik). Ohne eigenen
+Regressionstest: A3 (Race nicht deterministisch), C3/C5 (nur mit Stubs messbar).
 
 - **C7 verworfen:** "skipped" heisst "nicht angefordert", nicht "ausgefallen". Als
   Ausfall gezaehlt kippten ein Lauf mit fehlendem `error`-Parameter und der

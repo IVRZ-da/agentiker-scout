@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.60-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3927%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.61-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3931%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.60
+**Version:** 0.6.61
 
-**Tests:** 3927 tests
+**Tests:** 3931 tests
 
 **Tools (51):**
 
@@ -156,6 +156,11 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.61] — 2026-12-10
+
+### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)
+
+
 ## [0.6.60] — 2026-12-10
 
 ### Runde-20-Fixwelle — Cleanup-Latenz, Dedupe, NaN, Sicherheits-Timeout (R20-A1/A2/A4/A7, C6)
@@ -183,25 +188,6 @@ Nacharbeit zu R19-A4. Die Messung nach dem Release zeigt: die Fehlertexte von
 Messung: dieselbe 100k-ID — `scan` **4.101 B → 247 B**, `list` 1.061 B, alle neun
 Handler-Antworten ohne Roh-ID. Neun parametrisierte Regressionen in
 `tests/test_bughunt/test_r19_regressions.py` (43 Tests in der Datei).
-
-
-## [0.6.58] — 2026-12-09
-
-### Bug-Hunt Runde 19 — Fixwellen-Kanten, Aufruf-Fläche, Store-Locks, Zeitbudgets
-
-Sechzehn Befunde auf 0.6.57 (2 P2, 11 P3, 3 INFO); ein Kandidat (B6) nach Gegenprobe
-widerlegt (Gateway-Modul-Cache). Report: `skills/references/bughunt-runde19-report.md`.
-69 Automatik-Treffer des Scans wurden als `false_positive` triagiert (65 aus `tests/`).
-
-**R19-A2 (P2) — `_atomic_write_json` schloss den fd doppelt.** `os.fdopen` übernimmt den
-Deskriptor, das `finally` schloss dieselbe Nummer erneut. Ohne Nebenläufigkeit nur ein
-geschlucktes EBADF; mit einem zweiten Thread traf der Close einen fremden fd (Writer starb
-in 3 von 3 Läufen mit `[Errno 9]`). Jetzt Sentinel `fd = -1` wie in `shared/patterns.py`.
-
-**R19-B1 (P2) — `scan` erkannte Frameworks vor jeder Validierung.** `detect_fast()` startet je
-Detector ein eigenes `rglob` ohne Deadline; ein Tippfehler in `patterns` kostete auf `/tmp`
-149 s trotz `timeout=1`. `timeout`/`max_files`/`_tree_too_large` laufen jetzt zuerst, die
-Auto-Erkennung nur noch ohne explizite Auswahl (dort speist sie keinen Filter).
 
 
 <!-- END README_AUTO -->

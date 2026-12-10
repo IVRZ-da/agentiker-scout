@@ -1,5 +1,46 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.61] — 2026-12-10
+
+### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)
+
+- **R20-A3** Der Inode-Neuversuch in `_session_lock` sprang mit `continue` an
+  Deadline und `sleep` vorbei — die Timeout-Zusicherung war auf diesem Zweig
+  unerreichbar (kein Hang reproduzierbar, Fenster ~2 us). Der Zweig laeuft jetzt
+  durch die normale Deadline-/Sleep-Pruefung.
+- **R20-B4** Der `frameworks`-Filter war strukturell wirkungslos: 0 von 68 Patterns
+  tragen Tags, also blieb jedes Pattern im Ergebnis. Die Antwort traegt jetzt
+  `frameworks_filter{applied: false}` — keine vorgetaeuschte Filterung mehr.
+- **R20-B7** `export` mit `output=5` schrieb still eine Datei namens "5"; jetzt
+  ein Typfehler im Envelope.
+- **R20-B8** `max_files_checked` existierte nur als `False` im Fehlerfall; im
+  Normalfall fehlte der Schluessel. Jetzt immer gesetzt.
+- **R20-B6** Die Reihenfolge "Patterns vor Zaehlwalk" (0.6.60) ist per Test
+  gepinnt.
+- **R20-C1** In `_call_tool` (Thread-Variante) hiess der Watchdog `timeout` und
+  schluckte damit das gleichnamige Tool-Argument — dieselbe Klasse wie R19-D1.
+  Der Parameter heisst `watchdog_timeout`; `timeout=` geht an das Tool durch.
+- **R20-C2** `timeout=0` hatte drei Semantiken ("kein Limit" in
+  `code_unused_finder`, "sofort erschoepft" in `grep_batch`, "Default 60 s" im
+  Handler); jetzt einheitlich minimales Budget (1 s).
+- **R20-C3** Die PCRE-Sektion bekam das volle Restbudget des Gesamtlaufs (bis
+  240 s) und hungerte die grep-Patterns aus, die danach als "timeout" etikettiert
+  wurden, obwohl sie nie liefen. Sie bekommt jetzt die Restzeit, gedeckelt auf das
+  Aufruf-Budget; ist das Budget erschoepft, werden die PCRE-Patterns ohne Lauf als
+  `timeout` markiert.
+- **R20-C5** `run_research` nutzte den Rohparameter `max_sources` statt
+  `plan.max_sources`: -1 hob die Kappung auf, 1000 las 60 Seiten, 0 keine.
+- **R20-C8** `patterns_scanned` zaehlte Patterns ohne `scan_query` mit, die nie
+  gescannt werden.
+
+**Verworfen:** R20-C4 (`_finding_count` zaehlt Skalare als Fund) — das ist die
+dokumentierte Semantik aus R19-A3 (explizite Zaehlfelder neben leeren Listen),
+per Matrix-Test abgesichert; eine Aenderung machte R19-A3 rueckgaengig.
+
+Ohne eigenen Regressionstest: A3 (der Zustand zwischen `flock` und `fstat` ist
+nicht deterministisch herstellbar), C3/C5 (nur mit Runner-/Fetcher-Stubs messbar —
+die Messwerte stehen im Runde-20-Report).
+
 ## [0.6.60] — 2026-12-10
 
 ### Runde-20-Fixwelle — Cleanup-Latenz, Dedupe, NaN, Sicherheits-Timeout (R20-A1/A2/A4/A7, C6)

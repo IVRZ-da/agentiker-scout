@@ -165,7 +165,8 @@ def _run_tool(name: str, **kwargs: Any) -> Any:
     return result
 
 
-def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -> Any:
+def _call_tool(name: str, watchdog_timeout: float = _DEFAULT_TOOL_TIMEOUT,
+               **kwargs: Any) -> Any:
     """Ruft ein Tool aus dem globalen Registry auf.
 
     Nutzt tools.registry für den Dispatch — das funktioniert sowohl
@@ -173,8 +174,11 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
 
     Args:
         name: Tool-Name (z.B. "code_symbols")
-        timeout: Timeout in Sekunden (Default: 120, via env ANALYSIS_TOOL_TIMEOUT)
-        **kwargs: Tool-Argumente
+        watchdog_timeout: Wartezeit des Watchdogs (Default 120, via env
+            ANALYSIS_TOOL_TIMEOUT). R20-C1: der Parameter hiess frueher
+            ``timeout`` und schluckte damit das gleichnamige Tool-Argument —
+            dieselbe Klasse wie R19-D1 in ``_call_tool_direct``.
+        **kwargs: Tool-Argumente (``timeout`` geht jetzt an das Tool durch)
 
     Returns:
         Tool-Ergebnis (dict/list/str) oder {"error": ...} bei Fehler/Timeout.
@@ -183,10 +187,10 @@ def _call_tool(name: str, timeout: int = _DEFAULT_TOOL_TIMEOUT, **kwargs: Any) -
         # Dispatch in Thread mit Timeout
         future = _timeout_executor.submit(_run_tool, name, **kwargs)
         try:
-            return future.result(timeout=timeout)
+            return future.result(timeout=watchdog_timeout)
         except FuturesTimeout:
-            logger.warning("tool call %s timed out after %ds", name, timeout)
-            return {"error": f"timeout after {timeout}s", "tool": name}
+            logger.warning("tool call %s timed out after %ds", name, watchdog_timeout)
+            return {"error": f"timeout after {watchdog_timeout}s", "tool": name}
     except Exception as e:
         logger.warning("tool call %s failed: %s", name, e)
         return {"error": str(e), "tool": name}
@@ -329,10 +333,13 @@ def _run_shared_pattern_scans(
     # Statuskanal: ein Timeout/fehlender Pfad ist kein "keine Treffer" (C4/C5).
     scan_status: dict[str, str] = {}
     grep_kwargs: dict[str, Any] = {"status": scan_status}
-    if timeout:
+    # R20-C2: 0/negativ heisst "minimales Budget" — nicht "kein Limit"
+    # (code_unused_finder) oder "sofort erschoepft" (grep_batch).
+    if timeout is not None:
+        timeout = max(1, int(timeout))
         # R19-D2: das Budget des Aufrufers gilt auch fuer die Shared-Pattern-
         # Sektion. Vorher lief sie immer mit dem grep_batch-Default (60 s × 4).
-        grep_kwargs["timeout"] = max(1, int(timeout))
+        grep_kwargs["timeout"] = timeout
     batch_results = (
         grep_batch(batch_patterns, path, **grep_kwargs) if batch_patterns else {}
     )
@@ -371,7 +378,8 @@ def _run_shared_pattern_scans(
 
     result: dict[str, Any] = {
         "pattern_matches": matches,
-        "patterns_scanned": len(patterns),
+        # R20-C8: Patterns ohne scan_query werden nie gescannt.
+        "patterns_scanned": len(batch_patterns),
     }
     if pattern_store_error:
         scan_status["__pattern_store__"] = "corrupt"

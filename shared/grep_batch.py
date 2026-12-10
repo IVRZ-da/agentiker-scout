@@ -762,10 +762,20 @@ def grep_batch(
         # statt einer stillen 0 und im Fehlerfall `invalid_pattern`.
         from scout.shared.regex_scan import regex_batch
         logger.debug("grep batch: %d PCRE-Patterns via regex_batch", len(pcre))
-        pcre_budget = max(0.0, _deadline - time.monotonic())
-        for pid, hits in regex_batch(pcre, project_root, timeout=pcre_budget,
-                                     status=status).items():
-            results.setdefault(pid, []).extend(hits)
+        # R20-C3: die Restzeit des Gesamtbudgets, gedeckelt auf das
+        # Aufruf-Budget. Vorher bekam PCRE das volle Restbudget (bis 240 s)
+        # und hungerte die grep-Patterns aus, die danach als "timeout"
+        # etikettiert wurden, obwohl sie nie liefen.
+        _left = _deadline - time.monotonic()
+        if _left <= 0:
+            for pattern in pcre:
+                _set_status(status, pattern["pattern_id"], "timeout")
+        else:
+            pcre_budget = min(float(timeout), _left)
+            for pid, hits in regex_batch(pcre, project_root,
+                                         timeout=pcre_budget,
+                                         status=status).items():
+                results.setdefault(pid, []).extend(hits)
 
     if not usable:
         return results

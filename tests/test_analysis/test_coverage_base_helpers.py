@@ -126,7 +126,7 @@ class TestRunSharedPatternScans:
             result = _run_shared_pattern_scans("/tmp/project", kinds=["security"])
 
         # p_other faellt durch den Filter, p ohne pattern_id kommt nicht in den Batch
-        assert result["patterns_scanned"] == 3
+        assert result["patterns_scanned"] == 2
         # 1 Treffer (p_str_kind) + 20 (p_many_hits, truncated aus 25)
         assert len(result["pattern_matches"]) == 21
         assert incr.call_count == 1
@@ -159,7 +159,7 @@ class TestRunSharedPatternScans:
         ):
             result = _run_shared_pattern_scans("/tmp/project")
 
-        assert result["patterns_scanned"] == 4
+        assert result["patterns_scanned"] == 3
         assert len(result["pattern_matches"]) == 1
         assert result["pattern_matches"][0]["severity"] == "P2"  # Default
         assert result["pattern_matches"][0]["category"] == ""
@@ -197,7 +197,7 @@ class TestRunSharedPatternScans:
             result = _run_shared_pattern_scans("/tmp/project")
 
         batch.assert_not_called()
-        assert result == {"pattern_matches": [], "patterns_scanned": 1}
+        assert result == {"pattern_matches": [], "patterns_scanned": 0}
 
     def test_language_filter_is_forwarded(self) -> None:
         with (

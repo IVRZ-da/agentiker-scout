@@ -591,7 +591,8 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
             f"group_by={group_by!r} ungueltig — erlaubt: "
             f"{', '.join(sorted(valid_group_by))}")
     if report_format == "markdown":
-        return base._ok({"session_id": session_id, "format": "markdown",
+        return base._ok({"session_id": _short(session_id, 200),
+                         "format": "markdown",
                     "session_status": session.status,
                     "report": core.generate_markdown_report(session, group_by)})
     # B3: group_by wirkte nur im Markdown-Zweig — im Default (json) wurde der
@@ -648,7 +649,11 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
 
         try:
             root = _paths.EXPORTS_DIR.resolve()
-            candidate = Path(str(output)).expanduser()
+            # R20-B7: output=5 schrieb still eine Datei namens "5".
+            if not isinstance(output, str):
+                return base._err(
+                    f"output muss Text sein (war {type(output).__name__})")
+            candidate = Path(output).expanduser()
             if not candidate.is_absolute():
                 candidate = root / candidate
             resolved_out = candidate.resolve()

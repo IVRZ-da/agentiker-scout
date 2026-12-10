@@ -1818,7 +1818,9 @@ class TestBaseCoverageGaps:
                 time.sleep(10)  # Blockiert für 10s
                 return "done"
             registry.dispatch = slow_dispatch
-            result = tools_base._call_tool("slow_tool", timeout=0.001)
+            # R20-C1: der Watchdog heisst ``watchdog_timeout``; ``timeout=``
+            # geht seit dem Fix als Tool-Argument durch.
+            result = tools_base._call_tool("slow_tool", watchdog_timeout=0.001)
             assert isinstance(result, dict)
             assert "error" in result
         finally:

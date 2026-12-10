@@ -127,7 +127,8 @@ def _session_lock(session_id: str, timeout: Optional[float] = None) -> Iterator[
                 except OSError:  # pragma: no cover
                     pass
                 fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
-                continue
+                # R20-A3: KEIN ``continue`` — sonst liefe dieser Zweig an
+                # Deadline und sleep vorbei (Spin, Deadline unerreichbar).
             if time.monotonic() >= deadline:
                 raise TimeoutError(
                     f"Session-Lock {session_id} nach {wait:g}s nicht erhalten"

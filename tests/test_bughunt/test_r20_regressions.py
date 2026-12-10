@@ -250,3 +250,61 @@ def test_stats_calls_analysis_dispatcher(store, monkeypatch):
     assert ("analysis", {"op": "risk", "path": "/tmp/x"}) in seen, seen
     assert result.get("risk_score") == 7
     assert "risk_error" not in result
+
+# --- Runde 20, P3-Welle (0.6.61) ----------------------------------------
+
+def test_frameworks_filter_reports_not_applied(store, tmp_path):
+    """R20-B4: 0/68 Patterns tragen Framework-Tags — das muss sichtbar sein."""
+    from scout.bughunt.tools import scan as SCAN
+    from scout.bughunt.tools import session as S
+
+    sid = json.loads(S.bug_hunt_start(
+        {"project": str(tmp_path), "scope": "quick"}))["session_id"]
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    result = json.loads(SCAN.bug_hunt_scan({
+        "session_id": sid, "patterns": ["S010"], "frameworks": ["php"],
+        "path": str(tmp_path)}))
+
+    filt = result.get("frameworks_filter") or {}
+    assert filt.get("frameworks") == ["php"]
+    assert filt.get("applied") is False
+
+
+def test_scan_reports_max_files_checked(store, tmp_path):
+    """R20-B8: der Schluessel existiert jetzt auch im Normalfall (True)."""
+    from scout.bughunt.tools import scan as SCAN
+    from scout.bughunt.tools import session as S
+
+    sid = json.loads(S.bug_hunt_start(
+        {"project": str(tmp_path), "scope": "quick"}))["session_id"]
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    result = json.loads(SCAN.bug_hunt_scan({
+        "session_id": sid, "patterns": ["S010"], "path": str(tmp_path)}))
+
+    assert result["max_files_checked"] is True
+
+
+def test_export_rejects_non_string_output(store):
+    """R20-B7: output=5 schrieb still eine Datei namens "5"."""
+    from scout.bughunt.tools import session as S
+
+    sid = json.loads(S.bug_hunt_start(
+        {"project": "/tmp/x", "scope": "quick"}))["session_id"]
+    result = json.loads(S.bug_hunt_export({
+        "session_id": sid, "format": "json", "output": 5}))
+
+    assert result["status"] == "error"
+    assert "output" in result["error"]
+
+
+def test_call_tool_passes_timeout_as_tool_argument(monkeypatch):
+    """R20-C1: ``timeout=`` ist ein Tool-Argument, der Watchdog heisst anders."""
+    from scout.analysis.tools import base as B
+
+    seen = {}
+    monkeypatch.setattr(B, "_run_tool",
+                        lambda name, **kw: seen.update(kw) or {"ok": True})
+
+    B._call_tool("irgendein_tool", timeout=5)
+
+    assert seen.get("timeout") == 5, "timeout muss beim Tool ankommen"

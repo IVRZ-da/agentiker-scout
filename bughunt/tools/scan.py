@@ -685,8 +685,18 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     )
     # R19-D4: die Dateizahl wurde nie geprueft (Zaehl-Deadline) — das gehoert
     # in die Antwort, nicht ins stille Nichts.
+    # R20-B8: der Schluessel existierte nur im Fehlerfall (immer False).
+    result["max_files_checked"] = not count_detail.get("inconclusive")
+    if fw_list:
+        # R20-B4: 0 von 68 Patterns tragen Framework-Tags — der Filter ist dann
+        # ein No-op. ``applied: false`` sagt das, statt eine Filterung
+        # vorzutaeuschen.
+        result["frameworks_filter"] = {
+            "frameworks": fw_list,
+            "applied": any(getattr(p, "frameworks", None) not in (None, [], ["*"])
+                           for p in resolved),
+        }
     if count_detail.get("inconclusive"):
-        result["max_files_checked"] = False
         result["files_counted"] = count_detail.get("counted", 0)
         result["incomplete"] = True
     # R4-13: der Bestand der Session steht getrennt von "in diesem Lauf neu".
