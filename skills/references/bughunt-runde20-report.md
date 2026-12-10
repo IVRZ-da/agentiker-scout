@@ -15,6 +15,19 @@ C1-C5, C8.
   `shared_pattern_scan_failure`-Fall auf `status: error`; beide Tests pinnen das
   bewusst. Das Verhalten ist jetzt per Test festgehalten.
 
+## Deploy-Stand
+
+0.6.60 ist committet (10e2507), getaggt (v0.6.60), nach Forgejo gepusht und per
+`plugin-deploy scout` live geschrieben (3 Tools erreichbar, 188 Dateien).
+
+**In der laufenden Gateway-Session noch nicht wirksam:** `bug_hunt_stats` liefert
+weiter `risk_error: "Unknown tool: analysis_risk"` und `bug_hunt_history` echot eine
+156-Zeichen-`session_id` roh, obwohl der Core-Fehler sie kuerzt — die Submodule
+(`bughunt.tools.session`, `history`) liegen im `sys.modules`-Cache des Prozesses.
+Verifiziert am 2026-12-10 gegen den Live-Gateway. Ab dem naechsten
+Gateway-Neustart greifen die Fixes; Frischprozess und Pre-Commit-Suite (3919 Tests)
+belegen den Code, nicht das Live-Verhalten.
+
 ## Vorgehen
 
 1. **Baseline**: 3908 passed, 8 skipped (`--no-cov`, `env -u PYTHONPATH`, hermes-agent venv).
