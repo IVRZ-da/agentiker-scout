@@ -761,6 +761,13 @@ Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten dar
   mit `ValueError` blockiert, waehrend `session_load_error` `None` meldet (R20-A4).
   Numerische Felder beim Laden sanieren oder als Defekt melden.
 
+- **Session erst schliessen, wenn die Fixwelle durch ist.** `op=triage` und
+  `op=verify` brauchen eine OFFENE Session; nach `op=close` lassen sich die Befunde
+  nicht mehr auf `fixed` setzen und der Store weiss nicht, welche Version sie
+  geschlossen hat. In Runde 20 war die Session vor der Fixwelle zu, der Fix-Stand
+  steht nur im CHANGELOG. Hunt-Runden enden mit Report + offener Session, das
+  `op=close` kommt nach dem Fix-Commit.
+
 ### Persistenz: fts5-memory (ersetzt das abgeschaltete Host-Memory)
 
 Session-Zusammenfassungen gehen beim Session-Ende ins lokale `agentiker-fts5-memory`.
