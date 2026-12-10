@@ -9,8 +9,22 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger("scout.bughunt")
+
+
+def short_arg(value: Any, limit: int = 64) -> str:
+    """Argument fuer Fehlertexte und Antworten kuerzen (R19-A4/A5).
+
+    ``_err`` schreibt denselben Text in ``error`` und ``message``; eine
+    100k-Zeichen ``session_id`` ergab damit Kilobyte-Antworten pro Fehlaufruf.
+    64 Zeichen reichen, um den Wert im Log wiederzuerkennen.
+    """
+    text = str(value)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}…(len={len(text)})"
 
 # Import shared tool dispatch (analysis/tools/base.py)
 try:

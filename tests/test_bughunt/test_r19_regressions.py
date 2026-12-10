@@ -484,3 +484,31 @@ def test_tree_too_large_marks_inconclusive(tmp_path):
     detail2: dict = {}
     SC._tree_too_large(str(tmp_path), 1000, deadline=30.0, detail=detail2)
     assert detail2["inconclusive"] is False
+
+
+# ── R19-A5 ───────────────────────────────────────────────────────────
+
+
+HUGE_ID = "z" * 100_000
+
+
+@pytest.mark.parametrize("name,call", [
+    ("list", lambda s: S.bug_hunt_list({"session_id": s,
+                                        "response_format": "concise"})),
+    ("stats", lambda s: S.bug_hunt_stats({"session_id": s})),
+    ("delete", lambda s: S.bug_hunt_delete({"session_id": s})),
+    ("close", lambda s: S.bug_hunt_close({"session_id": s})),
+    ("export", lambda s: S.bug_hunt_export({"session_id": s, "format": "json"})),
+    ("finding", lambda s: S.bug_hunt_finding({"session_id": s, "title": "t"})),
+    ("triage", lambda s: S.bug_hunt_triage({"session_id": s,
+                                            "finding_ids": ["a"],
+                                            "status": "open"})),
+    ("report", lambda s: S.bug_hunt_report({"session_id": s})),
+    ("scan", lambda s: SC.bug_hunt_scan({"session_id": s,
+                                         "patterns": ["security"]})),
+])
+def test_huge_session_id_never_bloats_the_answer(name, call):
+    """Keine Antwort traegt die rohe 100k-ID (R19-A5, Fortsetzung von A4)."""
+    raw = call(HUGE_ID)
+    assert HUGE_ID not in raw, f"{name} gibt die rohe session_id zurueck"
+    assert len(raw) < 2600, f"{name}: {len(raw)} B Antwort fuer eine 100k-ID"

@@ -460,7 +460,7 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
     truncated = max(0, auto_total - duplicates - created) if auto_add else 0
     not_stored = 0 if auto_add else auto_total
     result = {
-        "session_id": session_id,
+        "session_id": base.short_arg(session_id, limit=200),
         "patterns_requested": pattern_ids,
         "patterns_resolved": [
             p.pattern_id if hasattr(p, 'pattern_id') else p.get('pattern_id')
@@ -503,7 +503,7 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
             + (f" ({auto_total} Treffer nicht gespeichert, "
                f"auto_add_findings=false)" if not auto_add else "")
             + f". Manuelle Scans: {len(scan_result['manual_instructions'])} offen.\n"
-            f"Nutze bughunt(op='list', session_id='{session_id}') für Details."
+            f"Nutze bughunt(op='list', session_id='{base.short_arg(session_id)}') für Details."
         ),
     }
     if fw_profile:
@@ -533,7 +533,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         return base._err("session_id ist erforderlich")
     session = core.load_session(session_id)
     if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+        return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
     pattern_ids = args.get("patterns", [])
     # R11/S2-03: ein Skalar ("security") wurde von list() zeichenweise
     # zerlegt und dann als unbekannte ID gemeldet, obwohl die Kategorie
@@ -560,7 +560,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # Guard und legte Findings in einer Session ab, die der Report ignoriert.
     if auto_add and str(getattr(session, "status", "open")) != "open":
         return base._err(
-            f"Session {session_id} ist geschlossen "
+            f"Session {base.short_arg(session_id)} ist geschlossen "
             f"(seit {getattr(session, 'closed_at', None) or 'unbekannt'}). "
             "Automatische Findings brauchen eine offene Session: "
             "bughunt(op='start', project=...)."
@@ -716,14 +716,16 @@ def bug_hunt_verify(args: dict, **kwargs) -> str:
         return base._err("finding_id ist erforderlich")
     session = core.load_session(session_id)
     if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+        return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
     finding = None
     for f in session.findings:
         if f.get("id") == finding_id:
             finding = f
             break
     if not finding:
-        return base._err(f"Finding {finding_id} nicht in Session {session_id}")
+        return base._err(
+            f"Finding {base.short_arg(finding_id)} nicht in Session "
+            f"{base.short_arg(session_id)}")
     pattern_id = finding.get("pattern_id", "")
     file_path = finding.get("file", "")
     parts = []
@@ -800,7 +802,7 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
 
     session = core.load_session(session_id)
     if not session:
-        return base._err(f"Session {session_id} nicht gefunden")
+        return base._err(f"Session {base.short_arg(session_id)} nicht gefunden")
 
     # Finding in der Session suchen
     finding = None
@@ -809,7 +811,9 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
             finding = f
             break
     if not finding:
-        return base._err(f"Finding {finding_id} nicht in Session {session_id}")
+        return base._err(
+            f"Finding {base.short_arg(finding_id)} nicht in Session "
+            f"{base.short_arg(session_id)}")
 
     # Pattern laden (falls vorhanden)
     pattern = None
@@ -834,7 +838,7 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
     prompt = fix_mod.build_fix_prompt(finding, pattern, project_root=session.project)
 
     return base._ok({
-        "session_id": session_id,
+        "session_id": base.short_arg(session_id, limit=200),
         "finding_id": finding_id,
         "pattern_id": pattern_id,
         "title": finding.get("title", ""),
@@ -848,7 +852,8 @@ def bug_hunt_fix(args: dict, **kwargs) -> str:
         "instruction": (
             f"Führe delegate_task(goal=fix_prompt) aus, um den Fix automatisch "
             f"anzuwenden. Danach den Status setzen: bug_hunt_triage("
-            f"session_id='{session_id}', finding_ids=['{finding_id}'], "
+            f"session_id='{base.short_arg(session_id)}', "
+            f"finding_ids=['{base.short_arg(finding_id)}'], "
             f"status='fixed')."
         ),
     })

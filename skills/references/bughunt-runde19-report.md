@@ -270,5 +270,16 @@ Der Pre-Commit-Hook meldete bei korrektem Stand „Version Drift": `CHANGELOG.md
 `plugin.yaml: 2`. Ursache: `re.search` ohne `MULTILINE` (`^## …` matchte nie) und ein
 `version:`-Muster ohne Anführungszeichen, das stattdessen `manifest_version: 2` traf.
 Beide Muster sind geankert, quote-tolerant und mit `MULTILINE`; der Check meldet jetzt
-„Version 0.6.58 konsistent". Zwei weitere Folgekandidaten aus demselben Check (Tag-Check
-liest `VERSION` korrekt, GitHub-Release-Hinweis) waren nicht betroffen.
+„Version 0.6.58 konsistent".
+
+## Nachtrag 2 — R19-A5 (`session_id`-Echo in den Scan-Tools, INFO, 0.6.59)
+
+Nachgemessen statt geschätzt: **R19-A4 war vollständig** — `_load_session` kürzt beide
+Fehlertexte, eine 100k-ID ergibt 1.061 B Antwort und 344 Zeichen Fehlertext, ohne Roh-ID.
+Der vermutete Rest lag eine Ebene daneben, in `bughunt/tools/scan.py`:
+`bug_hunt_scan`/`verify`/`fix` setzten die rohe ID in Fehlertexte, in das
+`session_id`-Echo und in die `instruction` — **4.101 B** Antwort für dieselbe 100k-ID.
+
+Fix: `short_arg` einmal in `bughunt/tools/base.py` (Alias `session._short`), sieben
+Aufrufstellen in `scan.py`, Echo-Felder kürzen ab 200 Zeichen. Ergebnis `scan`: **247 B**.
+Neun parametrisierte Regressionen über alle Handler (Datei hat jetzt 43 Tests).

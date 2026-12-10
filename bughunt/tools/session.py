@@ -10,17 +10,10 @@ from . import base  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
-def _short(value: Any, limit: int = 64) -> str:
-    """Eingabe fuer Fehlermeldungen kuerzen (R18-B5).
-
-    ``_err`` schreibt denselben Text in ``error`` und ``message``; eine
-    100k-Zeichen ``session_id`` ergab damit 600 KB Antwort. 64 Zeichen reichen,
-    um die ID im Log wiederzuerkennen.
-    """
-    text = str(value)
-    if len(text) <= limit:
-        return text
-    return f"{text[:limit]}…(len={len(text)})"
+#: R19-A4/A5: eine Stelle fuer gekuerzte Argumente in Fehlertexten und
+#: Antworten. Lokaler Name bleibt ``_short``, damit bestehende Aufrufe und
+#: Tests unveraendert greifen.
+_short = base.short_arg
 
 
 def _session_load_reason(session_id: str) -> str:

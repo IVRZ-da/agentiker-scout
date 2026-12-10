@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.58-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3907%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.59-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3916%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.58
+**Version:** 0.6.59
 
-**Tests:** 3907 tests
+**Tests:** 3916 tests
 
 **Tools (51):**
 
@@ -156,6 +156,27 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.59] — 2026-12-10
+
+### Runde-19-Nachtrag — `session_id`-Echo in den Scan-Tools (R19-A5)
+
+Nacharbeit zu R19-A4. Die Messung nach dem Release zeigt: die Fehlertexte von
+`_load_session` kuerzen bereits korrekt (`_short`), auch eine 100k-ID erzeugt dort nur
+~340 Zeichen. Der offene Rest lag eine Ebene daneben — in `bughunt/tools/scan.py`:
+
+- `bug_hunt_scan`, `bug_hunt_verify` und `bug_hunt_fix` setzten die **rohe** `session_id`
+  in Fehlertexte, in den `session_id`-Echo des Ergebnisses und in die `instruction`.
+  Eine 100.000-Zeichen-ID ergab damit eine **4.101-Byte-Antwort** (der `_err`-Deckel griff,
+  die Antwort bestand aber zur Haelfte aus der gekappten ID).
+- Der Kuerzungshelfer liegt jetzt einmal in `bughunt/tools/base.py` (`short_arg`);
+  `session._short` ist ein Alias darauf, `scan.py` nutzt ihn an sieben Stellen. Echo-Felder
+  kuerzen erst ab 200 Zeichen, damit normale IDs unveraendert zurueckkommen.
+
+Messung: dieselbe 100k-ID — `scan` **4.101 B → 247 B**, `list` 1.061 B, alle neun
+Handler-Antworten ohne Roh-ID. Neun parametrisierte Regressionen in
+`tests/test_bughunt/test_r19_regressions.py` (43 Tests in der Datei).
+
+
 ## [0.6.58] — 2026-12-09
 
 ### Bug-Hunt Runde 19 — Fixwellen-Kanten, Aufruf-Fläche, Store-Locks, Zeitbudgets
@@ -193,24 +214,6 @@ Session-Status, `close` auf `"closed"`, `start` auf `"open"`, `finding` auf den
 Finding-Status. Jeder Aufrufer, der `status == "ok"` prüft, brach. Jetzt:
 `status` bleibt ok/error, der Zustand steht in `session_status` bzw.
 `finding_status` (Markdown-Zweig inklusive).
-
-
-## [0.6.56] — 2026-12-09
-
-### Bug-Hunt Runde 17 — zwei Regressionen der eigenen Fixwellen
-
-**R17-01 (P2) — `_finding_count` zählte Beifang als Funde.** Der R16-19-Fix
-summierte jede Liste; `{items: [1,2], recommendations: [a,b,c]}` ergab 5 statt 2,
-`{recommendations: [a,b]}` ergab 1 statt 0. `recommendations`, `sources`,
-`warnings`, `tags` & Co. sind jetzt ausgenommen (`_NON_FINDING_KEYS`); ein Dict
-aus lauter Beifang-Listen ergibt 0.
-
-**R17-02 (P3) — bughunt-Writer ließ verwaiste Temp-Dateien liegen.** Der
-Shared-Writer räumt `.name.*.tmp`-Reste nach einer Stunde auf (R14-21), der
-bughunt-Store nicht. Jetzt dieselbe Funktion und dieselbe Frist.
-
-**R17-03 (INFO, wont_fix)** — „0 automatische Findings (1 Kandidaten)" ist
-korrekt, aber missverständlich; Kandidatenzahl bleibt daneben stehen.
 
 
 <!-- END README_AUTO -->
