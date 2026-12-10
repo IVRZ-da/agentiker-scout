@@ -1,5 +1,41 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.62] — 2026-12-10
+
+### Runde 21 — die sechs P2 (R21-C1/C2/C3, B1/B3/B4)
+
+Kurzform: jeder Fix mit Messwert vor/nach, Regression in
+`tests/test_bughunt/test_r21_regressions.py`.
+
+- **R21-C1 `regex_batch` deckelte die Laufzeit nicht.** `finditer` lief ohne
+  Frist, die Kanarie prueft gegen `'a'*1024` und haengt bei katastrophalem
+  Backtracking selbst. Gemessen: `(a+)+$` auf `'a'*24+'b'` brauchte 96,2 s bei
+  `timeout=1`, `status` blieb leer. Jetzt gestaffelte Kanarie (8…256 Zeichen)
+  mit Wachstumsfaktor-Erkennung und einem zweiten, feindlichen Text
+  (`'a'*n+'b'`), plus Deadline-Pruefung zwischen den Treffern. Ergebnis:
+  **1,335 s → 0,002 s**, `status: slow_pattern`. `re` kennt keinen Timeout;
+  ohne Prozess-Isolation ist frueh erkennen der einzige Weg.
+- **R21-C2 `Fetcher._post` ohne Groessenlimit.** `response.read()` holte den
+  ganzen Body: 4 Seiten a 40 MB → 330,7 MB RSS bei 43 MB Baseline. Jetzt
+  `MAX_BODY_BYTES = 8 MB` in Stuecken gelesen, Grund `body_too_large`.
+- **R21-C3 Budget deckelte nur den Socket-Read.** Ein Tropf-Server (1 Byte je
+  0,35 s) lieferte 34,3 s bei `budget=2`. Ursache: `read(n)` blockiert bis n
+  Bytes oder EOF, und der Socket-Timeout greift nie, solange Bytes nachkommen.
+  Jetzt `read1()` plus Deadline vor jedem Stueck: **34,3 s → 2,11 s**,
+  Grund `body_timeout`.
+- **R21-B1 `stats` lieferte nie einen Risk-Score.** `_run_tool` injiziert
+  `format=json` unbedingt; der analysis-Dispatcher bewirbt `format` nur fuer
+  architecture/diff/ui_gap und weist es fuer `risk` ab ("Parameter passt nicht
+  zu op=risk"). `_call_tool`/`_run_tool` haben jetzt `inject_format`, `stats`
+  nutzt `inject_format=False`.
+- **R21-B3 `triage` echote `finding_ids` roh.** Eine 100k-ID machte die Antwort
+  200 222 Byte, waehrend `verify`/`fix` denselben Fall ueber `short_arg` auf
+  277 Byte kuerzten. Jetzt alle drei Stellen gekuerzt, Liste gedeckelt.
+- **R21-B4 `scan.frameworks_filter.applied` war invertiert.** `applied` wurde
+  ueber die Nachfilter-Menge gerechnet: leerer Filter → `true`, Filter mit
+  33 von 67 verworfenen Patterns → `false`. `_resolve_scan_patterns` zaehlt
+  jetzt Kandidaten und Treffer vor dem Filter und gibt beide zurueck.
+
 ## [0.6.61] — 2026-12-10
 
 ### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)

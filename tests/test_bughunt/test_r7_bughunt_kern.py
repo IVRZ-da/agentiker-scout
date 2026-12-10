@@ -55,7 +55,8 @@ def _write_raw_session(core, sid: str, **extra) -> None:
 def _patch_runner(monkeypatch, scan_result: dict) -> None:
     monkeypatch.setattr(
         scan_mod, "_resolve_scan_patterns",
-        lambda *a, **k: ([SimpleNamespace(pattern_id="X001")], [], None))
+        lambda *a, **k: ([SimpleNamespace(pattern_id="X001")], [], None,
+                         {"candidates": 1, "dropped": 0}))
     monkeypatch.setattr(runner_mod, "batch_grep_scans", lambda *a, **k: scan_result)
     monkeypatch.setattr(runner_mod, "get_scan_summary", lambda *a, **k: "n Treffer")
 

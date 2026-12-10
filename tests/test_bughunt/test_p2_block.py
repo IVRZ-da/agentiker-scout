@@ -323,12 +323,12 @@ def test_explicit_preset_is_not_framework_filtered(core, monkeypatch):
     from scout.bughunt.bughunt_patterns import resolve_preset
 
     expected = len(resolve_preset("all"))
-    resolved, _, _ = scan_tools._resolve_scan_patterns(
+    resolved, _, _, _stats = scan_tools._resolve_scan_patterns(
         [], "all", [], core, scan_path=str(PLUGIN_ROOT))
     assert len(resolved) == expected
 
     medusa = len(resolve_preset("medusa-admin"))
-    resolved_m, _, _ = scan_tools._resolve_scan_patterns(
+    resolved_m, _, _, _stats_m = scan_tools._resolve_scan_patterns(
         [], "medusa-admin", [], core, scan_path=str(PLUGIN_ROOT))
     assert len(resolved_m) == medusa > 0
 
@@ -337,7 +337,7 @@ def test_explicit_frameworks_still_filters(core):
     from scout.bughunt.bughunt_patterns import resolve_preset
 
     everything = len(resolve_preset("all"))
-    resolved, fw, _ = scan_tools._resolve_scan_patterns(
+    resolved, fw, _, _stats = scan_tools._resolve_scan_patterns(
         [], "all", ["gibt-es-nicht-framework"], core, scan_path=str(PLUGIN_ROOT))
     assert fw == ["gibt-es-nicht-framework"]
     assert len(resolved) < everything

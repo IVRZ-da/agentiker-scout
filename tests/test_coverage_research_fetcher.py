@@ -22,8 +22,14 @@ class _FakeResponse:
     def __init__(self, payload: bytes):
         self._payload = payload
 
-    def read(self) -> bytes:
-        return self._payload
+    def read(self, n: int = -1) -> bytes:
+        # R21-C2: verbrauchend wie HTTPResponse — sonst liefe die
+        # Leseschleife in _read_body bis zum Groessendeckel.
+        if n < 0:
+            data, self._payload = self._payload, b""
+            return data
+        data, self._payload = self._payload[:n], self._payload[n:]
+        return data
 
     def __enter__(self):
         return self

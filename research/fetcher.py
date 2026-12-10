@@ -31,6 +31,42 @@ BACKOFF_BASE = 1.5
 DEFAULT_BUDGET = 20.0
 ENV_BUDGET = "SCOUT_FIRECRAWL_BUDGET"
 
+# R21-C2: eine Antwort wird nur bis hierher in den Speicher geholt. Ohne Deckel
+# kostete ein 40-MB-Body 330 MB RSS (gemessen), weil ``response.read()`` alles
+# auf einmal liest und die Kappung auf 20 000 Zeichen erst danach greift.
+MAX_BODY_BYTES = 8_000_000
+# R21-C3: Stueckelung der Leseschleife. Der Socket-Timeout deckte nur EINEN
+# Read: ein Server mit 1 Byte pro 0,35 s hielt den Aufruf 34,3 s bei einem
+# Budget von 2 s. Zwischen den Stuecken wird die Deadline geprueft.
+READ_CHUNK_BYTES = 65_536
+
+
+def _read_body(response, deadline: float) -> tuple[bytes, str]:
+    """R21-C2/C3: Antwort-Body mit Groessen- und Zeitdeckel lesen.
+
+    Rueckgabe ``(bytes, grund)``; ``grund`` ist ``""``, ``"body_too_large"``
+    oder ``"body_timeout"``. Vor jedem Stueck wird die Gesamtfrist geprueft —
+    ein Troepfel-Server liefert zwar regelmaessig Daten (der Socket-Timeout
+    greift also nie), das Budget wird aber trotzdem eingehalten.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    # ``read(n)`` blockiert bis n Bytes oder EOF — bei einem Troepfel-Server
+    # kommen laufend Bytes, der Socket-Timeout greift nie, und die Frist wird
+    # erst NACH dem Read geprueft (gemessen: 34,3 s). ``read1`` kehrt zurueck,
+    # sobald etwas da ist; damit greift die Deadline zwischen den Stuecken.
+    reader = getattr(response, "read1", None) or response.read
+    while True:
+        if time.monotonic() > deadline:
+            return b"", "body_timeout"
+        chunk = reader(READ_CHUNK_BYTES)
+        if not chunk:
+            return b"".join(chunks), ""
+        total += len(chunk)
+        if total > MAX_BODY_BYTES:
+            return b"", "body_too_large"
+        chunks.append(chunk)
+
 
 def _as_float(value, default: float = 0.0) -> float:
     """Zahl oder Default — Suchfelder sind nicht typisiert (R7-S3-09).
@@ -294,8 +330,23 @@ class Fetcher:
             )
             try:
                 with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
+                    raw, body_reason = _read_body(response, deadline)
+                    if body_reason == "body_too_large":
+                        reason = body_reason
+                        self.last_error = reason
+                        logger.warning("firecrawl %s: Antwort groesser als %d Byte",
+                                       path, MAX_BODY_BYTES)
+                        return None
+                    if body_reason == "body_timeout":
+                        # Der Server liefert, aber zu langsam fuer das Budget.
+                        # Ein weiterer Versuch startet nur, wenn noch Zeit ist.
+                        reason = body_reason
+                        self.last_error = reason
+                        last_error = f"Body nicht innerhalb von {self.budget:.1f}s gelesen"
+                        logger.warning("firecrawl %s: %s", path, reason)
+                        continue
                     try:
-                        data = json.loads(response.read().decode("utf-8"))
+                        data = json.loads(raw.decode("utf-8"))
                     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                         reason = "bad_json"
                         self.last_error = reason

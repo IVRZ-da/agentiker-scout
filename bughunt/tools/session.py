@@ -556,14 +556,20 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
     # einzigen Treffer ist es ein Fehler.
     known = {f.get("id") for f in session.findings if isinstance(f, dict)}
     unknown = [fid for fid in finding_ids if fid not in known]
+    # R21-B3: ueberlange IDs wurden roh echot — eine 100k-ID machte die Antwort
+    # 200 222 Byte lang, waehrend verify/fix denselben Fall auf 277 Byte
+    # kuerzten. Jede ID geht jetzt durch short_arg, die Liste wird gedeckelt.
     if unknown and not updated:
+        shown = ", ".join(_short(str(fid), 40) for fid in unknown[:10])
+        more = f" (+{len(unknown) - 10} weitere)" if len(unknown) > 10 else ""
         return base._err(
-            f"keine der IDs existiert in Session {base.short_arg(session_id)}: {', '.join(map(str, unknown))}"
+            f"keine der IDs existiert in Session {base.short_arg(session_id)}: {shown}{more}"
         )
-    payload = {"session_id": session_id, "finding_ids": finding_ids,
+    payload = {"session_id": session_id,
+               "finding_ids": [_short(str(fid), 40) for fid in finding_ids],
                "updated": updated, "updates": updates}
     if unknown:
-        payload["unknown_ids"] = unknown
+        payload["unknown_ids"] = [_short(str(fid), 40) for fid in unknown[:20]]
         payload["warning"] = (
             f"{len(unknown)} ID(s) gibt es in dieser Session nicht — nichts geaendert."
         )
@@ -732,7 +738,11 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
         try:
             # R20-01: der Einzelname ist seit der analysis-Fusion weg und steht nicht
             # in der Alias-Tabelle (die deckt nur code_intel ab).
-            risk_result = base._call_tool("analysis", op="risk", path=project_path)
+            # R21-B1: ohne Format-Injektion — der analysis-Dispatcher bewirbt
+            # ``format`` nur fuer architecture/diff/ui_gap und weist es fuer
+            # ``risk`` ab. Vorher kam hier immer ein risk_error zurueck.
+            risk_result = base._call_tool("analysis", inject_format=False,
+                                          op="risk", path=project_path)
             if isinstance(risk_result, dict) and risk_result.get("risk_score") is not None:
                 result["risk_score"] = risk_result["risk_score"]
                 result["risk_level"] = risk_result.get("risk_level", "unknown")

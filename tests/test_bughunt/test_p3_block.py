@@ -110,7 +110,7 @@ def test_preset_and_explicit_patterns_are_merged(core):
     from scout.bughunt.bughunt_patterns import resolve_preset
 
     preset_ids = resolve_preset("nextjs-storefront")
-    resolved, _, _ = scan_tools._resolve_scan_patterns(
+    resolved, _, _, _stats = scan_tools._resolve_scan_patterns(
         preset_ids + ["S001"], "nextjs-storefront", [], core, scan_path=str(PLUGIN_ROOT))
     ids = {p.pattern_id for p in resolved}
     assert "S001" in ids

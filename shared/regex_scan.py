@@ -37,13 +37,22 @@ MAX_MATCH_CHARS = 300
 #: bekommt auf einer 1-MB-Zeile an jeder Position 400 Anlaeufe — genau der
 #: Fall, den ``MAX_FILE_BYTES`` nicht abdeckt.
 MAX_LINE_CHARS = 20_000
-#: C8: Kanarien-Probe. Jedes Muster laeuft einmal gegen eine Zeile aus 'a';
-#: braucht es dort laenger als das Budget, wird es als ``slow_pattern``
-#: uebersprungen. Faengt degenerierende Muster aus der eigenen Bibliothek.
-#: Echtes ReDoS (``(a+)+b``) haengt auch die Kanarie — dagegen hilft nur
-#: Prozess-Isolation, die hier bewusst nicht eingebaut ist.
-CANARY_CHARS = 1_024
+#: C8/R21-C1: Kanarien-Probe. Jedes Muster laeuft gestaffelt gegen Zeilen aus
+#: 'a'; waechst die Laufzeit dabei exponentiell oder reisst sie das Budget,
+#: wird es als ``slow_pattern`` uebersprungen. Eine einzelne 1-KB-Probe haengt
+#: bei katastrophalem Backtracking (``(a+)+b``) selbst — die Staffelung bricht
+#: ab, bevor der teure Fall laeuft. Gemessen: 16 Zeichen 80 ms, 24 Zeichen
+#: 1,3 s, 30 Zeichen 96 s. ``re`` kennt keinen Timeout und ein Thread laesst
+#: sich nicht abbrechen; frueh erkennen ist der einzige Weg ohne
+#: Prozess-Isolation.
+CANARY_STEPS = (8, 10, 12, 14, 16, 20, 24, 32, 48, 64, 96, 128, 192, 256)
 CANARY_BUDGET = 0.2
+#: Ab diesem Faktor gilt das Wachstum als exponentiell. Lineares Wachstum
+#: bleibt bei zwei Zeichen mehr unter 1,3x, gemessenes Backtracking liegt bei
+#: Faktor 4-16 — die Schwelle trennt beides mit Reserve. Die absolute
+#: Untergrenze haelt Messrauschen bei kurzen Laufzeiten heraus.
+CANARY_GROWTH_FACTOR = 4.0
+CANARY_GROWTH_FLOOR = 0.001
 
 #: ``scan_flags``-Buchstaben → re-Flags. ``m`` ist immer an.
 _FLAG_MAP = {
@@ -81,6 +90,38 @@ def _read_text(path: Path) -> tuple[str | None, str]:
     if b"\x00" in raw[:8192]:
         return None, "binary"
     return raw.decode("utf-8", errors="replace"), ""
+
+
+def _canary_is_slow(matcher) -> bool:
+    """R21-C1: erkennt katastrophales Backtracking, bevor es teuer wird.
+
+    ``re`` kennt keinen Timeout und ein Thread laesst sich nicht abbrechen —
+    eine einzelne Probe gegen 1 KB haengt bei ``(a+)+b`` selbst (gemessen:
+    16 Zeichen 80 ms, 24 Zeichen 1,3 s, 30 Zeichen 96 s). Deshalb gestaffelt:
+    ein Sprung der Laufzeit um ``CANARY_GROWTH_FACTOR`` markiert exponentielles
+    Wachstum, solange die absolute Zeit noch klein ist. Ein lineares Muster
+    laeuft alle Stufen durch.
+    """
+    previous = 0.0
+    total = 0.0
+    for size in CANARY_STEPS:
+        # Zwei Texte je Stufe: 'a'*n trifft Muster, die am Zeilenende ankern,
+        # 'a'*n+'b' bricht sie. Ohne den zweiten Text ist (a+)+$ blind — es
+        # matcht auf 'a'*n sofort und backtrackt erst am 'b' (gemessen 1,3 s
+        # bei n=24).
+        started = time.monotonic()
+        for text in ("a" * size, "a" * size + "b"):
+            for _ in itertools.islice(matcher.finditer(text), 3):
+                pass
+        elapsed = time.monotonic() - started
+        total += elapsed
+        if elapsed > CANARY_BUDGET or total > CANARY_BUDGET:
+            return True
+        if (previous > 0 and elapsed >= CANARY_GROWTH_FLOOR
+                and elapsed > previous * CANARY_GROWTH_FACTOR):
+            return True
+        previous = max(previous, elapsed)
+    return False
 
 
 def regex_batch(
@@ -170,15 +211,13 @@ def regex_batch(
     globs = {item[0]["pattern_id"]: _glob_matcher(item[0].get("scan_file_glob", ""), glob_root)
              for item in usable}
 
-    # C8: Kanarien-Probe vor dem Baum-Durchlauf. Die Kanarie selbst kann bei
-    # echtem ReDoS haengen — deshalb klein (1 KB) und nur einmal je Muster.
-    canary = "a" * CANARY_CHARS
+    # C8/R21-C1: Kanarien-Probe vor dem Baum-Durchlauf. Gestaffelt statt in
+    # einem 1-KB-Schlag: bei katastrophalem Backtracking haengt schon die
+    # Probe, und ein Thread laesst sich nicht abbrechen. Der Sprung zwischen
+    # zwei Stufen markiert das Muster, bevor der teure Fall laeuft.
     slow: set[str] = set()
     for pattern, matcher in usable:
-        started = time.monotonic()
-        for _ in itertools.islice(matcher.finditer(canary), 3):
-            pass
-        if time.monotonic() - started > CANARY_BUDGET:
+        if _canary_is_slow(matcher):
             pattern_id = pattern["pattern_id"]
             slow.add(pattern_id)
             results[pattern_id] = []
@@ -251,7 +290,19 @@ def regex_batch(
                 continue
             if truncated and status is not None:
                 status.setdefault(pattern_id, "line_truncated")
-            for match in matcher.finditer(text):
+            matches = matcher.finditer(text)
+            while True:
+                # R21-C1: Die Deadline gilt auch INNERHALB eines Musters.
+                # Vorher pruefte nur der Schleifenkopf je Pattern — ein Muster
+                # mit vielen Treffern lief darueber hinaus, ohne dass
+                # ``timed_out`` je gesetzt wurde.
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                try:
+                    match = next(matches)
+                except StopIteration:
+                    break
                 line = text.count("\n", 0, match.start()) + 1
                 # R4-22: Fundstelle braucht die Spalte. Ohne sie sind zwei
                 # Treffer desselben Musters auf einer Zeile fuer den

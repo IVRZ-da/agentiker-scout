@@ -85,7 +85,7 @@ def _capped_severity(severity: str, path: str) -> str:
 # Phase 4: Advanced Tools
 # ======================================================================
 
-def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, core, scan_path: str | None = None) -> tuple[list, list, dict | None]:  # noqa: E501
+def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, core, scan_path: str | None = None) -> tuple[list, list, dict | None, dict]:  # noqa: E501
     """Löst Preset + Pattern-IDs auf, inkl. Framework-Filterung.
 
     ``scan_path`` ist das Ziel des Scans — die Framework-Erkennung muss das
@@ -139,27 +139,39 @@ def _resolve_scan_patterns(pattern_ids: list, preset_name: str, fw_list: list, c
     # Patterns auflösen + Framework-Filter
     resolved = []
     seen_ids: set[str] = set()
+    # R21-B4: Kandidaten VOR dem Filter zaehlen. Vorher wurde "applied" ueber
+    # die Nachfilter-Menge gerechnet — ein Filter, der 33 von 67 Patterns
+    # verwarf, meldete ``applied: false`` (und ein leerer Filter ``true``).
+    candidates = 0
+    dropped = 0
     for p in pattern_ids:
         pat = core.get_pattern(p)
         if pat:
-            if (pat.pattern_id not in seen_ids
-                    and (not apply_fw_filter or _pattern_matches_frameworks(pat, fw_list))):
+            if pat.pattern_id not in seen_ids:
                 seen_ids.add(pat.pattern_id)
-                resolved.append(pat)
+                candidates += 1
+                if apply_fw_filter and not _pattern_matches_frameworks(pat, fw_list):
+                    dropped += 1
+                else:
+                    resolved.append(pat)
         else:
             pats = core.get_patterns_by_category(p)
             if pats:
                 for pat in pats:
+                    if pat.pattern_id in seen_ids:
+                        continue
                     # B9: eine Kategorie-ID expandiert zu Patterns, die das
                     # Preset schon enthaelt — ohne Dedupe stand jeder Treffer
                     # doppelt im Ergebnis.
-                    if (pat.pattern_id in seen_ids
-                            or (apply_fw_filter and not _pattern_matches_frameworks(pat, fw_list))):
-                        continue
                     seen_ids.add(pat.pattern_id)
+                    candidates += 1
+                    if apply_fw_filter and not _pattern_matches_frameworks(pat, fw_list):
+                        dropped += 1
+                        continue
                     resolved.append(pat)
 
-    return resolved, fw_list, fw_profile
+    return (resolved, fw_list, fw_profile,
+            {"candidates": candidates, "dropped": dropped})
 
 
 def _pattern_matches_frameworks(pat, fw_list: list) -> bool:
@@ -601,7 +613,7 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # (gemessen 4,13 s auf 300k Dateien), obwohl feststand, dass nichts zu
     # scannen ist.
     try:
-        resolved, fw_list, fw_profile = _resolve_scan_patterns(
+        resolved, fw_list, fw_profile, fw_stats = _resolve_scan_patterns(
             pattern_ids, preset_name, fw_list, core, scan_path
         )
     except ValueError as e:
@@ -688,13 +700,15 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R20-B8: der Schluessel existierte nur im Fehlerfall (immer False).
     result["max_files_checked"] = not count_detail.get("inconclusive")
     if fw_list:
-        # R20-B4: 0 von 68 Patterns tragen Framework-Tags — der Filter ist dann
-        # ein No-op. ``applied: false`` sagt das, statt eine Filterung
-        # vorzutaeuschen.
+        # R20-B4/R21-B4: ``applied`` heisst "der Filter hat Patterns
+        # entfernt" — vorher wurde es ueber die Nachfilter-Menge gerechnet und
+        # war genau invertiert (leerer Filter -> true, Filter mit 33 von 67
+        # verworfen -> false).
         result["frameworks_filter"] = {
             "frameworks": fw_list,
-            "applied": any(getattr(p, "frameworks", None) not in (None, [], ["*"])
-                           for p in resolved),
+            "applied": fw_stats["dropped"] > 0,
+            "candidates": fw_stats["candidates"],
+            "dropped": fw_stats["dropped"],
         }
     if count_detail.get("inconclusive"):
         result["files_counted"] = count_detail.get("counted", 0)

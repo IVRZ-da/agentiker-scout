@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.61-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3931%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.62-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3937%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.61
+**Version:** 0.6.62
 
-**Tests:** 3931 tests
+**Tests:** 3937 tests
 
 **Tools (51):**
 
@@ -156,6 +156,14 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.62] — 2026-12-10
+
+### Runde 21 — die sechs P2 (R21-C1/C2/C3, B1/B3/B4)
+
+Kurzform: jeder Fix mit Messwert vor/nach, Regression in
+`tests/test_bughunt/test_r21_regressions.py`.
+
+
 ## [0.6.61] — 2026-12-10
 
 ### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)
@@ -167,27 +175,6 @@ bug_hunt_pattern(action="list_categories")
 
 Fuenf P2-Befunde aus Runde 20, jeder mit Regression in
 `tests/test_bughunt/test_r20_regressions.py` (11 Tests, ohne den Fix rot):
-
-
-## [0.6.59] — 2026-12-10
-
-### Runde-19-Nachtrag — `session_id`-Echo in den Scan-Tools (R19-A5)
-
-Nacharbeit zu R19-A4. Die Messung nach dem Release zeigt: die Fehlertexte von
-`_load_session` kuerzen bereits korrekt (`_short`), auch eine 100k-ID erzeugt dort nur
-~340 Zeichen. Der offene Rest lag eine Ebene daneben — in `bughunt/tools/scan.py`:
-
-- `bug_hunt_scan`, `bug_hunt_verify` und `bug_hunt_fix` setzten die **rohe** `session_id`
-  in Fehlertexte, in den `session_id`-Echo des Ergebnisses und in die `instruction`.
-  Eine 100.000-Zeichen-ID ergab damit eine **4.101-Byte-Antwort** (der `_err`-Deckel griff,
-  die Antwort bestand aber zur Haelfte aus der gekappten ID).
-- Der Kuerzungshelfer liegt jetzt einmal in `bughunt/tools/base.py` (`short_arg`);
-  `session._short` ist ein Alias darauf, `scan.py` nutzt ihn an sieben Stellen. Echo-Felder
-  kuerzen erst ab 200 Zeichen, damit normale IDs unveraendert zurueckkommen.
-
-Messung: dieselbe 100k-ID — `scan` **4.101 B → 247 B**, `list` 1.061 B, alle neun
-Handler-Antworten ohne Roh-ID. Neun parametrisierte Regressionen in
-`tests/test_bughunt/test_r19_regressions.py` (43 Tests in der Datei).
 
 
 <!-- END README_AUTO -->

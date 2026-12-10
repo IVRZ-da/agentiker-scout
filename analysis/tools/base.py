@@ -130,7 +130,7 @@ def _shutdown_executors() -> None:
 atexit.register(_shutdown_executors)
 
 
-def _run_tool(name: str, **kwargs: Any) -> Any:
+def _run_tool(name: str, inject_format: bool = True, **kwargs: Any) -> Any:
     """Dispatch + JSON-Normalisierung — ohne eigene Thread-Warteschlange.
 
     R11/S3-02: Der gemeinsame 4-Thread-Pool machte jeden Timeout zur
@@ -150,7 +150,11 @@ def _run_tool(name: str, **kwargs: Any) -> Any:
     # ist kein JSON, ``json.loads`` scheitert und die Aufrufer sehen leere
     # Listen. Ab 0.6.42 heisst der Schalter ``format="json"``; aeltere
     # Versionen und der Legacy-Modus kennen nur ``_raw=True``.
-    wants_json = "format" not in args and "_raw" not in args
+    # R21-B1: ``inject_format=False`` fuer Ziele, die ``format`` nicht bewerben.
+    # Der analysis-Dispatcher lehnt ein unbekanntes Argument je Op ab
+    # ("'format' gehoert zu op=architecture/diff/ui_gap") — darum kam
+    # ``bug_hunt_stats`` nie an einen Risk-Score.
+    wants_json = inject_format and "format" not in args and "_raw" not in args
     if wants_json:
         args["format"] = "json"
 
@@ -166,7 +170,7 @@ def _run_tool(name: str, **kwargs: Any) -> Any:
 
 
 def _call_tool(name: str, watchdog_timeout: float = _DEFAULT_TOOL_TIMEOUT,
-               **kwargs: Any) -> Any:
+               inject_format: bool = True, **kwargs: Any) -> Any:
     """Ruft ein Tool aus dem globalen Registry auf.
 
     Nutzt tools.registry für den Dispatch — das funktioniert sowohl
@@ -185,7 +189,7 @@ def _call_tool(name: str, watchdog_timeout: float = _DEFAULT_TOOL_TIMEOUT,
     """
     try:
         # Dispatch in Thread mit Timeout
-        future = _timeout_executor.submit(_run_tool, name, **kwargs)
+        future = _timeout_executor.submit(_run_tool, name, inject_format, **kwargs)
         try:
             return future.result(timeout=watchdog_timeout)
         except FuturesTimeout:

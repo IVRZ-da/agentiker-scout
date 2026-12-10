@@ -247,14 +247,18 @@ def test_stats_calls_analysis_dispatcher(store, monkeypatch):
         {"project": "/tmp/x", "scope": "quick"}))["session_id"]
     result = json.loads(S.bug_hunt_stats({"session_id": sid}))
 
-    assert ("analysis", {"op": "risk", "path": "/tmp/x"}) in seen, seen
+    assert ("analysis", {"inject_format": False, "op": "risk", "path": "/tmp/x"}) in seen, seen
     assert result.get("risk_score") == 7
     assert "risk_error" not in result
 
 # --- Runde 20, P3-Welle (0.6.61) ----------------------------------------
 
 def test_frameworks_filter_reports_not_applied(store, tmp_path):
-    """R20-B4: 0/68 Patterns tragen Framework-Tags — das muss sichtbar sein."""
+    """R21-B4: ``applied`` sagt, ob der Filter Patterns entfernt hat.
+
+    S010 traegt kein php-Tag, also filtert der Filter hier nichts — die
+    R20-Fassung rechnete ueber die Nachfilter-Menge und war invertiert.
+    """
     from scout.bughunt.tools import scan as SCAN
     from scout.bughunt.tools import session as S
 
@@ -303,7 +307,7 @@ def test_call_tool_passes_timeout_as_tool_argument(monkeypatch):
 
     seen = {}
     monkeypatch.setattr(B, "_run_tool",
-                        lambda name, **kw: seen.update(kw) or {"ok": True})
+                        lambda name, inject_format=True, **kw: seen.update(kw) or {"ok": True})
 
     B._call_tool("irgendein_tool", timeout=5)
 
