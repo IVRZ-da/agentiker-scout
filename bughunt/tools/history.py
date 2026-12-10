@@ -67,10 +67,20 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
                 timeline_kwargs["max_commits"] = 5
             from scout.shared.registry import registry
             entry = registry.get_entry("analysis_timeline")
-            if entry:
+            if entry is None:
+                # R21-B5: das Tool existiert in keinem Schema — ``analysis``
+                # hat 20 Ops ohne ``timeline``. Vorher fehlte der Schluessel
+                # still, der Aufrufer hielt die Antwort fuer vollstaendig.
+                result["timeline_error"] = (
+                    "kein Timeline-Anbieter registriert (analysis_timeline "
+                    "existiert nicht; nutze code_git op=blame fuer Historie)"
+                )
+            else:
                 tl_result = entry.handler(timeline_kwargs)
                 if tl_result:
                     result["timeline"] = str(tl_result)[:500]
+                else:
+                    result["timeline_error"] = "Timeline-Handler lieferte kein Ergebnis"
         except Exception as exc:
             # R12-02: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
             result["timeline_error"] = f"{type(exc).__name__}: {exc}"[:200]

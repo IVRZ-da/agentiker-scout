@@ -126,6 +126,13 @@ def _session_lock(session_id: str, timeout: Optional[float] = None) -> Iterator[
                     os.close(fd)
                 except OSError:  # pragma: no cover
                     pass
+                # R21-A1: Sentinel VOR dem Reopen. Scheitert ``os.open``
+                # (EMFILE/ENOMEM), schloss ``finally`` sonst die alte Nummer,
+                # die in einem Prozess mit Threads laengst neu vergeben ist
+                # (gemessen: 'fd 3 nach dem Fehlerpfad: GESCHLOSSEN -> Bad file
+                # descriptor'). Dieselbe Klasse ist in ``_atomic_write_json``
+                # mit Sentinel bereits behoben.
+                fd = -1
                 fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
                 # R20-A3: KEIN ``continue`` — sonst liefe dieser Zweig an
                 # Deadline und sleep vorbei (Spin, Deadline unerreichbar).
@@ -136,15 +143,16 @@ def _session_lock(session_id: str, timeout: Optional[float] = None) -> Iterator[
             time.sleep(0.05)
         yield
     finally:
-        if locked:
+        if fd >= 0:
+            if locked:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:  # pragma: no cover - fd bereits ungueltig
+                    pass
             try:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            except OSError:  # pragma: no cover - fd bereits ungueltig
+                os.close(fd)
+            except OSError:  # pragma: no cover
                 pass
-        try:
-            os.close(fd)
-        except OSError:  # pragma: no cover
-            pass
 
 
 def _lock_belongs_to_path(fd: int, lock_path: Path) -> bool:
@@ -406,6 +414,14 @@ def _dedupe_incoming(new: list[dict], prefer_ids: frozenset = frozenset()) -> li
     for f in new:
         if not isinstance(f, dict):
             continue
+        # R21-A3: ohne ``file`` und ohne ``pattern_id`` ist ein Eintrag nie
+        # eine Dublette — ``is_same_finding`` bricht in model.py:105 sofort ab.
+        # Er lief trotzdem in den Bucket (None, line, None), und 2000 solche
+        # Eintraege kosteten 1.999.000 Vergleiche (1,97 s), die alle False
+        # liefern.
+        if not f.get("file") and not f.get("pattern_id"):
+            merged.append(f)
+            continue
         key = _dedupe_bucket(f)
         found = -1
         for i in buckets.get(key, ()):
@@ -510,7 +526,7 @@ class SessionUnreadableError(RuntimeError):
     """
 
 
-def _sanitize_nonfinite(value: Any, _depth: int = 0) -> Any:
+def _sanitize_nonfinite(value: Any) -> Any:
     """NaN/Infinity rekursiv zu ``None`` (R20-A4).
 
     ``_atomic_write_json`` schreibt mit ``allow_nan=False``, aber eine Datei aus
@@ -518,16 +534,32 @@ def _sanitize_nonfinite(value: Any, _depth: int = 0) -> Any:
     (``ValueError`` ohne Feldnamen, ``session_load_error`` meldete ``None``).
     ``None`` heisst "unbekannt" und ist fuer ``line``/``column`` die richtige
     Aussage.
+
+    R21-A5: iterativ statt rekursiv. Die alte Fassung brach bei Tiefe 32 ab und
+    gab den Rest **unveraendert** zurueck — ein NaN darunter ueberlebte,
+    ``clean != data`` schlug nicht an, es gab keine Warnung, und der Save war
+    wieder dauerhaft blockiert.
     """
-    if _depth > 32:
-        return value
     if isinstance(value, float):
         return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {k: _sanitize_nonfinite(v, _depth + 1) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_sanitize_nonfinite(v, _depth + 1) for v in value]
-    return value
+    if not isinstance(value, (dict, list)):
+        return value
+
+    root: Any = dict(value) if isinstance(value, dict) else list(value)
+    stack: list[Any] = [root]
+    while stack:
+        node = stack.pop()
+        entries = node.items() if isinstance(node, dict) else enumerate(node)
+        for key, child in entries:
+            if isinstance(child, float):
+                if not math.isfinite(child):
+                    node[key] = None
+                continue
+            if isinstance(child, (dict, list)):
+                copy: Any = dict(child) if isinstance(child, dict) else list(child)
+                node[key] = copy
+                stack.append(copy)
+    return root
 
 
 def _read_payload_with_reason(path: Path) -> tuple[Optional[dict], str]:
@@ -555,6 +587,9 @@ def _read_payload_with_reason(path: Path) -> tuple[Optional[dict], str]:
                 "Session %s enthielt NaN/Infinity — Werte auf None gesetzt (R20-A4)",
                 path.name)
             data = clean
+    except RecursionError:
+        logger.warning("Session %s ist zu tief verschachtelt", path.name)
+        return None, f"{path.name} ist zu tief verschachtelt (JSON-Verschachtelung)"
     except json.JSONDecodeError as e:
         logger.warning("Session %s unlesbar: %s", path.name, e)
         return None, f"{path.name} ist kein gueltiges JSON/UTF-8-Objekt"
@@ -947,11 +982,20 @@ def _remove_session_file(path: Path,
             # R20-A7: die Kandidatur wurde VOR dem Lock anhand der mtime
             # ausgewaehlt. Hat ein paralleler Writer die Datei in der
             # Zwischenzeit geschrieben, ist sie nicht mehr alt — nicht loeschen.
-            if expected_mtime is not None and _stat_mtime(path) != expected_mtime:
-                logger.info(
-                    "Session %s wurde zwischenzeitlich geschrieben — Cleanup "
-                    "ueberspringt sie", path.name)
-                return False
+            if expected_mtime is not None:
+                current = _stat_mtime(path)
+                # R21-A6: ist die Datei schon weg, gibt es nichts zu
+                # ueberspringen — die alte Zeile meldete "zwischenzeitlich
+                # geschrieben", obwohl niemand geschrieben hatte.
+                if current is None:
+                    logger.debug("Session %s war beim Cleanup bereits entfernt",
+                                 path.name)
+                    return False
+                if current != expected_mtime:
+                    logger.info(
+                        "Session %s wurde zwischenzeitlich geschrieben — Cleanup "
+                        "ueberspringt sie", path.name)
+                    return False
             path.unlink()
             try:
                 lock_path.unlink()
@@ -973,13 +1017,16 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
         max_age_days: Maximum age in days for any session file.
 
     Returns:
-        Number of deleted files.
+        Number of deleted session files — Temp-Reste werden nicht
+        mitgezaehlt (R21-A2: vorher meldete der Rueckgabewert 3 Sessions + 2
+        Temp-Reste als 5 geloeschte Sessions).
     """
     _ensure_dirs()
     before = len(list(SESSIONS_DIR.glob("*.json")))
     now = time.time()
     cutoff = now - (max_age_days * 86400)
     deleted = 0
+    tmp_removed = 0
 
     # Remove by age
     for f, mtime in _sessions_by_mtime():
@@ -1002,12 +1049,13 @@ def cleanup_old_sessions(max_sessions: int = MAX_SESSIONS,
         if tmp_mtime < stale:
             try:
                 tmp.unlink()
-                deleted += 1
+                tmp_removed += 1
             except OSError as exc:
                 # R12 (C009): vorher ``pass`` — verwaister mkstemp-Rest blieb ohne Hinweis.
                 logger.warning("Verwaisten Temp-Rest nicht geloescht (%s): %s", tmp.name, exc)
 
     after = len(list(SESSIONS_DIR.glob("*.json")))
-    if deleted:
-        logger.debug("cleanup_old_sessions: %d removed (%d \u2192 %d)", deleted, before, after)
+    if deleted or tmp_removed:
+        logger.debug("cleanup_old_sessions: %d Session(s), %d Temp-Rest(e) entfernt "
+                     "(%d \u2192 %d)", deleted, tmp_removed, before, after)
     return deleted

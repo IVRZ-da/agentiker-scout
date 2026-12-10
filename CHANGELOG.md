@@ -1,5 +1,50 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.63] — 2026-12-10
+
+### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)
+
+Jeder Fix mit Regression in `tests/test_bughunt/test_r21_regressions.py`.
+
+- **R21-A1** `_session_lock` setzte nach dem `close` vor dem Reopen keinen
+  Sentinel. Scheiterte `os.open` (EMFILE), schloss `finally` die alte Nummer —
+  die in einem Prozess mit Threads laengst neu vergeben ist (gemessen:
+  „Bad file descriptor"). Jetzt `fd = -1`, `finally` prueft `fd >= 0`.
+- **R21-A2** `cleanup_old_sessions` zaehlte weggeraeumte Temp-Reste als
+  geloeschte Sessions (3 Sessions + 2 tmp → 5). Getrennte Zaehler, Rueckgabe
+  ist die Session-Zahl.
+- **R21-A3** Findings ohne `file` und `pattern_id` liefen alle in den Bucket
+  `(None, line, None)`: 2000 kosteten 1 999 000 `is_same_finding`-Aufrufe
+  (1,97 s), die laut model.py:105 immer False liefern. **1,97 s → 0,000 s**.
+- **R21-A4** `json.loads` warf `RecursionError` aus `list`/`stats`/`report`
+  heraus, statt das Envelope „Session unlesbar" zu liefern. Jetzt gefangen mit
+  eigenem Grund.
+- **R21-A5** `_sanitize_nonfinite` brach bei Tiefe 32 ab und gab den Rest
+  unveraendert zurueck — ein NaN darunter ueberlebte, `clean != data` schlug
+  nicht an, jeder Save scheiterte ohne Hinweis. Jetzt iterativ.
+- **R21-A6** Der Cleanup meldete „zwischenzeitlich geschrieben" auch fuer eine
+  bereits verschwundene Datei.
+- **R21-B2/B6/B7** `get_findings` vergleicht `severity`/`status`/`category`
+  jetzt case-insensitiv — vorher bestand `category='Security'` die Validierung
+  und lieferte still 0 Treffer. `severity='P4'` bildet die Speicherung
+  (INFO) nach. `status='all'` und `'closed'` sind implementiert; `closed` trifft
+  als echter Status und als Sammelbegriff.
+- **R21-B5** `history(path=…)` loeste `analysis_timeline` auf, das in keinem
+  Schema existiert — ohne `timeline_error` sah die Antwort vollstaendig aus.
+- **R21-B8** Der Test `test_returns_error_on_timeout` prueft wieder den
+  Watchdog (`watchdog_timeout=`), nicht ein Tool-Argument.
+- **R21-B9** Fehlertext heisst `pattern.name ist erforderlich` (das Feld liegt
+  im `pattern`-Objekt), Doku-Zahlen zu den Framework-Tags korrigiert.
+- **R21-C4** Bei `pages_read 0`/`pages_failed 5` meldete der Lauf „Seiten
+  gelesen, aber keine relevante Fundstelle" — ein Netzausfall sah wie eine
+  leere Ausbeute aus. Jetzt „keine Seite lesbar (n Fehlschlaege, Grund: …)".
+- **R21-C5** Der `max_sources`-Deckel rechnete gegen den Rohparameter
+  (1000 las 60 Seiten, -1 hob ihn auf); jetzt gegen `plan.max_sources`.
+- **R21-C6** `_split_findings` liess `error` immer gewinnen —
+  `{"findings": [...], "error": "x"}` verwarf die Funde, der `partial`-Status
+  war unerreichbar. `errors` bleibt Fundstellen-Container (D-10), error-
+  Eintraege werden daraus abgespalten.
+
 ## [0.6.62] — 2026-12-10
 
 ### Runde 21 — die sechs P2 (R21-C1/C2/C3, B1/B3/B4)

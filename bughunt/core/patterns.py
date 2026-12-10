@@ -268,12 +268,15 @@ def _validate_custom_pattern(data: dict) -> Optional[str]:
     sterben — die Tools fangen nur ``ValueError``. Jetzt typgeprueft.
     """
     name = data.get("name")
+    # R21-B9: das Feld liegt im Dispatcher im ``pattern``-Objekt — ein
+    # Top-Level-``name`` weist er als unbekannt ab. Der Fehlertext nennt den
+    # Pfad deshalb explizit.
     if name is None:
-        return "name ist erforderlich"
+        return "pattern.name ist erforderlich"
     if not isinstance(name, str):
-        return "name muss ein String sein"
+        return "pattern.name muss ein String sein"
     if not name.strip():
-        return "name ist erforderlich"
+        return "pattern.name ist erforderlich"
     scan_type = data.get("scan_type", "")
     if not isinstance(scan_type, str):
         return "scan_type muss ein String sein"

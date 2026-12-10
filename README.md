@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.62-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3937%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.63-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3949%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.62
+**Version:** 0.6.63
 
-**Tests:** 3937 tests
+**Tests:** 3949 tests
 
 **Tools (51):**
 
@@ -156,6 +156,13 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.63] — 2026-12-10
+
+### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)
+
+Jeder Fix mit Regression in `tests/test_bughunt/test_r21_regressions.py`.
+
+
 ## [0.6.62] — 2026-12-10
 
 ### Runde 21 — die sechs P2 (R21-C1/C2/C3, B1/B3/B4)
@@ -167,14 +174,6 @@ Kurzform: jeder Fix mit Messwert vor/nach, Regression in
 ## [0.6.61] — 2026-12-10
 
 ### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)
-
-
-## [0.6.60] — 2026-12-10
-
-### Runde-20-Fixwelle — Cleanup-Latenz, Dedupe, NaN, Sicherheits-Timeout (R20-A1/A2/A4/A7, C6)
-
-Fuenf P2-Befunde aus Runde 20, jeder mit Regression in
-`tests/test_bughunt/test_r20_regressions.py` (11 Tests, ohne den Fix rot):
 
 
 <!-- END README_AUTO -->

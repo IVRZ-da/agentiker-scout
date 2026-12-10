@@ -359,14 +359,37 @@ class BugHuntSession:
 
     def get_findings(self, severity: str = None, status: str = None,
                      category: str = None, file: str = None) -> list[dict]:
-        """Gefilterte Findings, sortiert nach Severity (P0 zuerst)."""
+        """Gefilterte Findings, sortiert nach Severity (P0 zuerst).
+
+        R21-B2/B6/B7: alle Filterwerte werden case-insensitiv verglichen.
+        Vorher prueften ``_filter_error`` und dieser Filter unterschiedlich —
+        ``category='Security'`` bestand die Validierung und lieferte dann still
+        0 Treffer. ``severity='P4'`` ist im Schema erlaubt und wird beim
+        Speichern zu INFO; der Filter bildet das jetzt nach. ``status='all'``
+        hebt den Filter auf, ``'closed'`` deckt alle Endzustaende ab.
+        """
         results = self.findings
         if severity:
-            results = [f for f in results if f.get("severity", "").upper() == severity.upper()]
+            wanted = str(severity).strip().upper()
+            if wanted == "P4":
+                wanted = "INFO"
+            results = [f for f in results if str(f.get("severity") or "").upper() == wanted]
         if status:
-            results = [f for f in results if f.get("status") == status]
+            wanted_status = str(status).strip().lower()
+            if wanted_status != "all":
+                if wanted_status == "closed":
+                    # R21-B7: "closed" ist sowohl ein echter Status als auch
+                    # der Sammelbegriff der Liste — beides muss treffen.
+                    erlaubt = {str(s).lower() for s in CLOSED_FINDING_STATUSES} | {"closed"}
+                    results = [f for f in results
+                               if str(f.get("status") or "").lower() in erlaubt]
+                else:
+                    results = [f for f in results
+                               if str(f.get("status") or "").lower() == wanted_status]
         if category:
-            results = [f for f in results if f.get("category") == category]
+            wanted_category = str(category).strip().lower()
+            results = [f for f in results
+                       if str(f.get("category") or "").lower() == wanted_category]
         if file:
             results = [f for f in results if file.lower() in f.get("file", "").lower()]
         return sorted(results, key=lambda x: SEVERITY_ORDER.get(x.get("severity", "P3"), 5))

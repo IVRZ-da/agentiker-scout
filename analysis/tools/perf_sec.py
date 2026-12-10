@@ -38,19 +38,42 @@ def _split_findings(value: Any) -> tuple[list, list]:
     ``{"error": "Unknown tool: ..."}``. ``len()`` darauf zaehlte bisher die
     Schluessel als Schwachstellen (D-10). Fehler-Dicts werden deshalb separat
     zurueckgegeben und im Report unter ``errors`` ausgewiesen.
+
+    R21-C6: Funde und Fehler sind unabhaengig. Vorher gewann ``error`` immer —
+    ``{"findings": [...], "error": "x"}`` verwarf die Funde, und ein Dict mit
+    ``errors``-Liste lieferte die Fehler nie. Damit war der ``partial``-Zweig
+    im Status unerreichbar.
     """
     if isinstance(value, list):
-        return value, []
+        items: list = []
+        errs: list = []
+        for entry in value:
+            if isinstance(entry, dict) and (
+                entry.get("error")
+                or str(entry.get("status", "")).lower() in {"error", "failed", "failure"}
+            ):
+                errs.append(entry)
+            else:
+                items.append(entry)
+        return items, errs
     if isinstance(value, dict):
-        if value.get("error") or str(value.get("status", "")).lower() in {
-            "error", "failed", "failure"
-        }:
-            return [], [value]
+        items = []
+        errs = []
+        if value.get("error"):
+            errs.append({"error": value["error"]})
+        elif str(value.get("status", "")).lower() in {"error", "failed", "failure"}:
+            errs.append(value)
         for key in ("findings", "vulnerabilities", "results", "items", "errors"):
+            # R21-C6: "errors" ist in der Antwort von code_search_by_error ein
+            # FUNDSTELLEN-Container (D-10), keine Fehlerliste — die Eintraege
+            # werden deshalb rekursiv getrennt, nicht pauschal als Fehler
+            # gezaehlt.
             inner = value.get(key)
             if isinstance(inner, list):
-                return inner, []
-        return [], []
+                sub_items, sub_errs = _split_findings(inner)
+                items.extend(sub_items)
+                errs.extend(sub_errs)
+        return items, errs
     if isinstance(value, str):
         return ([value] if value.strip() else []), []
     if value is None:

@@ -118,7 +118,7 @@ class TestCallTool:
             future.result.side_effect = FuturesTimeout()
             mock_executor.submit.return_value = future
 
-            result = _call_tool("test_tool", timeout=1)
+            result = _call_tool("test_tool", watchdog_timeout=1)
             assert isinstance(result, dict)
             assert "timeout" in result.get("error", "")
 

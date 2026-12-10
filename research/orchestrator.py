@@ -370,7 +370,7 @@ def run_research(
                 fetcher, gap_queries, plan.per_query_limit, outcome, attribution
             )
             extra_hits = [h for h in extra_hits if h.url not in covered]
-            extra_pages = _read_pages(fetcher, extra_hits[: max_sources], outcome)
+            extra_pages = _read_pages(fetcher, extra_hits[: plan.max_sources], outcome)
             for page in extra_pages:
                 for sub_query in attribution.get(page.url) or [plan.query]:
                     new_findings = extract_findings(page, sub_query)
@@ -388,10 +388,23 @@ def run_research(
     # R19-D3: ``max_sources`` ist ein Deckel, kein Lesefaktor. Runde 1 liest bis
     # ``max_sources*2`` Seiten, Runde 2 bis ``max_sources`` weitere; ohne Kappung
     # lieferte ``max_sources=1`` drei Quellen und der Default 50 bis 150.
-    if max_sources >= 0 and len(outcome.sources) > max_sources:
-        outcome.sources_truncated = len(outcome.sources) - max_sources
-        outcome.sources = outcome.sources[:max_sources]
+    # R21-C5: gekappt wird gegen ``plan.max_sources`` — der Rohparameter hob den
+    # Deckel auf (1000 las 60 Seiten, -1 gar nichts), waehrend ``build_plan``
+    # ohnehin auf 1..50 klemmt.
+    if len(outcome.sources) > plan.max_sources:
+        outcome.sources_truncated = len(outcome.sources) - plan.max_sources
+        outcome.sources = outcome.sources[:plan.max_sources]
 
     if not outcome.findings:
-        outcome.error = "Seiten gelesen, aber keine relevante Fundstelle extrahiert"
+        # R21-C4: "Seiten gelesen" war auch dann die Meldung, wenn keine einzige
+        # Seite lesbar war (pages_read 0, pages_failed 5) — ein Netzausfall sah
+        # wie eine leere Ausbeute aus.
+        if outcome.pages_read:
+            outcome.error = "Seiten gelesen, aber keine relevante Fundstelle extrahiert"
+        else:
+            grund = getattr(fetcher, "last_error", "") or "unbekannt"
+            outcome.error = (
+                f"keine Seite lesbar ({outcome.pages_failed} Fehlschlag/Fehlschlaege, "
+                f"Grund: {grund})"
+            )
     return outcome

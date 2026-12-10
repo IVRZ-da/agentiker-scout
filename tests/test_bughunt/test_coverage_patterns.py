@@ -78,7 +78,7 @@ def test_next_custom_id_starts_at_one(clean_state):
 class TestValidation:
     def test_missing_name(self):
         assert pat._validate_custom_pattern({"scan_type": "grep", "scan_query": "x"}) == \
-            "name ist erforderlich"
+            "pattern.name ist erforderlich"
 
     def test_unknown_scan_type(self):
         err = pat._validate_custom_pattern(_valid_pattern(scan_type="semgrep"))
