@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.63-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3949%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.64-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3953%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.63
+**Version:** 0.6.64
 
-**Tests:** 3949 tests
+**Tests:** 3953 tests
 
 **Tools (51):**
 
@@ -156,6 +156,17 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.64] — 2026-12-16
+
+### R22-D1 — Suchausfall: leere Suche von "Firecrawl nicht erreichbar" trennen, einmal nachfassen
+
+Hintergrund: Firecrawl `/v1/search` antwortet auch bei toter Suche (alle
+SearXNG-Engines ausgefallen) mit HTTP 200, `data: []` und
+`warning: "No search results found"`. Der Orchestrator meldete dafuer pauschal
+"Firecrawl nicht erreichbar oder leere Suche" und brach nach dem ersten leeren
+Versuch ab.
+
+
 ## [0.6.63] — 2026-12-10
 
 ### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)
@@ -169,11 +180,6 @@ Jeder Fix mit Regression in `tests/test_bughunt/test_r21_regressions.py`.
 
 Kurzform: jeder Fix mit Messwert vor/nach, Regression in
 `tests/test_bughunt/test_r21_regressions.py`.
-
-
-## [0.6.61] — 2026-12-10
-
-### Runde-20-Nachwelle — P3/INFO (R20-A3, B4, B6-B8, C1-C5, C8)
 
 
 <!-- END README_AUTO -->

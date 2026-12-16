@@ -1,5 +1,32 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.64] — 2026-12-16
+
+### R22-D1 — Suchausfall: leere Suche von "Firecrawl nicht erreichbar" trennen, einmal nachfassen
+
+Hintergrund: Firecrawl `/v1/search` antwortet auch bei toter Suche (alle
+SearXNG-Engines ausgefallen) mit HTTP 200, `data: []` und
+`warning: "No search results found"`. Der Orchestrator meldete dafuer pauschal
+"Firecrawl nicht erreichbar oder leere Suche" und brach nach dem ersten leeren
+Versuch ab.
+
+- **research/fetcher.py** — `Fetcher.search` setzt bei leerer Antwort
+  `last_error = "empty_result"` (plus Firecrawl-`warning`, wenn vorhanden),
+  statt den Grund leer zu lassen; Transportfehler (`timeout`, `http_5xx`)
+  behalten ihren Grund aus `_post`.
+- **research/orchestrator.py** — `run_research` fasst nach einer leeren
+  Suchrunde einmal nach (`SEARCH_RETRY_DELAY = 2.0` s), erst der zweite
+  Fehlschlag beendet die Recherche. Die Meldung nennt die Ursache ueber
+  `_search_failure_reason`: "keine Suchtreffer (leere Suche, Firecrawl lieferte
+  0 Treffer ...)" vs. "keine Suchtreffer (Firecrawl nicht erreichbar (timeout))".
+- **tests/conftest.py** — autouse-Fixture setzt `SEARCH_RETRY_DELAY` in Tests
+  auf 0 (keine echte Wartezeit).
+- **tests/test_research_orchestrator.py** — Regressionen: empty_result-Marker
+  im Fetcher, ein Retry bei leerer erster Runde (Aufrufzahl 2), Meldung fuer
+  leere Suche vs. Transportfehler.
+
+Echte Wartezeit entsteht nur im Betrieb (1× 2 s pro leerer Recherche).
+
 ## [0.6.63] — 2026-12-10
 
 ### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)

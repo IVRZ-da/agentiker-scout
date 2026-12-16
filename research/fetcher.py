@@ -238,7 +238,14 @@ class Fetcher:
         raw = data.get("data") if isinstance(data, dict) else None
         if isinstance(raw, dict):
             raw = raw.get("web") or raw.get("results") or []
-        if not isinstance(raw, list):
+        if not isinstance(raw, list) or not raw:
+            # R22-D1: Firecrawl antwortet auch bei toter Suche mit HTTP 200 und
+            # leerem ``data`` (warning „No search results found"). Ohne diesen
+            # Marker waere die Nullrunde von einem Transportfehler nicht zu
+            # unterscheiden und der Orchestrator meldete pauschal "nicht
+            # erreichbar".
+            warn = data.get("warning") if isinstance(data, dict) else None
+            self.last_error = "empty_result" + (f": {str(warn)[:120]}" if warn else "")
             return []
 
         hits: list[SearchHit] = []
@@ -254,6 +261,8 @@ class Fetcher:
                 description=str(item.get("description") or item.get("markdown") or "")[:1000],
                 score=_as_float(item.get("score")),
             ))
+        if not hits:
+            self.last_error = "empty_result"
         return hits[:limit]
 
     def scrape(self, url: str) -> Page:

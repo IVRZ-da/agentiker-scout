@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.36
+version: 0.6.64
 author: agentiker
 tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
 related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]

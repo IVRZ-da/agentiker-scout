@@ -179,3 +179,15 @@ def real_registry():
             reg.register(tool_name, handler, schema)
 
     return reg
+
+
+@pytest.fixture(autouse=True)
+def research_retry_delay_zero(monkeypatch):
+    """R22-D1: Such-Retry wartet im Betrieb 2 s — im Test auf 0 setzen.
+
+    Tests, die das Nachfassen zaehlen, setzen den Wert selbst (0) und
+    pruefen die Aufrufzahl statt der Wartezeit.
+    """
+    from scout.research import orchestrator
+
+    monkeypatch.setattr(orchestrator, "SEARCH_RETRY_DELAY", 0.0)

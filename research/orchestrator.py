@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -21,6 +22,10 @@ MAX_WORKERS = 6
 MIN_CONTENT_CHARS = 200
 SENTENCE_MAX_CHARS = 400
 FINDINGS_PER_PAGE = 4
+
+#: R22-D1: Pause vor dem einmaligen Nachfassen, wenn eine Suchrunde leer
+#: zurueckkommt (Engine kurz gesperrt/Timeout). Tests setzen den Wert auf 0.
+SEARCH_RETRY_DELAY = 2.0
 
 
 @dataclass
@@ -312,6 +317,24 @@ def _read_pages(fetcher: Fetcher, hits: list[SearchHit], outcome: Outcome) -> li
     return pages
 
 
+def _search_failure_reason(fetcher: Fetcher) -> str:
+    """Grund einer leeren Suchrunde, unterscheidbar nach Ursache (R22-D1).
+
+    ``empty_result`` heisst: Firecrawl hat geantwortet (HTTP 200), aber 0
+    Treffer geliefert — die Engines (SearXNG/DDG) sind still. Alles andere
+    ist ein Transportfehler (``timeout``, ``http_5xx`` ...) und bedeutet
+    Firecrawl selbst ist nicht erreichbar. Vorher stand fuer beides
+    "Firecrawl nicht erreichbar oder leere Suche" in derselben Meldung.
+    """
+    reason = str(getattr(fetcher, "last_error", "") or "unbekannt")
+    if reason.startswith("empty_result"):
+        detail = reason.split(": ", 1)[1] if ": " in reason else ""
+        return "leere Suche, Firecrawl lieferte 0 Treffer" + (
+            f" ({detail})" if detail else ""
+        )
+    return f"Firecrawl nicht erreichbar ({reason})"
+
+
 def run_research(
     query: str,
     depth: int = 3,
@@ -333,7 +356,15 @@ def run_research(
         fetcher, plan.sub_queries, plan.per_query_limit, outcome, attribution
     )
     if not hits:
-        outcome.error = "keine Suchtreffer (Firecrawl nicht erreichbar oder leere Suche)"
+        # R22-D1: Eine leere Suchrunde kann ein kurzer Ausfall sein (Engine
+        # gesperrt, Timeout). Einmal mit Pause nachfassen, erst dann abbrechen.
+        if SEARCH_RETRY_DELAY > 0:
+            time.sleep(SEARCH_RETRY_DELAY)
+        hits = _search_round(
+            fetcher, plan.sub_queries, plan.per_query_limit, outcome, attribution
+        )
+    if not hits:
+        outcome.error = f"keine Suchtreffer ({_search_failure_reason(fetcher)})"
         outcome.gaps = list(plan.sub_queries)
         return outcome
 

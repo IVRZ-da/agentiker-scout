@@ -230,3 +230,69 @@ def test_boilerplate_detector(sentence):
 ])
 def test_real_content_is_not_boilerplate(sentence):
     assert _is_boilerplate(sentence) is False
+
+
+# ---------------------------------------------------------------------------
+# R22-D1: leere Suche vs. Firecrawl nicht erreichbar, einmaliges Nachfassen
+# ---------------------------------------------------------------------------
+
+def test_fetcher_search_marks_empty_result(monkeypatch):
+    """HTTP 200 + data=[] ist eine leere Suche, kein Transportfehler."""
+    fetcher = Fetcher(base_url="http://firecrawl.test")
+    monkeypatch.setattr(
+        fetcher,
+        "_post",
+        lambda path, payload: {
+            "success": True,
+            "data": [],
+            "warning": "No search results found",
+        },
+    )
+    assert fetcher.search("irgendwas", limit=3) == []
+    assert fetcher.last_error.startswith("empty_result")
+    assert "No search results found" in fetcher.last_error
+
+
+def test_run_research_retries_empty_search_once(monkeypatch):
+    """Erste Suchrunde leer -> ein Retry nach Pause, dann weiter."""
+    from scout.research import orchestrator as orchestrator_mod
+
+    body = "Docker buildkit cache mounts beschleunigen npm ci erheblich. " * 6
+    calls: list[str] = []
+
+    def search_fn(query, limit):
+        calls.append(query)
+        if len(calls) == 1:
+            return []
+        return [SearchHit(url="https://example.com/a", title="A")]
+
+    monkeypatch.setattr(orchestrator_mod, "SEARCH_RETRY_DELAY", 0.0)
+    fetcher = Fetcher(
+        search_fn=search_fn,
+        scrape_fn=lambda url: Page(url=url, content=body, status=200),
+    )
+    outcome = run_research(
+        "Docker buildkit cache mounts", depth=1, max_sources=5, fetcher=fetcher
+    )
+    assert outcome.ok, outcome.error
+    assert len(calls) == 2  # Erstversuch + ein Nachfassen
+
+
+def test_run_research_empty_search_reports_empty_result():
+    """Leere Trefferliste wird als 'leere Suche' gemeldet, nicht als Ausfall."""
+    fetcher = _fake_fetcher({}, [], [])
+    fetcher.last_error = "empty_result: No search results found"
+    outcome = run_research("irgendeine Frage", depth=1, fetcher=fetcher)
+    assert outcome.ok is False
+    assert "keine Suchtreffer" in outcome.error
+    assert "leere Suche" in outcome.error
+
+
+def test_run_research_unreachable_search_reports_transport():
+    """Transportfehler bleibt als 'Firecrawl nicht erreichbar' erkennbar."""
+    fetcher = _fake_fetcher({}, [], [])
+    fetcher.last_error = "timeout"
+    outcome = run_research("irgendeine Frage", depth=1, fetcher=fetcher)
+    assert outcome.ok is False
+    assert "keine Suchtreffer" in outcome.error
+    assert "Firecrawl nicht erreichbar (timeout)" in outcome.error
