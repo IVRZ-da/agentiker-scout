@@ -202,9 +202,20 @@ def generate_markdown_report(session: BugHuntSession,
             lines += [f"## Status: sonstige ({len(unknown)})", ""]
             for f in unknown:
                 lines += _finding_md(f)
+    elif group_by == "finding_class":
+        # U3: Gruppierung nach optionalem Klassen-/Mechanik-Tag.
+        present = {str(f.get("finding_class") or "(ohne Klasse)") for f in open_findings}
+        for klass in sorted(present):
+            findings = [
+                f for f in open_findings
+                if str(f.get("finding_class") or "(ohne Klasse)") == klass
+            ]
+            lines += [f"## Klasse: {klass} ({len(findings)})", ""]
+            for f in findings:
+                lines += _finding_md(f)
     else:
         lines += [f"> Unbekanntes group_by={group_by!r} — "
-                  f"erlaubt: severity, category, file, status", ""]
+                  f"erlaubt: severity, category, file, status, finding_class", ""]
     return "\n".join(lines)
 
 

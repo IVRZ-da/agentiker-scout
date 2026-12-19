@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.65-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4000%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.66-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4014%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.65
+**Version:** 0.6.66
 
-**Tests:** 4000 tests
+**Tests:** 4014 tests
 
 **Tools (51):**
 
@@ -156,6 +156,11 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.66] — 2026-12-19
+
+### Nachzug: S020 geschaerft, Hooks-Baseline, Finding-Klasse
+
+
 ## [0.6.65] — 2026-12-19
 
 ### Bug-Hunt-Konvergenz: Baseline, Diff-Scope, Exclude, Preset-Flag, Report-Metriken
@@ -174,13 +179,6 @@ SearXNG-Engines ausgefallen) mit HTTP 200, `data: []` und
 `warning: "No search results found"`. Der Orchestrator meldete dafuer pauschal
 "Firecrawl nicht erreichbar oder leere Suche" und brach nach dem ersten leeren
 Versuch ab.
-
-
-## [0.6.63] — 2026-12-10
-
-### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)
-
-Jeder Fix mit Regression in `tests/test_bughunt/test_r21_regressions.py`.
 
 
 <!-- END README_AUTO -->

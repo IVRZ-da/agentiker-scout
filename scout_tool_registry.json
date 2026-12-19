@@ -1144,7 +1144,7 @@
       "handler_name": "bug_hunt_triage",
       "schema": {
         "name": "bug_hunt_triage",
-        "description": "Classify findings: set a workflow status (triaged, false_positive, fixed, ...) and optionally re-rate severity. Returns the changed findings and the session's new status distribution. Use it to remove false positives before reporting, which is what makes a report trustworthy. Next: bughunt(op='report').",
+        "description": "Classify findings: set a workflow status (triaged, false_positive, fixed, ...), an optional finding_class tag and optionally re-rate severity. Returns the changed findings and the session's new status distribution. Use it to remove false positives before reporting, which is what makes a report trustworthy. Next: bughunt(op='report').",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1187,6 +1187,10 @@
             "notes": {
               "type": "string",
               "description": "Triage notes."
+            },
+            "finding_class": {
+              "type": "string",
+              "description": "Bug class/mechanism tag (e.g. 'deadline', 'redaction'); repeat rounds prove one class."
             }
           },
           "required": [
@@ -1283,7 +1287,8 @@
                 "severity",
                 "category",
                 "file",
-                "status"
+                "status",
+                "finding_class"
               ]
             },
             "response_format": {

@@ -202,7 +202,7 @@ def _auto_stats(**extra) -> dict:
     haette auf einem None-Dict gearbeitet. Jetzt gibt jeder Pfad Zahlen zurueck.
     """
     base = {"added": 0, "dropped": 0, "capped": 0, "candidates": 0,
-            "rejected_verify": 0, "duplicate_title": 0}
+            "rejected_verify": 0, "duplicate_title": 0, "baseline_suppressed": 0}
     base.update(extra)
     return base
 
@@ -301,6 +301,24 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
 
     dropped = 0
     added = 0
+    # U2: Cross-Session-Baseline auch fuer Hooks-Findings. Ein Fund, der in
+    # einer frueheren Session desselben Projekts als false_positive/wont_fix
+    # triagiert wurde, wird nicht neu angelegt.
+    baseline_lookup: dict = {}
+    baseline_root = ""
+    try:
+        from .core import baseline as _baseline
+    except ImportError:  # pragma: no cover — defekte Installation
+        _baseline = None
+    if _baseline is not None and _baseline.enabled():
+        project_key = getattr(session, "project", "") or path
+        try:
+            baseline_lookup = _baseline.load_lookup(core, project_key)
+            baseline_root = _baseline.baseline_root(project_key, path or project_key)
+        except Exception as exc:  # noqa: BLE001 — Hook darf nicht kippen
+            logger.warning("Baseline im Hook nicht verfuegbar: %s", exc)
+            baseline_lookup = {}
+    baseline_suppressed = 0
     # R15-19: Gegenprobe-Verwurf und Titeldublette waren unsichtbar — der
     # Rueckgabewert schloss nicht (added + dropped + capped != candidates).
     rejected_verify = 0
@@ -327,6 +345,13 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
         if session and dedupe_key in existing_titles:
             duplicate_title += 1
             continue
+        pattern_id = str(finding.get("rule") or finding.get("pattern_id") or "SECURITY_SCAN")[:40]
+        evidence = str(finding.get("evidence", finding.get("description", "")))[:200]
+        if baseline_lookup and _baseline is not None:
+            fp = _baseline.fingerprint(pattern_id, finding_file, evidence, baseline_root)
+            if fp in baseline_lookup:
+                baseline_suppressed += 1
+                continue
         try:
             f = core.Finding(
                 title=title[:120],
@@ -334,8 +359,8 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
                 category=finding.get("category", "security"),
                 file=finding_file,
                 line=finding_line,
-                evidence=str(finding.get("evidence", finding.get("description", "")))[:200],
-                pattern_id=str(finding.get("rule") or finding.get("pattern_id") or "SECURITY_SCAN")[:40],
+                evidence=evidence,
+                pattern_id=pattern_id,
                 description=str(finding.get("description", ""))[:200],
             )
             # R11-12: Herkunft ist sichtbar — auto-Findings sind von
@@ -375,6 +400,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
         "capped": capped,
         "rejected_verify": rejected_verify,
         "duplicate_title": duplicate_title,
+        "baseline_suppressed": baseline_suppressed,
         "candidates": len(findings_list),
     }
 

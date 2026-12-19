@@ -174,7 +174,7 @@ def _as_findings(value: Any) -> list[dict]:
 _FINDING_FIELDS = frozenset({
     "id", "title", "severity", "category", "file", "line", "column",
     "description", "evidence", "pattern_id", "suggested_fix", "status",
-    "notes", "created_at", "updated_at",
+    "notes", "created_at", "updated_at", "finding_class",
 })
 
 
@@ -185,7 +185,8 @@ class Finding:
                  category: str = "other", file: str = "", line: int = 0,
                  description: str = "", evidence: str = "",
                  pattern_id: str = "", suggested_fix: str = "",
-                 status: str = "open", column: int = 0):
+                 status: str = "open", column: int = 0,
+                 finding_class: str = ""):
         self.id = str(uuid.uuid4())[:8]
         self.title = title
         self.severity = severity
@@ -198,6 +199,9 @@ class Finding:
         self.description = description
         self.evidence = evidence
         self.pattern_id = pattern_id
+        # U3: optionales Klassen-/Mechanik-Tag (z.B. "deadline", "redaction"),
+        # gesetzt per triage; Report gruppiert und zaehlt danach.
+        self.finding_class = finding_class
         self.suggested_fix = suggested_fix
         self.status = status
         self.notes = ""
@@ -349,7 +353,8 @@ class BugHuntSession:
         """Finding aktualisieren. Returns True bei Erfolg."""
         for existing in self.findings:
             if existing["id"] == finding_id:
-                allowed = {"severity", "status", "notes", "suggested_fix", "title", "description"}
+                allowed = {"severity", "status", "notes", "suggested_fix", "title",
+                           "description", "finding_class"}
                 for k, v in updates.items():
                     if k in allowed:
                         existing[k] = v

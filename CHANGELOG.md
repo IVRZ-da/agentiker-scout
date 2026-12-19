@@ -1,5 +1,27 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.66] — 2026-12-19
+
+### Nachzug: S020 geschaerft, Hooks-Baseline, Finding-Klasse
+
+- **S020 Hardcoded Secrets** (`bughunt/data/patterns_data.json`): `scan_query` verlangt
+  jetzt mindestens 16 Zeichen mit Gross-, Kleinbuchstabe und Ziffer; Platzhalterwoerter
+  (`test`, `example`, `secret`, `passwort`, `token`, `geheim`, `scrypt`, ...) und
+  Sequenzen (`123456`, `abcdef`, `qwerty`, ...) sind ausgeschlossen. Gemessen an den
+  48 historischen S020-Evidence-Varianten (742 Funde, 100 % false_positive): 0 Treffer;
+  realistische Secrets (`sk_live_...`, gemischte 16+-Zeichen-Werte) matchen weiter.
+- **Hooks-Baseline** (`bughunt/bughunt_hooks.py`): `_auto_create_findings_from_security`
+  prueft die Cross-Session-Baseline vor dem Anlegen (Fingerprint aus rule/file/evidence);
+  Treffer, die in einer frueheren Session als `false_positive`/`wont_fix` triagiert
+  wurden, werden als `baseline_suppressed` gezaehlt statt neu angelegt.
+  `SCOUT_BUGHUNT_BASELINE=0` schaltet auch hier ab.
+- **Finding-Klasse** (`bughunt/core/model.py`, `bughunt/tools/session.py`,
+  `bughunt/core/tracking.py`): optionales Feld `finding_class` am Finding, setzbar per
+  `bughunt(op='triage', finding_class='...')` (String, max 80 Zeichen); Report
+  akzeptiert `group_by='finding_class'` (JSON + Markdown) und `metrics.classes` zaehlt
+  die Klassen. `bug_hunt_triage` hat 6/8 Parameter, Schema und Registry nachgezogen.
+- **Tests**: test_pattern_s020.py, test_hook_baseline.py, test_finding_class.py.
+
 ## [0.6.65] — 2026-12-19
 
 ### Bug-Hunt-Konvergenz: Baseline, Diff-Scope, Exclude, Preset-Flag, Report-Metriken

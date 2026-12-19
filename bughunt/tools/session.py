@@ -541,6 +541,9 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
             f"Ungültiger status: '{status}'. "
             f"Gültige Werte: {', '.join(core.FINDING_STATUSES)}"
         )
+    finding_class = args.get("finding_class")
+    if finding_class is not None and not isinstance(finding_class, str):
+        return base._err("finding_class muss ein String sein")
     updates = {}
     if severity:
         updates["severity"] = severity
@@ -548,8 +551,12 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
         updates["status"] = status
     if args.get("notes"):
         updates["notes"] = args["notes"]
+    if finding_class is not None:
+        updates["finding_class"] = finding_class.strip()[:80]
     if not updates:
-        return base._err("Mindestens eines von severity/status/notes ist erforderlich")
+        return base._err(
+            "Mindestens eines von severity/status/notes/finding_class ist erforderlich"
+        )
     updated = sum(1 for fid in finding_ids if session.update_finding(fid, updates))
     core.save_session(session)
     # R9-33: unbekannte IDs meldeten "ok" mit updated: 0 — der Agent hielt die
@@ -603,6 +610,11 @@ def _metric_parts(session, prior_tokens: set[str]) -> dict:
     residue = 0
     high = 0
     severity: dict[str, int] = {}
+    classes: dict[str, int] = {}
+    for f in findings:
+        klass = str(f.get("finding_class") or "").strip()
+        if klass:
+            classes[klass] = classes.get(klass, 0) + 1
     for f in manual:
         text = f"{f.get('title', '')} {f.get('description') or ''}"
         if _RESIDUE_RE.search(text) or any(
@@ -622,6 +634,7 @@ def _metric_parts(session, prior_tokens: set[str]) -> dict:
         "manual_high": high,
         "residue": residue,
         "residue_share": round(residue / len(manual), 3) if manual else 0.0,
+        "classes": classes,
     }
 
 
@@ -695,6 +708,7 @@ def _report_metrics(core, session) -> dict:
         },
         "manual": current_parts["manual"],
         "manual_severity": current_parts["manual_severity"],
+        "classes": current_parts["classes"],
         "residue": current_parts["residue"],
         "residue_share": share,
         "history": history,
@@ -724,7 +738,7 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
         return base._err(
             f"format={report_format!r} ungueltig — erlaubt: json, markdown")
     group_by = args.get("group_by", "severity")
-    valid_group_by = {"severity", "category", "file", "status"}
+    valid_group_by = {"severity", "category", "file", "status", "finding_class"}
     if group_by not in valid_group_by:
         return base._err(
             f"group_by={group_by!r} ungueltig — erlaubt: "

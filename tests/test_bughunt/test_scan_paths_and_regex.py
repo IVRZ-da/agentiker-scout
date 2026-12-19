@@ -164,7 +164,7 @@ class TestRegexScan:
 
 VULN_FIXTURES = {
     "app.py": (
-        'API_KEY = "sk-live-9f8e7d6c5b4a3210"\n'
+        'API_KEY = "Kq7mZp2wXr9tVb4nLc8sYh3j"\n'
         "import os, hashlib, sqlite3\n"
         "from flask import request\n"
         "def q(n):\n"
