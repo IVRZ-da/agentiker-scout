@@ -106,6 +106,12 @@ def check(patterns: list[dict]) -> list[dict]:
             violations.append({"pattern_id": pid, "rule": "R5",
                                "message": f"unbekannter scan_type '{scan_type}'"})
 
+        # T4: ``preset_default`` muss bool sein. False heisst: nur ueber
+        # explizite Auswahl / Preset "all" erreichbar (siehe bughunt_patterns).
+        if "preset_default" in pattern and not isinstance(pattern["preset_default"], bool):
+            violations.append({"pattern_id": pid, "rule": "R10",
+                               "message": "preset_default muss true oder false sein"})
+
         if scan_type == "grep" and not pattern.get("scan_query"):
             violations.append({"pattern_id": pid, "rule": "R6",
                                "message": "scan_type=grep ohne scan_query"})

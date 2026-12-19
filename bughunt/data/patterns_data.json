@@ -409,7 +409,8 @@
         "updated_at": "2026-06-28T07:32:42.146180+00:00",
         "frameworks": [
           "*"
-        ]
+        ],
+        "preset_default": false
       },
       {
         "pattern_id": "C003",
@@ -529,7 +530,8 @@
         "updated_at": "2026-06-28T07:32:42.146202+00:00",
         "frameworks": [
           "*"
-        ]
+        ],
+        "preset_default": false
       },
       {
         "pattern_id": "C008",
@@ -819,7 +821,8 @@
         "updated_at": "2026-06-28T07:32:42.146258+00:00",
         "frameworks": [
           "typescript"
-        ]
+        ],
+        "preset_default": false
       },
       {
         "pattern_id": "T003",

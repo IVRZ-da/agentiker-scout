@@ -1,5 +1,42 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.65] — 2026-12-19
+
+### Bug-Hunt-Konvergenz: Baseline, Diff-Scope, Exclude, Preset-Flag, Report-Metriken
+
+Hintergrund (unitos-planer, 26 Sessions): 4412 Auto-Findings mit 99,5 % false_positive,
+je Session bis 500 neu triagiert; die letzten 6 manuellen Runden bestanden zu 100 % aus
+Residuen der Vorrunde. T002/C002/C007 trugen darueber 0 Signal.
+
+- **bughunt/core/baseline.py** (neu) — Fingerprint `pattern_id + relpath + evidence` (ohne
+  Zeilennummer); Index abgeleitet aus den Session-Dateien (Cache unter
+  `<DATA_ROOT>/bughunt/baseline/index.json`, Rebuild bei mtime-Signatur, flock + atomarer
+  Write). Unterdrueckt Auto-Findings, die in einer frueheren Session desselben Projekts als
+  `false_positive`/`wont_fix` triagiert wurden; `fixed` bleibt sichtbar (Regression).
+  Abschalten: `SCOUT_BUGHUNT_BASELINE=0`.
+- **bughunt/tools/scan.py** — `_apply_scan_filters` laeuft vor `_add_auto_findings`/Cap:
+  Baseline, `filter.since` (Git-Diff-Scope), `filter.include_tests` (Fixture-Pfade sind per
+  Default uebersprungen; Scan-Wurzel im Fixture-Verzeichnis ausgenommen), `filter.exclude`
+  (Globs relativ zur Scan-Wurzel). Antwortfelder `baseline` (suppressed/by_pattern),
+  `diff_scope`, `filtered` (tests/exclude); Scan-Notizen nennen die Zaehler. Schema bleibt
+  bei 8 Parametern (R5): `timeout`+`max_files` -> `limits`, neu `filter{since,exclude,include_tests}`;
+  flache Alt-Argumente liest der Handler weiter.
+- **bughunt/core/diffscope.py** (neu) — `changed_lines(root, since)` via
+  `git diff --relative --unified=0 <since>` inklusive untracked Dateien; klarer Fehler bei
+  keinem Repo oder unbekanntem Ref (kein stiller Vollscan).
+- **bughunt/data/patterns_data.json + bughunt_patterns.py** — Pattern-Flag
+  `preset_default: false` fuer T002 (2661 Treffer, 0 Signal), C002 (920, 0), C007 (1027
+  ueber 6 Projekte, 1 offen). `resolve_preset` ueberspringt geflaggte Patterns; `all` und
+  explizite `patterns=[...]` liefern sie weiterhin.
+- **bughunt/tools/session.py** — `bug_hunt_report` (JSON) liefert `metrics`: FP-Quote der
+  Auto-Findings, Residuen-Quote der manuellen Findings (Regex + Kennungen frueherer
+  Findings), Severity-Verteilung, Historie der letzten 8 Sessions desselben Projekts und
+  `stop_hint` (klassenrunde/stop/weiter) nach den Stoppregeln.
+- **scripts/lint_patterns.py** — R10: `preset_default` muss bool sein.
+- **tests** — neu: test_baseline.py, test_diff_scope.py, test_scan_filters.py,
+  test_pattern_preset_default.py, test_report_metrics.py; test_scan_limits_w2.py und
+  test_scan_severity_cap.py nutzen `filter.include_tests=True` fuer ihre Fixture-Faelle.
+
 ## [0.6.64] — 2026-12-16
 
 ### R22-D1 — Suchausfall: leere Suche von "Firecrawl nicht erreichbar" trennen, einmal nachfassen

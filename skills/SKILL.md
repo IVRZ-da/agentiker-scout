@@ -841,7 +841,7 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
 - **Beim Umbau der Aufrufstellen die Test-Fakes mitziehen.** Sie ersetzen
   `scout.shared.registry` per `sys.modules` und kennen nur die damals gelesenen
   Attribute; jede neue Funktion aus dem Modul bricht sie mit `cannot import name`
-  (siehe `bug-hunt-ivory-green` Punkt 49).
+  (siehe `bug-hunt` Punkt 49).
 - **Ein Getter, der ein Symbol importiert, das es im Zielmodul nicht gibt, ist ein
   stiller No-Op.** `_get_analysis_session` las `_active_session`, das Modul exportiert
   `_analysis_session`; `_get_bughunt_session` las `get_active_session`, `bughunt_core`

@@ -30,8 +30,11 @@ def test_fixture_count_is_reported_without_auto_add(tmp_path):
     from scout.bughunt.tools.session import bug_hunt_start
 
     sid = _d(bug_hunt_start({"project": str(tmp_path)}))["session_id"]
+    # T3: Fixture-Pfade werden per Default uebersprungen — der Zaehler wird mit
+    # include_tests=True geprueft (Filter selbst: test_scan_filters.py).
     res = _d(bug_hunt_scan({"session_id": sid, "path": str(tmp_path),
-                            "patterns": ["S002"], "auto_add_findings": False}))
+                            "patterns": ["S002"], "auto_add_findings": False,
+                            "filter": {"include_tests": True}}))
 
     assert res["fixture_findings_count"] >= 1, res.get("fixture_findings_count")
     assert res["auto_findings"], "der Kandidat muss in der Antwort stehen"

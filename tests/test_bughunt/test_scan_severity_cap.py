@@ -34,8 +34,11 @@ def project(tmp_path):
 
 def test_summary_reports_the_severity_that_is_stored(project):
     sid = call(bug_hunt_start, {"project": str(project)})["session_id"]
+    # T3: Fixture-Pfade sind per Default uebersprungen; fuer den Deckel-Test
+    # werden sie mit include_tests=True wieder zugelassen.
     result = call(bug_hunt_scan, {
         "session_id": sid, "path": str(project), "patterns": ["S002"],
+        "filter": {"include_tests": True},
     })
 
     assert result["auto_findings_count"] == 1

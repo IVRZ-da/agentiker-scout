@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.64-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3953%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.65-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4000%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.64
+**Version:** 0.6.65
 
-**Tests:** 3953 tests
+**Tests:** 4000 tests
 
 **Tools (51):**
 
@@ -156,6 +156,15 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.65] — 2026-12-19
+
+### Bug-Hunt-Konvergenz: Baseline, Diff-Scope, Exclude, Preset-Flag, Report-Metriken
+
+Hintergrund (unitos-planer, 26 Sessions): 4412 Auto-Findings mit 99,5 % false_positive,
+je Session bis 500 neu triagiert; die letzten 6 manuellen Runden bestanden zu 100 % aus
+Residuen der Vorrunde. T002/C002/C007 trugen darueber 0 Signal.
+
+
 ## [0.6.64] — 2026-12-16
 
 ### R22-D1 — Suchausfall: leere Suche von "Firecrawl nicht erreichbar" trennen, einmal nachfassen
@@ -172,14 +181,6 @@ Versuch ab.
 ### Runde 21 — P3/INFO-Welle (R21-A1..A6, B2, B5-B9, C4-C6)
 
 Jeder Fix mit Regression in `tests/test_bughunt/test_r21_regressions.py`.
-
-
-## [0.6.62] — 2026-12-10
-
-### Runde 21 — die sechs P2 (R21-C1/C2/C3, B1/B3/B4)
-
-Kurzform: jeder Fix mit Messwert vor/nach, Regression in
-`tests/test_bughunt/test_r21_regressions.py`.
 
 
 <!-- END README_AUTO -->

@@ -35,10 +35,16 @@ def resolve_preset(preset_name: str) -> list[str]:
 
     pattern_ids: list[str] = []
     seen: set[str] = set()
+    # T4 preset_default: Patterns mit ``preset_default: false`` (0 Signal ueber
+    # viele Projekte, z.B. T002/C002/C007) sind nur ueber explizite Auswahl
+    # erreichbar. ``all`` ist der Vollkatalog und ignoriert das Flag.
+    include_flagged = (preset_name == "all")
 
     # 1. Kategorien auflösen
     for cat in preset.get("categories", []):
         for p in PATTERNS_BY_CATEGORY.get(cat, []):
+            if not include_flagged and getattr(p, "preset_default", True) is False:
+                continue
             if p.pattern_id not in seen:
                 pattern_ids.append(p.pattern_id)
                 seen.add(p.pattern_id)

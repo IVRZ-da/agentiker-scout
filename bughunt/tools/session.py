@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -576,6 +577,138 @@ def bug_hunt_triage(args: dict, **kwargs) -> str:
     return base._ok(payload)
 
 
+# ======================================================================
+# Report-Metriken (Konvergenz) — T5
+# ======================================================================
+
+#: Formulierungen, die einen Vorrundenbezug signalisieren (aus unitos-planer-
+#: Runden belegt: „Regression", „nur teilweise behoben", „Rest…").
+_RESIDUE_RE = re.compile(
+    r"regression|nur teilweise|teilweise behoben|h(?:ae|a|ä|e)lt nicht|"
+    r"unvollst|erneut|rest\b",
+    re.IGNORECASE,
+)
+#: Finding-Kennungen wie R32-C1, B30-5, A29-1, R32-B32-1.
+_ID_TOKEN_RE = re.compile(r"\b[A-Z]{1,2}\d{2}(?:-[A-Za-z0-9]+)+\b")
+_HIGH_SEV = frozenset({"P0", "P1", "P2"})
+_METRIC_HISTORY = 8
+
+
+def _metric_parts(session, prior_tokens: set[str]) -> dict:
+    """Zahlen einer Session (auto/manuell, FP-Quote, Residuen, hohe Severity)."""
+    findings = [f for f in (getattr(session, "findings", None) or []) if isinstance(f, dict)]
+    auto = [f for f in findings if f.get("pattern_id")]
+    manual = [f for f in findings if not f.get("pattern_id")]
+    fp = sum(1 for f in auto if f.get("status") == "false_positive")
+    residue = 0
+    high = 0
+    severity: dict[str, int] = {}
+    for f in manual:
+        text = f"{f.get('title', '')} {f.get('description') or ''}"
+        if _RESIDUE_RE.search(text) or any(
+            tok in prior_tokens for tok in _ID_TOKEN_RE.findall(text)
+        ):
+            residue += 1
+        sev = str(f.get("severity") or "?")
+        severity[sev] = severity.get(sev, 0) + 1
+        if sev in _HIGH_SEV and f.get("status") != "false_positive":
+            high += 1
+    return {
+        "auto": len(auto),
+        "auto_false_positive": fp,
+        "fp_share": round(fp / len(auto), 3) if auto else 0.0,
+        "manual": len(manual),
+        "manual_severity": severity,
+        "manual_high": high,
+        "residue": residue,
+        "residue_share": round(residue / len(manual), 3) if manual else 0.0,
+    }
+
+
+def _report_metrics(core, session) -> dict:
+    """Metriken fuer den JSON-Report: FP-Quote, Residuen-Quote, Serie, Stop-Hinweis.
+
+    Die Heuristik ist absichtlich einfach (Regex + Kennungen frueherer Findings
+    desselben Projekts, Fenster der letzten 8 Sessions). Sie ersetzt keine
+    Bewertung, sondern liefert die Zahlen der Stoppregeln (Skill bug-hunt,
+    references/konvergenz-stoppregeln.md).
+    """
+    project = str(getattr(session, "project", "") or "").rstrip("/")
+    current_sid = str(getattr(session, "session_id", "") or "")
+    current_parts = _metric_parts(session, set())
+    runs: list[dict] = []
+    history: list[dict] = []
+
+    lister = getattr(core, "list_sessions", None)
+    loader = getattr(core, "load_session", None)
+    same: list[dict] = []
+    if callable(lister):
+        try:
+            for s in lister():
+                if (isinstance(s, dict) and project
+                        and str(s.get("project") or "").rstrip("/") == project):
+                    same.append(s)
+        except Exception:  # noqa: BLE001 — Metriken duerfen den Report nicht kippen
+            same = []
+    same.sort(key=lambda s: (str(s.get("started_at") or ""), str(s.get("session_id") or "")))
+    prior_tokens: set[str] = set()
+    for summary in same[-_METRIC_HISTORY:]:
+        sid = str(summary.get("session_id") or "")
+        if sid == current_sid:
+            obj = session
+        else:
+            try:
+                obj = loader(sid) if callable(loader) else None
+            except Exception:  # noqa: BLE001
+                obj = None
+        if obj is None:
+            continue
+        parts = _metric_parts(obj, prior_tokens)
+        if sid == current_sid:
+            current_parts = parts
+        runs.append({"session_id": sid, "parts": parts})
+        history.append({
+            "session_id": sid,
+            "started_at": str(summary.get("started_at") or getattr(obj, "started_at", "") or ""),
+            "auto": parts["auto"],
+            "manual": parts["manual"],
+            "fp_share": parts["fp_share"],
+            "residue_share": parts["residue_share"],
+        })
+        for f in (getattr(obj, "findings", None) or []):
+            if isinstance(f, dict):
+                prior_tokens.update(_ID_TOKEN_RE.findall(str(f.get("title") or "")))
+
+    history.reverse()
+    share = current_parts["residue_share"]
+    if share > 0.5:
+        verdict = "klassenrunde"
+    elif len(runs) >= 2 and all(r["parts"]["manual_high"] == 0 for r in runs[-2:]):
+        verdict = "stop"
+    else:
+        verdict = "weiter"
+    return {
+        "auto": {
+            "total": current_parts["auto"],
+            "false_positive": current_parts["auto_false_positive"],
+            "fp_share": current_parts["fp_share"],
+        },
+        "manual": current_parts["manual"],
+        "manual_severity": current_parts["manual_severity"],
+        "residue": current_parts["residue"],
+        "residue_share": share,
+        "history": history,
+        "stop_hint": {
+            "verdict": verdict,
+            "note": (
+                "Heuristik: >50 % manuelle Findings mit Vorrundenbezug -> klassenrunde; "
+                "zwei Runden in Folge ohne P0/P1/P2 -> stop; sonst weiter. "
+                "Kennungen/Formulierungen werden per Regex erkannt."
+            ),
+        },
+    }
+
+
 def bug_hunt_report(args: dict, **kwargs) -> str:
     """Generate a structured bug-hunt report."""
     core = base._get_core()
@@ -622,6 +755,7 @@ def bug_hunt_report(args: dict, **kwargs) -> str:
         "open_findings": open_total,
         "closed_findings": len(session.findings) - open_total,
         "counts_by_severity": session.findings_count(only_open=True),
+        "metrics": _report_metrics(core, session),
         "findings": session.findings, "format": "json",
         "group_by": group_by,
         "groups": groups,

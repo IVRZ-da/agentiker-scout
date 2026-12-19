@@ -164,7 +164,10 @@ def test_auto_finding_in_tests_is_not_p0(sessions_dir, monkeypatch):
     monkeypatch.setattr("scout.bughunt.bughunt_scanrunner.batch_grep_scans", fake_batch)
 
     out = json.loads(scan_tools.bug_hunt_scan(
-        {"session_id": sid, "patterns": ["security"]}))
+        {"session_id": sid, "patterns": ["security"],
+         # T3: Fixture-Pfade sind per Default uebersprungen; der Deckel-Test
+         # braucht sie ausdruecklich.
+         "filter": {"include_tests": True}}))
     finding = persistence.load_session(sid).findings[0]
 
     assert finding["severity"] == "P3", out

@@ -531,6 +531,140 @@ def _build_scan_result(session_id: str, pattern_ids: list, resolved: list,
     return result
 
 
+def _apply_scan_filters(scan_result: dict, session, core, scan_path: str,
+                        filters: dict | None = None) -> dict:
+    """Filtert Auto-Findings-Kandidaten VOR Cap und Speichern.
+
+    T1: Cross-Session-Baseline — Kandidaten, deren Fingerprint in einer
+    frueheren Session desselben Projekts als false_positive/wont_fix
+    triagiert wurde, werden uebersprungen. Der Filter laeuft VOR
+    ``_add_auto_findings``, damit Altlasten nicht den 500er-Cap verbrauchen.
+    T2: Git-Diff-Scope (``filter.since``) — ``diff_map`` wird in bug_hunt_scan
+    VOR dem Lauf gebaut und hier je Kandidat (Datei + Zeile) geprueft.
+    T3: Fixture-Default-Skip (``filter.include_tests``) und ``filter.exclude``
+    (Globs relativ zum Scan-Pfad).
+    """
+    filters = filters or {}
+    stats: dict = {
+        "baseline_suppressed": 0,
+        "baseline_by_pattern": {},
+        "diff_dropped": 0,
+        "diff_files": 0,
+        "tests_dropped": 0,
+        "exclude_dropped": 0,
+    }
+    original = scan_result.get("auto_findings")
+    if not isinstance(original, list):
+        scan_result["filter_stats"] = stats
+        return stats
+
+    try:
+        from ..core import baseline as _baseline
+    except ImportError:  # pragma: no cover — defekte Installation
+        _baseline = None
+    try:
+        from ..core import diffscope as _diffscope
+    except ImportError:  # pragma: no cover — defekte Installation
+        _diffscope = None
+
+    diff_map = filters.get("diff_map")
+    exclude_globs = [g for g in (filters.get("exclude") or []) if isinstance(g, str) and g.strip()]
+    # Liegt die Scan-Wurzel selbst in einem Fixture-Verzeichnis, hat der
+    # Aufrufer Tests ausdruecklich als Ziel gewaehlt -> nicht ueberspringen.
+    root_in_fixture = bool(scan_path) and _is_fixture_file(os.path.join(scan_path, "probe.py"))
+    skip_tests = (not filters.get("include_tests")) and not root_in_fixture
+    try:
+        from scout.shared.grep_batch import _glob_match
+    except ImportError:  # pragma: no cover — defekte Installation
+        _glob_match = None
+
+    def _excluded(file: str) -> bool:
+        if not exclude_globs or _glob_match is None:
+            return False
+        abs_file = file if os.path.isabs(file) else os.path.join(scan_path, file)
+        return any(_glob_match(abs_file, scan_path, g) for g in exclude_globs)
+
+    lookup: dict = {}
+    root = ""
+    if _baseline is not None and original and _baseline.enabled():
+        project = getattr(session, "project", "") or scan_path
+        try:
+            lookup = _baseline.load_lookup(core, project)
+            root = _baseline.baseline_root(project, scan_path)
+        except Exception as exc:  # noqa: BLE001 — Filter darf Scan nicht kippen
+            logger.warning("Baseline nicht verfuegbar: %s", exc)
+            lookup = {}
+
+    kept: list = []
+    by_pattern: dict[str, int] = {}
+    suppressed = 0
+    diff_dropped = 0
+    tests_dropped = 0
+    exclude_dropped = 0
+    for candidate in original:
+        if not isinstance(candidate, dict):
+            kept.append(candidate)
+            continue
+        if skip_tests and _is_fixture_file(candidate.get("file", "")):
+            tests_dropped += 1
+            continue
+        if exclude_globs and _excluded(candidate.get("file", "")):
+            exclude_dropped += 1
+            continue
+        if diff_map is not None and _diffscope is not None and _baseline is not None:
+            rel = _baseline.rel_path(candidate.get("file", ""), scan_path)
+            if not _diffscope.in_scope(diff_map.get(rel), candidate.get("line", 0)):
+                diff_dropped += 1
+                continue
+        if lookup and _baseline is not None:
+            fp = _baseline.fingerprint(
+                candidate.get("pattern_id", ""),
+                candidate.get("file", ""),
+                candidate.get("evidence", ""),
+                root,
+            )
+            if fp in lookup:
+                suppressed += 1
+                pid = str(candidate.get("pattern_id") or "?")
+                by_pattern[pid] = by_pattern.get(pid, 0) + 1
+                continue
+        kept.append(candidate)
+
+    stats["baseline_suppressed"] = suppressed
+    stats["baseline_by_pattern"] = by_pattern
+    stats["diff_dropped"] = diff_dropped
+    stats["tests_dropped"] = tests_dropped
+    stats["exclude_dropped"] = exclude_dropped
+    if diff_map is not None:
+        stats["diff_files"] = len(diff_map)
+    scan_result["filter_stats"] = stats
+    scan_result["auto_findings"] = kept
+    scan_result["auto_count"] = len(kept)
+    # Fixture-Zaehler beschreibt den Bestand NACH dem Filter (die Antwort
+    # nennt keinen Treffer, der verworfen wurde).
+    scan_result["fixture_findings_count"] = sum(
+        1 for c in kept if isinstance(c, dict) and _is_fixture_file(c.get("file", ""))
+    )
+    if suppressed:
+        scan_result.setdefault("scan_notes", []).append(
+            f"↩️ Baseline: {suppressed} bereits triagierte Altbefunde uebersprungen"
+        )
+    if diff_dropped:
+        scan_result.setdefault("scan_notes", []).append(
+            f"🎯 Diff-Scope: {diff_dropped} Treffer ausserhalb des geaenderten Codes verworfen"
+        )
+    if tests_dropped:
+        scan_result.setdefault("scan_notes", []).append(
+            f"🧪 Fixture-Pfade: {tests_dropped} Treffer uebersprungen "
+            "(filter.include_tests=true schaltet sie zu)"
+        )
+    if exclude_dropped:
+        scan_result.setdefault("scan_notes", []).append(
+            f"🚫 filter.exclude: {exclude_dropped} Treffer uebersprungen"
+        )
+    return stats
+
+
 def bug_hunt_scan(args: dict, **kwargs) -> str:
     """Run automated scans using pattern library.
 
@@ -584,14 +718,33 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # Deadline). Vorher lief die Erkennung vor jeder Pruefung: ein Tippfehler in
     # ``patterns`` kostete auf ``/tmp`` 149 s trotz ``timeout=1``, und
     # ``max_files`` griff ebenfalls erst danach.
+    raw_limits = args.get("limits")
+    if raw_limits in (None, ""):
+        raw_limits = {}
+    elif not isinstance(raw_limits, dict):
+        return base._err("limits muss ein Objekt sein")
+    raw_filter = args.get("filter")
+    if raw_filter in (None, ""):
+        raw_filter = {}
+    elif not isinstance(raw_filter, dict):
+        return base._err("filter muss ein Objekt sein")
+
+    def _pick(flat_key: str, grouped: dict, group_key: str | None = None):
+        """Gruppenwert (limits/filter) gewinnt; flacher Alt-Aufruf bleibt lesbar."""
+        grouped_val = grouped.get(group_key or flat_key)
+        if grouped_val is not None:
+            return grouped_val
+        return args.get(flat_key)
+
+    raw_timeout = _pick("timeout", raw_limits)
     try:
-        timeout = int(args.get("timeout") or _DEFAULT_SCAN_TIMEOUT)
+        timeout = int(raw_timeout or _DEFAULT_SCAN_TIMEOUT)
     except (TypeError, ValueError):
         return base._err("timeout muss eine ganze Zahl sein")
     # R15-08: das Schema deckelt nur im Dispatcher; ein direkter Aufruf mit
     # timeout=1e9 liess subprocess mit OverflowError sterben.
     timeout = max(1, min(300, timeout))
-    raw_max_files = args.get("max_files")
+    raw_max_files = _pick("max_files", raw_limits)
     try:
         # R15-22: 0 und -1 sind "gesetzt", nicht "fehlt" — `or` machte aus 0
         # still den Default, weshalb nur -1 als Wertfehler auffiel.
@@ -602,6 +755,34 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R15-22: max_files=-1 ergab die unsinnige Meldung ">-1 Dateien".
     if max_files < 1:
         return base._err("max_files muss mindestens 1 sein")
+
+    since = _pick("since", raw_filter)
+    if since in (None, ""):
+        since = None
+    elif not isinstance(since, str):
+        return base._err("filter.since muss Text sein")
+    else:
+        since = since.strip() or None
+
+    exclude_raw = _pick("exclude", raw_filter)
+    if exclude_raw in (None, ""):
+        exclude_raw = []
+    if not isinstance(exclude_raw, (list, tuple)):
+        return base._err("filter.exclude muss eine Liste von Texten sein")
+    exclude_globs: list[str] = []
+    for item in exclude_raw:
+        if not isinstance(item, str):
+            return base._err("filter.exclude muss eine Liste von Texten sein")
+        if item.strip():
+            exclude_globs.append(item.strip())
+
+    include_tests = raw_filter.get("include_tests")
+    if include_tests is None:
+        include_tests = args.get("include_tests")
+    if include_tests is None:
+        include_tests = False
+    if not isinstance(include_tests, bool):
+        return base._err("filter.include_tests muss true oder false sein")
 
     # R14-17: ein Scan auf '~' oder '/' lief ueber den ganzen Baum — 60 s ohne
     # Zwischenmeldung und ohne Ergebnis. Die Obergrenze wird VOR dem Lauf
@@ -631,6 +812,19 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
             f"Scan-Pfad ist zu gross (>{max_files} Dateien, gezaehlt {counted}). "
             "Bitte ein Unterverzeichnis scannen oder max_files erhoehen."
         )
+
+    diff_map = None
+    if since:
+        try:
+            from ..core import diffscope as _diffscope
+        except ImportError:  # pragma: no cover — defekte Installation
+            _diffscope = None
+        if _diffscope is None:
+            return base._err("filter.since: Diff-Scope nicht verfuegbar")
+        try:
+            diff_map = _diffscope.changed_lines(scan_path, since)
+        except _diffscope.DiffScopeError as exc:
+            return base._err(f"filter.since unbrauchbar: {exc}")
 
     # Scan-Runner für grep-basierte Patterns
     try:
@@ -675,6 +869,11 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
     # R16-02: Severity + Grund EINMAL je Kandidat (Antwort und Session lesen
     # dasselbe); danach speichert _add_auto_findings nur noch.
     _finalize_candidates(scan_result)
+    filter_stats = _apply_scan_filters(
+        scan_result, session, core, scan_path,
+        {"since": since, "diff_map": diff_map, "exclude": exclude_globs,
+         "include_tests": include_tests},
+    )
     added_findings = []
     duplicates = 0
     if auto_add:
@@ -695,6 +894,20 @@ def bug_hunt_scan(args: dict, **kwargs) -> str:
         scan_result, summary, fw_profile, fw_list, duplicates,
         auto_add=auto_add,
     )
+    result["baseline"] = {
+        "suppressed": filter_stats.get("baseline_suppressed", 0),
+        "by_pattern": filter_stats.get("baseline_by_pattern", {}),
+    }
+    if since:
+        result["diff_scope"] = {
+            "since": since,
+            "files": filter_stats.get("diff_files", 0),
+            "dropped": filter_stats.get("diff_dropped", 0),
+        }
+    result["filtered"] = {
+        "tests": filter_stats.get("tests_dropped", 0),
+        "exclude": filter_stats.get("exclude_dropped", 0),
+    }
     # R19-D4: die Dateizahl wurde nie geprueft (Zaehl-Deadline) — das gehoert
     # in die Antwort, nicht ins stille Nichts.
     # R20-B8: der Schluessel existierte nur im Fehlerfall (immer False).

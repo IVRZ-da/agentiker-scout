@@ -62,7 +62,8 @@
               "P0",
               "P1",
               "P2",
-              "P3",              "P4",
+              "P3",
+              "P4",
               "INFO"
             ],
             "description": "Severity.",
@@ -130,7 +131,8 @@
               "P0",
               "P1",
               "P2",
-              "P3",              "P4",
+              "P3",
+              "P4",
               "INFO"
             ]
           },
@@ -223,7 +225,7 @@
     "handler_name": "bug_hunt_scan",
     "schema": {
       "name": "bug_hunt_scan",
-      "description": "Run the automated pattern scan against a project and create findings from matches. Returns patterns executed, matches found and findings created, per pattern. Use it after bughunt(op='start') to cover the known-risk catalogue in one call instead of reading every file. Next: bughunt(op='list') to inspect hits, bughunt(op='triage') to sort signal from noise.",
+      "description": "Run the automated pattern scan against a project and create findings from matches. Returns per-pattern counts and created findings; filtered candidates (baseline, diff scope, tests) are reported separately. Use it after bughunt(op='start'). Next: bughunt(op='list') to inspect hits, then bughunt(op='triage') to sort signal from noise.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -237,27 +239,6 @@
               "type": "string"
             },
             "description": "Pattern IDs or categories."
-          },
-          "path": {
-            "type": "string",
-            "description": "Custom scan path."
-          },
-          "timeout": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 300,
-            "description": "Seconds (default 30)."
-          },
-          "max_files": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100000,
-            "description": "Max files (default 5000)."
-          },
-          "auto_add_findings": {
-            "type": "boolean",
-            "description": "Auto-add findings to session.",
-            "default": true
           },
           "preset": {
             "type": "string",
@@ -273,12 +254,60 @@
             ],
             "description": "Pattern-Preset statt expliziter Liste; 'patterns' bleibt alternativ."
           },
+          "path": {
+            "type": "string",
+            "description": "Custom scan path."
+          },
           "frameworks": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Nur Patterns fuer diese Frameworks (Auto-Detection, wenn leer)."
+          },
+          "auto_add_findings": {
+            "type": "boolean",
+            "description": "Auto-add findings to session.",
+            "default": true
+          },
+          "limits": {
+            "type": "object",
+            "description": "Resource caps for the walk (timeout, max_files).",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 300,
+                "description": "Seconds (default 30)."
+              },
+              "max_files": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "Max files (default 5000)."
+              }
+            }
+          },
+          "filter": {
+            "type": "object",
+            "description": "Scope filters: since (git ref), exclude (globs), include_tests (default false).",
+            "properties": {
+              "since": {
+                "type": "string",
+                "description": "Git ref: scan only lines changed since it."
+              },
+              "exclude": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Glob patterns to skip, relative to the scan root."
+              },
+              "include_tests": {
+                "type": "boolean",
+                "description": "Also scan tests/fixtures (default false)."
+              }
+            }
           }
         },
         "required": [
@@ -314,7 +343,8 @@
               "P0",
               "P1",
               "P2",
-              "P3",              "P4",
+              "P3",
+              "P4",
               "INFO"
             ],
             "description": "New severity for the selected findings (omit to keep)."
@@ -596,7 +626,8 @@
                   "P0",
                   "P1",
                   "P2",
-                  "P3",                  "P4",
+                  "P3",
+                  "P4",
                   "INFO"
                 ],
                 "description": "Default severity."
