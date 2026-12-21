@@ -1,5 +1,18 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.68] — 2026-12-21
+
+### Konsolidierung A: Skill-Frontmatter und Dispatcher-Beispiele
+
+- `skills/SKILL.md`: Frontmatter nach Hermes-Spec erweitert (`license`,
+  `metadata.hermes.{tags,related_skills}` statt Top-Level-Tags), Version auf
+  0.6.68. Kopf-Hinweis: drei Namespace-Dispatcher (`analysis`, `bughunt`,
+  `research`) mit `op=`, alte Namen nur noch als `op`-Wert.
+- Alle Legacy-Aufrufbeispiele im Skill auf Dispatcher-Form umgeschrieben
+  (`bug_hunt_scan(...)` → `bughunt(op="scan", …)`, `analysis_inspect(depth=3)` →
+  `analysis(op="inspect", depth=3)`, `research_start(...)` →
+  `research(op="start", …)`, `code_security_scan` → `code_review(op="security_scan")`).
+
 ## [0.6.67] — 2026-12-21
 
 ### Konsolidierung A: System-Prompt-Sektion, Abgabe-Mapping/Baseline

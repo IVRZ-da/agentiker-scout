@@ -77,9 +77,9 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.67-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4019%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.68-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4019%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.67
+**Version:** 0.6.68
 
 **Tests:** 4019 tests
 
@@ -156,6 +156,19 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.68] — 2026-12-21
+
+### Konsolidierung A: Skill-Frontmatter und Dispatcher-Beispiele
+
+- `skills/SKILL.md`: Frontmatter nach Hermes-Spec erweitert (`license`,
+  `metadata.hermes.{tags,related_skills}` statt Top-Level-Tags), Version auf
+  0.6.68. Kopf-Hinweis: drei Namespace-Dispatcher (`analysis`, `bughunt`,
+  `research`) mit `op=`, alte Namen nur noch als `op`-Wert.
+- Alle Legacy-Aufrufbeispiele im Skill auf Dispatcher-Form umgeschrieben
+  (`bug_hunt_scan(...)` → `bughunt(op="scan", …)`, `analysis_inspect(depth=3)` →
+  `analysis(op="inspect", depth=3)`, `research_start(...)` →
+  `research(op="start", …)`, `code_security_scan` → `code_review(op="security_scan")`).
+
 ## [0.6.67] — 2026-12-21
 
 ### Konsolidierung A: System-Prompt-Sektion, Abgabe-Mapping/Baseline
@@ -175,15 +188,6 @@ bug_hunt_pattern(action="list_categories")
 ## [0.6.66] — 2026-12-19
 
 ### Nachzug: S020 geschaerft, Hooks-Baseline, Finding-Klasse
-
-
-## [0.6.65] — 2026-12-19
-
-### Bug-Hunt-Konvergenz: Baseline, Diff-Scope, Exclude, Preset-Flag, Report-Metriken
-
-Hintergrund (unitos-planer, 26 Sessions): 4412 Auto-Findings mit 99,5 % false_positive,
-je Session bis 500 neu triagiert; die letzten 6 manuellen Runden bestanden zu 100 % aus
-Residuen der Vorrunde. T002/C002/C007 trugen darueber 0 Signal.
 
 
 <!-- END README_AUTO -->

@@ -1,11 +1,22 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.64
+version: 0.6.67
 author: agentiker
-tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
-related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
+license: MIT
+metadata:
+  hermes:
+    tags: [analysis, bughunt, research, patterns, code-analysis, security, web-research]
+    related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
 ---
+
+> **Aufrufweg (seit 0.6.5):** Es gibt keine Einzel-Tools mehr, sondern **drei
+> Namespace-Dispatcher** — `analysis`, `bughunt`, `research` — jeweils mit `op=`.
+> Beispiele unten in der neuen Form: `bughunt(op="scan", path=…)`,
+> `analysis(op="inspect", path=…, depth=3)`, `research(op="start", query=…)`.
+> Wo dieser Skill noch alte Namen (`bug_hunt_scan`, `analysis_inspect`, …) im
+> Fliesstext nennt, ist der **`op`-Wert** gemeint (Kurzname ohne Domain-Praefix).
+> `SCOUT_NAMESPACES=0` stellt die Einzel-Tools wieder her.
 
 # Scout Plugin
 
@@ -88,14 +99,14 @@ scout/                          # Plugin-Root
 ## Pattern Pipeline
 
 ```
-bug_hunt_close() → _auto_deduce_patterns() → shared/patterns.save_pattern()
+bughunt(op="close") → _auto_deduce_patterns() → shared/patterns.save_pattern()
                                                       │
-analysis_security/deadcode → shared/patterns.run() ◄──┘
+analysis(op="security"/"deadcode") → shared/patterns.run() ◄──┘
                                                       │
-analysis_pattern_discover → scannt → vergleicht ◄─────┘
+analysis(op="pattern_discover") → scannt → vergleicht ◄─────┘
                                                       │
-research_start(pattern=...) → patterns_research.get() ←┘
-research_save → findings → _auto_deduce_patterns() ────┘
+research(op="start", pattern=...) → patterns_research.get() ←┘
+research(op="save") → findings → _auto_deduce_patterns() ────┘
 ```
 
 ## Tools (3 Dispatcher, 50 Ops)
@@ -219,7 +230,7 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   (subprocess-Argumentlisten, ast-grep-Flags, Pfad-Traversal beim *Schreiben*,
   ReDoS, Cache-Persistenz, verschluckte Exceptions) deckt der Katalog nicht ab; sie
   kommt aus paralleler Tiefenanalyse und ist dort hinzusteuern.
-- **`bug_hunt_scan(path=…)` zeigt auf das Projekt, wie es ist.** Fremdcode und
+- **`bughunt(op="scan", path=…)` zeigt auf das Projekt, wie es ist.** Fremdcode und
   Build-Ausgaben sind seit 0.6.1 ausgeschlossen (`shared/scan_paths.py`:
   `node_modules`, `dist`, `.venv`, `.git`, Lockfiles, `*.min.js`); der Scan über
   die Projektwurzel ist damit in Ordnung. Eigene Ausschlüsse ergänzen:
@@ -232,7 +243,7 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   Beweis: Semgrep (`p/typescript p/nodejs p/secrets p/owasp-top-ten`) und eigene
   Tiefenanalyse parallel fahren.
 - **Auto-Treffer vor dem Report gegen den Fremdcode prüfen** und Falschtreffer
-  per `bug_hunt_triage(status="false_positive", notes=<Stelle im Fremdcode, die
+  per `bughunt(op="triage", status="false_positive", notes=<Stelle im Fremdcode, die
   den Treffer entkräftet>)` schließen. Ein P0, den das SDK selbst abfängt
   (z. B. validierte `redirect_uri`), kostet sonst das Vertrauen in den ganzen
   Report.
@@ -338,7 +349,7 @@ zwei Severity-Buckets ohne eigene Regel entfallen)
   `true`") trägt den Report; ein nur gelesenes nicht.
 - **`op=verify` setzt den Status selbst** (auf `verified`, nur aus open/triaged/in_progress; `fixed`/`false_positive`/`wont_fix` bleiben unangetastet, die Antwort nennt `verify_applied`) und
   liefert `finding_status`, `verified_findings`, `remaining_open`. Fuer
-  Massenpruefungen trotzdem EIN `bug_hunt_triage(finding_ids=[…], status="verified",
+  Massenpruefungen trotzdem EIN `bughunt(op="triage", finding_ids=[…], status="verified",
   notes="…")` statt 17 Einzelaufrufe. **Der Finding-Status heisst `finding_status`,
   nicht `status`:** `status` ist im Antwort-Envelope bereits `ok`, und ein Handler,
   der ihn mit dem Finding-Status ueberschreibt, bricht jeden Aufrufer, der auf
@@ -573,14 +584,14 @@ Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round
 | Duplikate finden | `code_duplicates` | `grep` + manuell | AST-Vergleich |
 | TODO/FIXME finden | `code_todo_finder` | `grep -rn "TODO"` | Git-basiert, strukturiert |
 | Grosse Refactorings | `code_refactor` / `code_batch_refactor` | `sed` / `patch` | AST-bewusst, Dry-Run |
-| Plugin/Projekt analysieren | `analysis_inspect(depth=3)` | `search_files` + `read_file` | All-in-one: Symbole + Struktur + Diagnostics |
-| Architektur-Checks | `analysis_architecture` | `grep` + `tree` | Abhängigkeitsgraph + Zyklen |
-| Dead Code erkennen | `analysis_deadcode` | `grep` nach Imports | AST-gestützt, Cross-File |
-| Performance-Hotspots | `analysis_performance` | Manuelle Analyse | Complexity + Hot Paths |
-| Security-Scan | `analysis_security` oder `code_security_scan` | `grep` nach Secrets | Pattern-basiert, 30+ Rules |
-| Bug-Hunt automatisieren | `bug_hunt_scan` mit Pattern-IDs | `grep`+`regex` + manuelle Findings | 67 Built-in Patterns, auto-categorize |
-| Bug-Hunt Session verwalten | `bug_hunt_start/finding/list/triage` | Todo-Liste | Strukturiert, persistiert, exportierbar |
-| Web-Recherche | `research_auto(query)` oder `mcp_firecrawl_firecrawl_search` | `web_search` | Tiefe Recherche, auto-synthetisiert |
+| Plugin/Projekt analysieren | `analysis(op="inspect", depth=3)` | `search_files` + `read_file` | All-in-one: Symbole + Struktur + Diagnostics |
+| Architektur-Checks | `analysis(op="architecture")` | `grep` + `tree` | Abhängigkeitsgraph + Zyklen |
+| Dead Code erkennen | `analysis(op="deadcode")` | `grep` nach Imports | AST-gestützt, Cross-File |
+| Performance-Hotspots | `analysis(op="performance")` | Manuelle Analyse | Complexity + Hot Paths |
+| Security-Scan | `analysis(op="security")` oder `code_review(op="security_scan")` | `grep` nach Secrets | Pattern-basiert, 30+ Rules |
+| Bug-Hunt automatisieren | `bughunt(op="scan", patterns=[…])` | `grep`+`regex` + manuelle Findings | 67 Built-in Patterns, auto-categorize |
+| Bug-Hunt Session verwalten | `bughunt(op="start|finding|list|triage")` | Todo-Liste | Strukturiert, persistiert, exportierbar |
+| Web-Recherche | `research(op="auto", query=y)` oder `mcp__firecrawl__firecrawl_search` | `web_search` | Tiefe Recherche, auto-synthetisiert |
 
 ### Eine Registrierungs-Wahrheit (seit 0.6.0)
 
@@ -665,7 +676,7 @@ Pruefprozedur, Falltabelle und die Revert-Technik:
 
 **Ein Dispatcher-Fehler ist im Handler-Test gruen.** `preset` war ueber den Dispatcher
 unerreichbar (`required: ["patterns"]`), waehrend der Handler Presets längst aufloeste —
-ein Test, der `bug_hunt_scan({...})` direkt ruft, ist vor und nach dem Fix gruen und
+ein Test, der `bughunt(op="scan", …)` (Handler direkt) ruft, ist vor und nach dem Fix gruen und
 beweist nichts. Solche Vertragsfehler auf der Ebene testen, auf der sie sitzen:
 `build_dispatcher("bughunt", tools, resolve)` bauen und dessen Handler aufrufen
 (`from scout import _resolve_handler`; `collect()` liefert `.handler = None`, aufgeloest
@@ -1094,13 +1105,13 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
 
 ### Recherche: plan vs. auto (seit 0.6.0)
 
-- `research_start(query, mode="plan")` — Standard. Liefert Plan + Arbeitsschritte,
+- `research(op="start", query=…, mode="plan")` — Standard. Liefert Plan + Arbeitsschritte,
   das Modell fuehrt sie aus.
-- `research_start(query, mode="auto")` — laeuft hier durch: Suche, paralleles Lesen
+- `research(op="start", query=…, mode="auto")` — laeuft hier durch: Suche, paralleles Lesen
   (6 Threads), Fundstellen-Extraktion, optional eine Nachfassrunde bei `depth>=4`.
   Ergebnis sind **Fundstellen mit Quellenbezug**, keine fertige Prosa — die Synthese
   bleibt beim Modell.
-- `schedule="24h"` merkt einen wiederkehrenden Auftrag; `research_status(show_orphans=true)`
+- `schedule="24h"` merkt einen wiederkehrenden Auftrag; `research(op="status", show_orphans=true)`
   meldet faellige Auftraege als `schedules_due`. Kein Cron im Plugin.
 - Bei nicht erreichbarem Firecrawl: ehrlicher Fehler, kein leeres "fertig".
   Konfiguration ueber `SCOUT_FIRECRAWL_URL` (Default http://127.0.0.1:3002)
@@ -1108,9 +1119,9 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
 
 | Schnelle Web-Suche | `mcp_firecrawl_firecrawl_search` | `web_search` | Firecrawl ist FIRST laut SOUL.md |
 | DB Health-Check | `mcp_postgres_mcp_analyze_db_health` | Manuelle Queries | Indizes, Connections, Vacuums in einem |
-| UI Gap Analysis | `analysis_ui_gap` | Manuelles Form-Vergleichen | Backend vs Frontend automatisch |
-| Code Review zwischen Branches | `analysis_review` oder `code_review_assistant` | Manuelles Diff-Checken | Security + Complexity + Dead Code |
-| Framework erkennen | `analysis_framework` | `package.json` + `go.mod` lesen | Automatischer Tech-Stack |
+| UI Gap Analysis | `analysis(op="ui_gap")` | Manuelles Form-Vergleichen | Backend vs Frontend automatisch |
+| Code Review zwischen Branches | `analysis(op="review")` oder `code_review(op="review_assistant")` | Manuelles Diff-Checken | Security + Complexity + Dead Code |
+| Framework erkennen | `analysis(op="framework")` | `package.json` + `go.mod` lesen | Automatischer Tech-Stack |
 | Nach Session-Details suchen | `session_search(query=...)` | `grep` über die Session-Dateien | FTS5, schnell, strukturiert |
 
 ### 🔴 Wann NIEMALS grep im Terminal
