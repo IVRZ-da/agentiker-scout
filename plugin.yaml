@@ -1,6 +1,6 @@
 name: agentiker-scout
-version: "0.6.69"
-description: "Unified analysis, bug-hunt, and web-research plugin. 67 bug patterns, 50 ops in 3 namespace dispatchers (analysis, bughunt, research)."
+version: "0.6.70"
+description: "Bug-hunt and web-research plugin. 67 bug patterns, 31 ops in 2 namespace dispatchers (bughunt, research); code analysis lives in agentiker-code-intel."
 author: agentiker
 license: MIT
 requires_hermes: ">=0.23.1"
@@ -11,7 +11,6 @@ python_dependencies:
 
 manifest_version: 2
 provides_tools:
-  - analysis
   - bughunt
   - research
 provides_hooks:

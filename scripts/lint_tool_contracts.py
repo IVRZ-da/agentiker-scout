@@ -34,7 +34,6 @@ from pathlib import Path
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 REGISTRY_FILE = PLUGIN_DIR / "scout_tool_registry.json"
-ANALYSIS_SCHEMAS = PLUGIN_DIR / "analysis" / "tools" / "schemas_data.json"
 
 MIN_DESCRIPTION = 120
 MAX_PARAMS = 8
@@ -50,7 +49,6 @@ ARG_FREE_OK = {
     "research_cleanup",
     "research_export_all",
     "research_export",
-    "analysis_trend",
 }
 
 # Tools, die eine Liste/einen Report liefern -> response_format lohnt (R7).
@@ -65,16 +63,6 @@ RESPONSE_FORMAT_TOOLS = {
     "research_stats",
     "research_export",
     "research_compare",
-    "analysis_inspect",
-    "analysis_architecture",
-    "analysis_deadcode",
-    "analysis_performance",
-    "analysis_security",
-    "analysis_review",
-    "analysis_duplicates",
-    "analysis_ui_gap",
-    "analysis_graph_query",
-    "analysis_diff_analysis",
 }
 
 RETURN_HINTS = (

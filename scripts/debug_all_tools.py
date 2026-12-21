@@ -107,42 +107,6 @@ def main():
     print(f"Target: {TARGET}")
     print(f"Tools:  {len(TOOLS)}\n")
 
-    if not only or only == "analysis":
-        print("=== analysis ===")
-        rep1 = call("analysis_inspect", {"path": TARGET, "depth": 1, "persist": False})
-        rep2 = call("analysis_inspect", {"path": TARGET + "/VERSION", "depth": 1, "persist": False})
-        call("analysis_architecture", {"path": TARGET, "format": "text", "depth": 1})
-        call("analysis_deadcode", {"path": TARGET, "kinds": ["imports"], "max_files": 40, "persist": False})
-        call("analysis_performance", {"path": TARGET, "persist": False})
-        call("analysis_security", {"path": TARGET, "persist": False})
-        call("analysis_ask", {"question": "Wie wird ein Tool registriert?", "path": TARGET})
-        call("analysis_framework", {"path": TARGET, "fast": True})
-        call("analysis_dependency_risk", {"path": TARGET})
-        call("analysis_diff_analysis", {"path": TARGET, "base": "HEAD~3", "head": "HEAD", "max_files": 20})
-        call("analysis_risk", {"path": TARGET})
-        call("analysis_review", {"path": TARGET, "base": "HEAD~1", "head": "HEAD", "max_files": 20})
-        call("analysis_test_insight", {"path": TARGET})
-        call("analysis_pattern_discover", {"path": TARGET, "scan_language": "python", "min_frequency": 4})
-        call("analysis_ui_gap", {"path": TARGET, "format": "text"})
-        call("analysis_ui_inspect", {"url": URL})
-        call("analysis_trend", {"days": 30})
-        call("analysis_report", {"scope": "debug", "findings": {"a": 1}, "recommendations": ["x"]})
-        if isinstance(rep1, dict) or isinstance(rep2, dict):
-            call("analysis_diff", {"report_a": rep1 if isinstance(rep1, dict) else {},
-                                   "report_b": rep2 if isinstance(rep2, dict) else {}})
-            call("analysis_graph", {"report": rep1 if isinstance(rep1, dict) else {},
-                                    "type": "summary"})
-        else:
-            print("  ⏭ analysis_diff/analysis_graph: keine report-dicts (inspect lieferte str)")
-            for nm in ("analysis_diff", "analysis_graph"):
-                RESULTS.append({"tool": nm, "args": {}, "status": "skipped",
-                                "ms": 0, "out_len": 0, "preview": "", "error": "",
-                                "note": "inspect lieferte kein dict"})
-        call("analysis_watch", {"action": "list"})
-        call("analysis_watch", {"action": "create", "path": TARGET,
-                                "frequency": "daily", "name": "debugprobe", "depth": 1})
-        call("analysis_watch", {"action": "remove", "name": "debugprobe", "path": TARGET})
-
     if not only or only == "bughunt":
         print("\n=== bughunt ===")
         start = call("bug_hunt_start", {"project": TARGET, "scope": "quick",

@@ -215,8 +215,6 @@ class _Store:
     def close(self):
         self.closed += 1
 
-
-@pytest.fixture()
 def analysis_session():
     from scout.analysis.analysis_session import _analysis_session as session
 
@@ -225,66 +223,3 @@ def analysis_session():
         yield session
     finally:
         session.reset()
-
-
-def test_failed_write_resets_session_and_later_turns_are_tracked(
-    monkeypatch, analysis_session
-):
-    from scout.analysis.analysis_core import track_tool_call
-    from scout.shared import memory
-
-    session = analysis_session
-    flaky = _Store(fail=True)
-    monkeypatch.setattr(memory, "backend", lambda: "fts5")
-    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: flaky)
-
-    session.start("code", "analysiere modul a")
-    session.add_tool_call("code_symbols", "path=a.py", 10, "ok")
-    session.add_tool_call("code_diagnostics", "path=a.py", 20, "ok")
-    first_id = session.session_id
-
-    memory.on_session_end()
-
-    assert flaky.calls, "Store wurde nicht beschrieben"
-    assert session.active is False, "Session blieb nach fehlgeschlagenem Write aktiv"
-    assert session.session_id == ""
-
-    # Turn 2 im selben Prozess: die naechste Analyse muss eine neue Session starten.
-    track_tool_call(
-        tool_name="analysis",
-        args={"op": "deadcode", "path": "b.py"},
-        result="{}",
-        duration_ms=30,
-        status="ok",
-    )
-    # Ein Tool, das ANALYSIS_TOOLS kennt, damit der Turn auch gezaehlt wird.
-    track_tool_call(
-        tool_name="code_lsp",
-        args={"op": "references", "path": "b.py"},
-        result="{}",
-        duration_ms=5,
-        status="ok",
-    )
-
-    assert session.active is True
-    assert session.session_id and session.session_id != first_id
-    assert session.intent == "deadcode"
-    assert [t["name"] for t in session.tools_used] == ["code_lsp"]
-
-    # Zweites Session-Ende mit gesundem Store: Turn 2 wird persistiert.
-    healthy = _Store(fail=False)
-    monkeypatch.setattr(memory, "_open_store", lambda read_only=False: healthy)
-    second_id = session.session_id
-
-    memory.on_session_end()
-
-    payload = None
-    for mapping in healthy.calls:
-        for origin, docs in mapping.items():
-            if origin == f"scout/analysis/{second_id}":
-                payload = json.loads(docs[0]["content"])
-    assert payload is not None, "Turn 2 wurde nicht persistiert"
-    assert payload["analysis_id"] == second_id
-    assert payload["intent"] == "deadcode"
-    assert payload["tools_used"] == 1
-    assert session.active is False

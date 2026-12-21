@@ -53,7 +53,7 @@ class TestAdvertisedParametersAreAccepted:
                     result = _call(spec, args)
                     if "Unbekannte Parameter" in str(result.get("error", "")):
                         rejected.append((domain, short, prop))
-        assert total >= 1000
+        assert total >= 500
         assert rejected == [], f"{len(rejected)} von {total} beworbenen Paaren abgewiesen: {rejected[:5]}"
 
     def test_typo_is_still_rejected(self):

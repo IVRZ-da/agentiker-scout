@@ -142,22 +142,22 @@ def test_fmt_partial_keeps_existing_keys_and_adds_reason():
 def test_memory_persist_outcome_uses_fmt_partial():
     from scout.shared.memory import persist_outcome
 
-    raw = persist_outcome({"analysis": True, "bughunt": False, "research": False})
+    raw = persist_outcome({"bughunt": True, "research": False})
     payload = json.loads(raw)
 
     assert payload["status"] == "partial"
     assert payload["ok"] is True
     assert payload["reason"] == payload["message"]
-    assert payload["written"] == ["analysis"]
-    assert payload["failed"] == ["bughunt", "research"]
+    assert payload["written"] == ["bughunt"]
+    assert payload["failed"] == ["research"]
     # exakt die gemeinsame Huelle, kein zweites Format
     expected = json.loads(_fmt.fmt_partial(
         payload["message"],
-        {"written": ["analysis"], "failed": ["bughunt", "research"]}))
+        {"written": ["bughunt"], "failed": ["research"]}))
     assert payload == expected
 
     # Alle Domains geschrieben -> Erfolg, kein Teilerfolg.
-    assert json.loads(persist_outcome({d: True for d in ("analysis", "bughunt", "research")}))[
+    assert json.loads(persist_outcome({d: True for d in ("bughunt", "research")}))[
         "status"] == "ok"
     # Nichts geschrieben (leerer Lauf) -> keine Meldung, kein Teilerfolg.
     assert persist_outcome({}) == ""

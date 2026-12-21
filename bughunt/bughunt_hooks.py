@@ -245,6 +245,9 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
                     for item in items:
                         if isinstance(item, dict):
                             findings_list.append(item)
+        elif isinstance(findings_section, list):
+            # code_intel code_review(op=security_scan): flache Liste
+            findings_list = [item for item in findings_section if isinstance(item, dict)]
 
     if not findings_list:
         return _auto_stats(skipped="keine Findings")
@@ -338,7 +341,9 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
         if not _verify_command_injection(finding):
             rejected_verify += 1
             continue
-        title = f"🔴 {finding.get('severity', 'MEDIUM')}: {finding.get('title', finding.get('description', 'Security Finding'))[:80]}"
+        raw_title = (finding.get("title") or finding.get("message")
+                     or finding.get("description") or "Security Finding")
+        title = f"🔴 {finding.get('severity', 'MEDIUM')}: {str(raw_title)[:80]}"
         finding_file = finding.get("file", path or "")
         finding_line = int(finding.get("line", 0) or 0)
         dedupe_key = (title[:120], finding_file, finding_line)
@@ -346,7 +351,8 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
             duplicate_title += 1
             continue
         pattern_id = str(finding.get("rule") or finding.get("pattern_id") or "SECURITY_SCAN")[:40]
-        evidence = str(finding.get("evidence", finding.get("description", "")))[:200]
+        evidence = str(finding.get("evidence") or finding.get("snippet")
+                       or finding.get("description") or "")[:200]
         if baseline_lookup and _baseline is not None:
             fp = _baseline.fingerprint(pattern_id, finding_file, evidence, baseline_root)
             if fp in baseline_lookup:
@@ -365,7 +371,7 @@ def _auto_create_findings_from_security(result_str: str, args: dict) -> dict:
             )
             # R11-12: Herkunft ist sichtbar — auto-Findings sind von
             # Hunt-Befunden unterscheidbar (Triage per notes-Filter).
-            f.notes = "auto: analysis(op=security)"
+            f.notes = "auto: code_review(op=security_scan)"
             session.add_finding(f)
             # R16-17: im selben Lauf mitdeduplizieren.
             existing_titles.add(dedupe_key)
@@ -591,20 +597,22 @@ def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
     F3-Auto-Findings feuerten nie. Aus ``bughunt`` + ``op=scan`` wird
     ``bug_hunt_scan``.
 
-    R5-05: ``analysis`` und ``research`` wurden nicht aufgeloest, obwohl beide
-    genauso dispatchen. Ein ``analysis(op='security')`` war fuer den Hook
-    unsichtbar — kein Tracking, keine Auto-Findings.
+    R5-05: ``research`` wurde nicht aufgeloest, obwohl es genauso dispatcht.
+    Seit der Konsolidierung loest ``code_review`` + ``op=security_scan`` auf den
+    internen Namen ``analysis_security`` auf: die Auto-Findings haengen an
+    diesem Token, die Security-Quelle ist aber code_intel (die analysis-Domain
+    ist entfernt).
     """
+    op = args.get("op") if isinstance(args, dict) else ""
+    if tool_name == "code_review" and op == "security_scan":
+        return "analysis_security"
     prefixes = {
         "bughunt": "bug_hunt_",
-        "analysis": "analysis_",
         "research": "research_",
     }
     prefix = prefixes.get(tool_name)
-    if prefix:
-        op = args.get("op") if isinstance(args, dict) else ""
-        if op:
-            return f"{prefix}{op}"
+    if prefix and op:
+        return f"{prefix}{op}"
     return tool_name
 
 

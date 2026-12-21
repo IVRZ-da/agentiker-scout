@@ -21,17 +21,11 @@ _CACHE_TTL = 60.0  # 60 seconds
 
 # ─── Domain-Keywords (dedupliziert!) ─────────────────────────────────────
 
-# Vorher: analysis + bughunt hatten 4 Overlaps (bug, analyse, untersuch, problem)
-# Jetzt: klare Trennung, Domain mit höherer Spezifität gewinnt bei Overlap
+# Seit der Konsolidierung gibt es nur noch die Scout-Domains bughunt und
+# research plus die fremden MCP-Intents (db, web, debug). Code-Analyse ist
+# code_intel (eigene Steering-Sektion, kein Scout-Hinweis noetig).
 
 INTENT_MAP: dict[str, set[str]] = {
-    "code": {
-        "analysier", "untersuch", "code", "struktur", "architektur",
-        "dependency", "abhängigkeit", "zirkulär", "hot path",
-        "performance", "bottleneck", "langsam", "komplexität",
-        "analyze", "architecture", "structure", "dependency",
-        "circular", "hot path", "performance", "complexity",
-    },
     "bug": {
         "bug", "fehler", "error", "exception", "crash", "absturz",
         "stacktrace", "trace", "debug", "debugge", "fix",
@@ -53,12 +47,6 @@ INTENT_MAP: dict[str, set[str]] = {
     "web": {
         "api", "docs", "dokumentation", "dokumentation",
         "website", "homepage", "url", "endpoint",
-    },
-    "framework": {
-        "framework", "techstack", "stack", "technologie",
-        "technologie-stack", "technology", "erkenne", "detect",
-        "welche technologien", "was wird verwendet",
-        "project profile", "project analysis",
     },
     "debug": {
         "console", "browser console", "devtools", "ui error",
@@ -116,15 +104,6 @@ def _hint(domain: str, op: str, args: str, beschreibung: str) -> str:
 
 
 _INTENT_SPECS: dict[str, tuple[str, list[tuple[str, str, str, str]]]] = {
-    "code": ("Analyse-Intent", [
-        ("analysis", "inspect", "path, depth=1-5", "mehrstufige Code-Analyse"),
-        ("analysis", "architecture", "path", "Abhängigkeitsgraph + Zyklen"),
-        ("analysis", "deadcode", "path", "unused imports/functions/errors"),
-        ("analysis", "performance", "path", "Complexity-Hotspots"),
-        ("analysis", "security", "path", "Security-Pattern-Scan"),
-        ("analysis", "ask", "question", "KI-gestützte Code-Frage"),
-        ("analysis", "report", "scope, findings", "Ergebnisse persistieren"),
-    ]),
     "bug": ("Bug-Hunt-Intent", [
         ("bughunt", "start", "project", "Session starten"),
         ("bughunt", "scan", "patterns", "Automatische grep-Scans"),
@@ -141,18 +120,11 @@ _INTENT_SPECS: dict[str, tuple[str, list[tuple[str, str, str, str]]]] = {
         ("research", "update", "id, findings", "Recherche fortschreiben"),
         ("research", "status", "id", "Fortschritt prüfen"),
     ]),
-    "framework": ("Framework-Analyse-Intent", [
-        ("analysis", "framework", "path", "Framework-Profil anzeigen"),
-        ("bughunt", "scan", "patterns, frameworks=...", "Framework-spezifischer Scan"),
-        ("bughunt", "scan", "preset='medusa-full'", "Preset-Scan für erkannten Stack"),
-    ]),
 }
 
 _PREAMBLE_ARGS: dict[str, tuple[str, str, str]] = {
-    "code": ("analysis", "inspect", '"path":"<pfad>"'),
     "bug": ("bughunt", "start", '"project":"<projektpfad>"'),
     "research": ("research", "start", '"query":"<thema>"'),
-    "framework": ("analysis", "framework", '"path":"<pfad>"'),
 }
 
 
@@ -254,8 +226,8 @@ _INTENT_CONTEXTS: dict[str, str] = _build_contexts()
 
 # ─── Intent Detection (Single pre_llm_call) ──────────────────────────────
 
-_DOMAIN_PRIORITY = ["bug", "research", "framework", "db", "debug", "web", "code"]
-_DOMAIN_PRIORITY_WEIGHTS = {"bug": 10, "research": 8, "framework": 7, "db": 6, "debug": 5, "web": 4, "code": 2}
+_DOMAIN_PRIORITY = ["bug", "research", "db", "debug", "web"]
+_DOMAIN_PRIORITY_WEIGHTS = {"bug": 10, "research": 8, "db": 6, "debug": 5, "web": 4}
 
 # S3-08: Substring-Treffer im Wortinneren ('suche' in 'untersuche', 'table' in
 # 'stable', 'api' in 'Capital', 'bug' in 'debugge') waehlten das falsche

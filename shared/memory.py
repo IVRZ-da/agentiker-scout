@@ -2,8 +2,8 @@
 
 gate-allow-honcho: Dieses Modul dokumentiert, was es ersetzt.
 
-Beim Session-Ende werden drei Zusammenfassungen geschrieben (analysis,
-bughunt, research).
+Beim Session-Ende werden zwei Zusammenfassungen geschrieben (bughunt,
+research).
 
 Warum der Weg ueber den direkten Import geht
 --------------------------------------------
@@ -28,7 +28,6 @@ import json
 import logging
 import os
 import sys
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -40,7 +39,7 @@ DEFAULT_BACKEND = "fts5"
 VALID_BACKENDS = ("fts5", "off")
 
 #: Domains, die beim Session-Ende persistiert werden.
-DOMAINS = ("analysis", "bughunt", "research")
+DOMAINS = ("bughunt", "research")
 
 _warned: set[str] = set()
 
@@ -212,7 +211,7 @@ def _session_key(payload: dict) -> str:
     gemeinsamen Origin; ``forget_origin`` haette dann die ganze Domain-Historie
     auf einmal geloescht.
     """
-    for key in ("analysis_id", "session_id", "research_id", "id"):
+    for key in ("session_id", "research_id", "id"):
         value = str(payload.get(key) or "").strip()
         if value:
             return value[:80]
@@ -314,29 +313,6 @@ def search_memory(query: str, scope: str = "", limit: int = 6) -> list[dict]:
 # Aktive Sessions einsammeln (Semantik aus dem Vorgaengermodul uebernommen)
 # ---------------------------------------------------------------------------
 
-def _get_analysis_session() -> Optional[dict]:
-    """Aktive Analyse-Session.
-
-    ``analysis_session`` exportiert das Objekt ``_analysis_session`` (nicht
-    ``_active_session``) — der frueher importierte Name existierte nie, der
-    ImportError wurde verschluckt und die Persistenz war ein stiller No-Op.
-    """
-    try:
-        from scout.analysis.analysis_session import _analysis_session
-        if getattr(_analysis_session, "active", False):
-            return {
-                "intent": getattr(_analysis_session, "intent", "unknown"),
-                "findings_count": len(getattr(_analysis_session, "findings", []) or []),
-                "tools_used": len(getattr(_analysis_session, "tools_used", []) or []),
-                # A7: die ID gehoert in den Origin. Fehlt sie, ist der Fallback
-                # der Intent — und zwei Sessions desselben Intents kollidieren.
-                "analysis_id": str(getattr(_analysis_session, "session_id", "") or ""),
-            }
-    except Exception:  # noqa: BLE001
-        logger.debug("scout.memory: keine aktive Analysis-Session")
-    return None
-
-
 def _bughunt_summary(obj: Any) -> Optional[dict]:
     """Bughunt-Session-Objekt → kompakte Zusammenfassung."""
     if obj is None:
@@ -406,22 +382,6 @@ def _get_research_session() -> Optional[dict]:
     return None
 
 
-def persist_analysis(store: Any = None) -> bool:
-    session = _get_analysis_session()
-    if not session:
-        return False
-    # A7: ohne stabile Kennung war der Origin ein Zeitstempel — ein Retry
-    # schrieb eine zweite Zeile statt idempotent zu sein.
-    analysis_id = str(session.get("analysis_id") or "").strip()
-    if not analysis_id:
-        # Kein session_id (aeltere Session-Objekte): Zeitstempel+Intent ist
-        # eindeutiger als der Intent allein, aber bewusst NICHT stabil.
-        analysis_id = "anon-" + uuid.uuid4().hex[:12]
-    return persist("analysis",
-                   {**session, "type": "analysis", "analysis_id": analysis_id},
-                   store=store)
-
-
 def persist_bughunt(store: Any = None, session: Any = None) -> bool:
     """Bughunt-Session persistieren; die Session wird nur einmal geladen.
 
@@ -468,29 +428,14 @@ def on_post_tool_call(**kwargs: Any) -> None:
         logger.debug("scout: %s → %s", tool_name, tool_name)
         return
     prefixes = {
-        "analysis_": "analysis",
         "bug_hunt_": "bughunt",
         "research_": "research",
-        "code_": "analysis",
         "firecrawl_": "research",
     }
     for prefix, domain in prefixes.items():
         if tool_name.startswith(prefix):
             logger.debug("scout: %s → %s", tool_name, domain)
             return
-
-
-def _reset_analysis_session() -> None:
-    """Analyse-Session nach dem Persistieren schliessen.
-
-    Ohne Reset bleibt sie ``active`` und wuerde beim naechsten Session-Ende
-    erneut geschrieben (Duplikat mit neuem Origin).
-    """
-    try:
-        from scout.analysis.analysis_session import _analysis_session
-        _analysis_session.reset()
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("scout.memory: Analysis-Reset fehlgeschlagen: %s", exc)
 
 
 def on_session_end(**kwargs: Any) -> None:
@@ -501,20 +446,12 @@ def on_session_end(**kwargs: Any) -> None:
     """
     if backend() == "off":
         logger.debug("scout.memory: Backend off — nichts zu persistieren")
-        # Ohne Reset waechst tools_used ueber alle Turns unbegrenzt weiter.
-        _reset_analysis_session()
         return
     store = _open_store()
     if store is None:
-        # R5-22: ohne Reset blieb die Analyse-Session fuer immer ``active``.
-        # Ein Retry gibt es nicht — der Prozess endet hier; der naechste
-        # Session-Start wuerde den alten Turn-Stand erneut schreiben.
-        _reset_analysis_session()
         return  # _open_store hat bereits gewarnt
-    # A8: DOMAINS ist die einzige Quelle — die drei Aufrufe standen hier
-    # hart kodiert, die Konstante war unbenutzt.
+    # A8: DOMAINS ist die einzige Quelle — die Aufrufe standen hier hart kodiert.
     _persisters = {
-        "analysis": persist_analysis,
         "bughunt": persist_bughunt,
         "research": persist_research,
     }
@@ -531,18 +468,9 @@ def on_session_end(**kwargs: Any) -> None:
     outcome = persist_outcome(written)
     if outcome:
         logger.debug("scout.memory: %s", outcome)
-    analysis_written = written.get("analysis", False)
-    # D-03: Es gibt keinen Retry — ``on_session_finalize`` feuert genau einmal.
-    # Blieb die Session nach einem fehlgeschlagenen Write ``active``, uebersprang
-    # ``_start_session_if_needed`` jede spaetere Analyse dieses Prozesses: sie
-    # wurde weder getrackt noch persistiert, das naechste Session-Ende schrieb
-    # nur den alten Stand. Deshalb IMMER schliessen, unabhaengig vom Ergebnis.
-    if not analysis_written and _get_analysis_session() is not None:
-        _warn_once("Analyse-Persistenz fehlgeschlagen — Session ohne Retry verworfen")
     # S3-07: der Ausfall war im Tool-Ergebnis unsichtbar. Ohne Warnung blieb
     # ``persist() == False`` eine debug-Zeile; der Endstand liegt nur auf Platte.
     for domain in DOMAINS:
         if not written.get(domain, False):
             _warn_once(f"{domain}-Persistenz fehlgeschlagen — Endstand nur auf Platte")
-    _reset_analysis_session()
     logger.debug("scout.memory: on_session_end abgeschlossen")

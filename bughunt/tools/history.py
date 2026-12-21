@@ -1,4 +1,4 @@
-"""Bug-Hunt History Tool — Search past sessions + Timeline via analysis_timeline."""
+"""Bug-Hunt History Tool — Search past sessions + Timeline via code_git."""
 
 from . import base  # noqa: F401
 
@@ -58,32 +58,14 @@ def bug_hunt_history(args: dict, **kwargs) -> str:
 
     # Timeline/Blame Integration (wenn path angegeben)
     path = str(args.get("path") or "").strip()
-    symbol = str(args.get("symbol") or "").strip()
     if path:
-        try:
-            timeline_kwargs = {"path": path}
-            if symbol:
-                timeline_kwargs["symbol"] = symbol
-                timeline_kwargs["max_commits"] = 5
-            from scout.shared.registry import registry
-            entry = registry.get_entry("analysis_timeline")
-            if entry is None:
-                # R21-B5: das Tool existiert in keinem Schema — ``analysis``
-                # hat 20 Ops ohne ``timeline``. Vorher fehlte der Schluessel
-                # still, der Aufrufer hielt die Antwort fuer vollstaendig.
-                result["timeline_error"] = (
-                    "kein Timeline-Anbieter registriert (analysis_timeline "
-                    "existiert nicht; nutze code_git op=blame fuer Historie)"
-                )
-            else:
-                tl_result = entry.handler(timeline_kwargs)
-                if tl_result:
-                    result["timeline"] = str(tl_result)[:500]
-                else:
-                    result["timeline_error"] = "Timeline-Handler lieferte kein Ergebnis"
-        except Exception as exc:
-            # R12-02: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
-            result["timeline_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        # Die analysis-Domain (analysis_timeline) ist entfernt. code_intel
+        # braucht fuer code_git op=timeline eine Zeilennummer, die hier fehlt —
+        # die Symbol-Historie bleibt darum sichtbar als Fehler stehen.
+        result["timeline_error"] = (
+            "kein Timeline-Anbieter fuer Symbol-Historie (analysis entfernt; "
+            "nutze code_git op=git_log_symbol oder git_blame)"
+        )
         try:
             blame = base._call_tool("code_git_blame", path=path)
             if blame and isinstance(blame, dict):

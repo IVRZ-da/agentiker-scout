@@ -54,8 +54,8 @@ def test_tool_without_resolvable_handler_is_skipped(monkeypatch, mock_plugin_con
 
 def test_broken_tool_does_not_block_the_rest(monkeypatch, mock_plugin_context):
     """Ein Tool mit kaputtem Schema fliegt raus, das nächste wird registriert."""
-    broken = _tool(name="analysis_broken", schema=None, handler=lambda args: "{}")
-    healthy = _tool(name="analysis_ok", handler=lambda args: "{}")
+    broken = _tool(name="bughunt_broken", domain="bughunt", schema=None, handler=lambda args: "{}")
+    healthy = _tool(name="bughunt_ok", domain="bughunt", handler=lambda args: "{}")
     monkeypatch.setattr(
         "scout.shared.tool_registry.collect", lambda: [broken, healthy], raising=True
     )
@@ -64,4 +64,4 @@ def test_broken_tool_does_not_block_the_rest(monkeypatch, mock_plugin_context):
 
     registered = [call.args[0] for call in mock_plugin_context.register_tool.call_args_list]
     # Namespace-Modus: registriert wird der Dispatcher (Domain), nicht das Einzeltool
-    assert registered == ["analysis"]
+    assert registered == ["bughunt"]

@@ -36,7 +36,7 @@ def hermes_kwargs(user_message: object = "", conversation_history=None, **extra)
 
 def test_current_contract_returns_context():
     """Der echte 0.23.1-Kwarg-Satz muss Intent-Kontext liefern."""
-    result = intent.on_pre_llm_call(**hermes_kwargs("analysiere die architektur dieses projekts"))
+    result = intent.on_pre_llm_call(**hermes_kwargs("starte einen bug-hunt für dieses projekt"))
     assert isinstance(result, str)
     assert result.strip()
     assert "SCOUT" in result
@@ -46,7 +46,7 @@ def test_user_message_is_primary_source():
     """user_message gewinnt gegen den legacy messages-Key."""
     result = intent.on_pre_llm_call(
         **hermes_kwargs(
-            "analysiere die architektur",
+            "starte einen bug-hunt",
             messages=[{"role": "user", "content": "Wie ist das Wetter?"}],
         )
     )
@@ -66,20 +66,20 @@ def test_conversation_history_fallback():
 
 def test_legacy_messages_still_work():
     """Alte Hermes-Versionen (nur messages) duerfen weiter funktionieren."""
-    result = intent.on_pre_llm_call(messages=[{"role": "user", "content": "analysiere den code"}])
+    result = intent.on_pre_llm_call(messages=[{"role": "user", "content": "starte einen bug-hunt"}])
     assert result and "SCOUT" in result
 
 
 def test_block_list_content_is_normalized():
     """user_message darf eine Block-Liste sein (multimodale Nachrichten)."""
-    blocks = [{"type": "text", "text": "analysiere die architektur"}]
+    blocks = [{"type": "text", "text": "starte einen bug-hunt"}]
     result = intent.on_pre_llm_call(**hermes_kwargs(blocks))
     assert result and "SCOUT" in result
 
 
 def test_unknown_kwargs_do_not_break():
     """Hermes darf Felder ergaenzen, ohne den Hook zu killen."""
-    result = intent.on_pre_llm_call(**hermes_kwargs("analysiere den code", brand_new_field=123))
+    result = intent.on_pre_llm_call(**hermes_kwargs("starte einen bug-hunt", brand_new_field=123))
     assert result and "SCOUT" in result
 
 
@@ -95,13 +95,13 @@ def test_non_matching_message_returns_none():
 
 def test_only_user_role_counts():
     """Assistenten-Nachrichten duerfen keinen Intent ausloesen."""
-    history = [{"role": "assistant", "content": "analysiere die architektur"}]
+    history = [{"role": "assistant", "content": "starte einen bug-hunt"}]
     assert intent.on_pre_llm_call(**hermes_kwargs("", history)) is None
 
 
 def test_returns_str_or_none_only():
     """Der Hook darf nur str/None liefern - alles andere wuerde Hermes verwerfen."""
-    for msg in ("analysiere den code", "hallo", ""):
+    for msg in ("starte einen bug-hunt", "hallo", ""):
         result = intent.on_pre_llm_call(**hermes_kwargs(msg))
         assert result is None or isinstance(result, str)
 
@@ -113,7 +113,7 @@ def test_hook_never_raises(monkeypatch):
         raise RuntimeError("detector kaputt")
 
     monkeypatch.setattr(intent, "_detect_intent", boom)
-    assert intent.on_pre_llm_call(**hermes_kwargs("analysiere den code")) is None
+    assert intent.on_pre_llm_call(**hermes_kwargs("starte einen bug-hunt")) is None
 
 
 def test_content_to_text_handles_shapes():
@@ -126,7 +126,7 @@ def test_content_to_text_handles_shapes():
 @pytest.mark.parametrize(
     "message,expected_domain",
     [
-        ("analysiere die architektur", "code"),
+        ("recherchiere den markt", "research"),
         ("starte einen bug-hunt", "bug"),
     ],
 )

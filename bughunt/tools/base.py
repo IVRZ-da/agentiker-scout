@@ -26,14 +26,14 @@ def short_arg(value: Any, limit: int = 64) -> str:
         return text
     return f"{text[:limit]}…(len={len(text)})"
 
-# Import shared tool dispatch (analysis/tools/base.py)
+# Import shared tool dispatch (scout/shared/tool_call.py)
 try:
-    from scout.analysis.tools.base import _call_tool
+    from scout.shared.tool_call import _call_tool
 except ImportError:
-    # Fallback: _call_tool definieren (falls analysis nicht verfügbar)
+    # Fallback: _call_tool definieren (falls shared/tool_call nicht verfügbar)
     def _call_tool(name: str, **kwargs):
         """Fallback wenn analysis tools nicht geladen."""
-        logger.debug("_call_tool: %s nicht verfügbar (analysis tools fehlen)", name)
+        logger.debug("_call_tool: %s nicht verfügbar (shared.tool_call fehlt)", name)
         return {"error": f"{name} nicht verfügbar"}
 
 # Lazy-load bughunt_core via importlib (avoid relative import issues in tool dispatch)

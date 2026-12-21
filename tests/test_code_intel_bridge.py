@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import pytest
 
-from scout.analysis.tools import base
 from scout.shared import registry as registry_mod
 from scout.shared import tool_alias
+from scout.shared import tool_call as base
 
 SYMBOLS_JSON = '{"status": "ok", "symbols": [{"name": "x", "kind": "function", "line": 1}]}'
 

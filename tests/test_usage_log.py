@@ -36,14 +36,14 @@ def test_records_dispatcher_call_with_op(logfile):
 
 
 def test_accepts_json_string_arguments(logfile):
-    usage.on_post_tool_call(tool_name="analysis", arguments='{"op": "deadcode", "path": "."}')
-    assert _rows(logfile)[0]["op"] == "deadcode"
+    usage.on_post_tool_call(tool_name="bughunt", arguments='{"op": "scan", "path": "."}')
+    assert _rows(logfile)[0]["op"] == "scan"
 
 
 def test_counts_legacy_tool_names(logfile):
-    usage.on_post_tool_call(tool_name="analysis_deadcode")
+    usage.on_post_tool_call(tool_name="research_save")
     usage.on_post_tool_call(tool_name="bug_hunt_scan")
-    assert [r["tool"] for r in _rows(logfile)] == ["analysis_deadcode", "bug_hunt_scan"]
+    assert [r["tool"] for r in _rows(logfile)] == ["research_save", "bug_hunt_scan"]
 
 
 def test_ignores_foreign_tools(logfile):
@@ -53,7 +53,7 @@ def test_ignores_foreign_tools(logfile):
 
 
 def test_never_raises_on_bad_payload(logfile):
-    usage.on_post_tool_call(tool_name="analysis", arguments="{kein json")
+    usage.on_post_tool_call(tool_name="bughunt", arguments="{kein json")
     usage.on_post_tool_call()  # ohne tool_name
     (row,) = _rows(logfile)
     assert row["op"] is None
@@ -78,12 +78,12 @@ def test_status_ok_keeps_error_flag_false(logfile):
 
 def test_status_alias_values_are_not_errors(logfile):
     for status in ("success", "completed", "succeeded", "", " OK "):
-        usage.on_post_tool_call(tool_name="analysis", args={"op": "inspect"}, status=status)
+        usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"}, status=status)
     assert [r["error"] for r in _rows(logfile)] == [False] * 5
 
 
 def test_error_type_without_status_is_an_error(logfile):
-    usage.on_post_tool_call(tool_name="analysis", args={"op": "inspect"},
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"},
                             error_message="timeout")
     assert _rows(logfile)[0]["error"] is True
 
@@ -96,5 +96,5 @@ def test_explicit_is_error_and_error_string(logfile):
 
 
 def test_args_key_is_read_like_the_host_sends_it(logfile):
-    usage.on_post_tool_call(tool_name="analysis", args={"op": "framework"})
-    assert _rows(logfile)[0]["op"] == "framework"
+    usage.on_post_tool_call(tool_name="research", args={"op": "save"})
+    assert _rows(logfile)[0]["op"] == "save"

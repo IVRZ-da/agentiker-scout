@@ -44,7 +44,7 @@ def registry_map():
 def test_collect_finds_all_domains(tools):
     domains = {tool.domain for tool in tools}
     assert domains == set(DOMAINS), domains
-    assert len(tools) == 51, f"erwartet 51 Tools, gefunden {len(tools)}"
+    assert len(tools) == 31, f"erwartet 31 Tools, gefunden {len(tools)}"
 
 
 def test_no_duplicate_names(tools):
@@ -156,17 +156,6 @@ def test_each_json_domain_owns_its_schemas():
         for entry in entries:
             assert entry.get("name"), f"{domain}: Eintrag ohne name"
             assert entry.get("schema"), f"{domain}/{entry.get('name')}: Schema fehlt"
-
-
-def test_analysis_keeps_single_handler_map():
-    """Analysis definiert Schema+Handler an genau einer Stelle."""
-    from scout.analysis.analysis_tools import TOOL_HANDLERS
-
-    for name, pair in TOOL_HANDLERS.items():
-        assert isinstance(pair, tuple) and len(pair) == 2, name
-        schema, handler = pair
-        assert schema.get("name") in (name, None), f"{name}: Schema-Name passt nicht"
-        assert callable(handler), name
 
 
 def test_registry_lookup_is_complete(tools):
@@ -286,9 +275,9 @@ def test_validate_reports_structural_problems():
     tools = [
         ToolDef(name="BAD-NAME", domain="bughunt", schema={"parameters": {}}),
         ToolDef(name="BAD-NAME", domain="research", schema={"parameters": {}}),
-        ToolDef(name="ohne_schema", domain="analysis", schema={}),
+        ToolDef(name="ohne_schema", domain="research", schema={}),
         ToolDef(name="json_ohne_modul", domain="bughunt", schema={"parameters": {}}),
-        ToolDef(name="kaputte_params", domain="analysis", schema={"parameters": "nein"}),
+        ToolDef(name="kaputte_params", domain="research", schema={"parameters": "nein"}),
     ]
     problems = validate(tools)
 
@@ -300,17 +289,16 @@ def test_validate_reports_structural_problems():
     assert "parameters ist kein Objekt" in joined
 
 
-def test_collect_survives_broken_domain(monkeypatch):
+def test_collect_survives_broken_domain(monkeypatch, tmp_path):
     """Eine defekte Domaene darf die anderen nicht mitreissen."""
     import scout.shared.tool_registry as tr
 
-    def boom():
-        raise ImportError("kaputt")
-
-    monkeypatch.setattr(tr, "_analysis_tools", boom)
+    broken = tmp_path / "kaputt.json"
+    broken.write_text("{kein json", encoding="utf-8")
+    monkeypatch.setitem(tr.DOMAIN_SCHEMA_FILES, "bughunt", broken)
     tools = tr.collect()
-    # analysis faellt aus, bughunt und research bleiben
-    assert {t.domain for t in tools} == {"bughunt", "research"}
+    # bughunt faellt aus, research bleibt
+    assert {t.domain for t in tools} == {"research"}
 
 
 def test_json_domain_missing_file_is_skipped(tmp_path, monkeypatch):

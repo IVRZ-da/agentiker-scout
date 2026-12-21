@@ -72,27 +72,6 @@ def _new_session(core) -> str:
 
 # ── A: Zaehler ────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("findings,expected", [
-    (None, 0),
-    ({"hot_path_count": 2}, 2),
-    ({"items": [], "recommendations_count": 4}, 0),
-    ({"status": "ok"}, 1),          # Skalar-Dict: dokumentierte Alt-Semantik
-    ({"a": 1, "b": 2}, 2),
-])
-def test_finding_count_r18(findings, expected):
-    from scout.analysis.tools import report as report_tools
-    from scout.analysis.tools.report import _finding_count
-
-    if findings is None:
-        out = json.loads(report_tools.analysis_report_tool(
-            {"findings": None, "persist": False}))
-        assert out["summary"]["finding_count"] == 0
-        return
-    assert _finding_count(findings) == expected
-
-
-# ── B1: Timeout an den Regex-Durchlauf ────────────────────────────────────
-
 def test_batch_grep_scans_passes_timeout_to_regex(monkeypatch):
     seen = {}
 
@@ -249,19 +228,3 @@ def test_session_lock_times_out(core, monkeypatch):
 
 
 # ── D1: md5 ohne FIPS-Ausnahme ────────────────────────────────────────────
-
-def test_ui_inspect_md5_uses_usedforsecurity(monkeypatch, tmp_path):
-    from scout.analysis.tools import ui_inspect
-    seen = {}
-
-    real_md5 = __import__("hashlib").md5
-
-    def spy(data=b"", **kw):
-        seen.update(kw)
-        return real_md5(data, **kw)
-
-    monkeypatch.setattr(ui_inspect.hashlib, "md5", spy)
-    monkeypatch.setattr(ui_inspect, "_BASELINE_DIR", tmp_path)
-    path = ui_inspect._baseline_path("https://example.test/x")
-    assert seen.get("usedforsecurity") is False
-    assert path.parent == tmp_path

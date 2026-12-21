@@ -1,4 +1,4 @@
-"""namespaces.py — 3 Dispatcher statt 42 Einzel-Tools (Analogie zu code_intel v0.6.25).
+"""namespaces.py — 2 Dispatcher (bughunt, research) statt 33 Einzel-Tools (Analogie zu code_intel v0.6.25).
 
 Warum: 42 Tool-Schemata sind nur dann billig, solange sie deferred sind. Jede Nutzung
 kostet dann aber einen Bridge-Turn (``tool_describe`` → ``tool_call``). Die Messung in
@@ -19,9 +19,9 @@ Aufbau (bewusst kein zweites Mapping):
   verfuegbaren Ops).
 * ``SCOUT_NAMESPACES=0`` stellt die 1:1-Registrierung wieder her.
 
-Der Dispatcher-Name ist der Domain-Name (``analysis``, ``bughunt``, ``research``), der
-``op`` ist entweder der volle Tool-Name (``analysis_inspect``) oder der Kurzname
-(``inspect``) — beides wird akzeptiert.
+Der Dispatcher-Name ist der Domain-Name (``bughunt``, ``research``), der
+``op`` ist entweder der volle Tool-Name (``bug_hunt_scan``) oder der Kurzname
+(``scan``) — beides wird akzeptiert.
 """
 
 from __future__ import annotations
@@ -34,13 +34,12 @@ from typing import Any, Callable, Iterable
 logger = logging.getLogger("scout")
 
 NAMESPACES_ENV = "SCOUT_NAMESPACES"
-GROUPS: tuple[str, ...] = ("analysis", "bughunt", "research")
+GROUPS: tuple[str, ...] = ("bughunt", "research")
 
 # Domain -> akzeptierte Tool-Praefixe. ``bughunt`` ist der Sonderfall: die Domain
 # heisst ohne Unterstrich, die Tools beginnen aber mit ``bug_hunt_``. Beide Formen
 # werden akzeptiert, damit Umbenennungen in der Registry nichts unerreichbar machen.
 DOMAIN_PREFIXES: dict[str, tuple[str, ...]] = {
-    "analysis": ("analysis_",),
     "bughunt": ("bug_hunt_", "bughunt_"),
     "research": ("research_",),
 }
@@ -71,7 +70,7 @@ def _first_sentence(text: str, limit: int) -> str:
 
 
 def short_name(tool_name: str) -> str:
-    """``analysis_inspect`` -> ``inspect``, ``bug_hunt_start`` -> ``start``.
+    """``bug_hunt_start`` -> ``start``, ``research_start`` -> ``start``.
 
     Die Domain ``bughunt`` traegt das Praefix ``bug_hunt_`` (mit Unterstrich) — die
     naive Regel ``domain + "_"`` wuerde dort nichts strippen und das Enum mit 13
@@ -168,7 +167,7 @@ def _merged_parameters(tools: list[Any]) -> dict[str, Any]:
     # bewarb so ["plans","all"], waehrend `op=update` nur patch/delete/tag/...
     # kennt — der einzige angebotene Wert war der einzige, der scheitert.
     enum_sets: dict[str, list[frozenset[str]]] = {}
-    # R5-02: `items` wurde vom ersten Op kopiert. `analysis.kinds` bewarb dadurch
+    # R5-02: `items` wurde vom ersten Op kopiert. `kinds` eines fremden Ops bewarb dadurch
     # das Enum von `deadcode` ([imports, functions, errors, all]) fuer `security`,
     # dessen einziger wirksamer Wert `vulnerabilities` darin nicht vorkam — jeder
     # schema-konforme Aufruf lieferte still 0 Funde.

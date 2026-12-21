@@ -46,16 +46,12 @@ def test_migration_refuses_legacy_root_outside_home(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_session_end_resets_analysis_when_store_is_unavailable(monkeypatch):
+def test_session_end_returns_quietly_when_store_is_unavailable(monkeypatch):
+    """Ohne Store (None) ist Session-Ende ein stiller Lauf — kein Raise, kein Write."""
     monkeypatch.delenv(memory.BACKEND_ENV, raising=False)
     monkeypatch.setattr(memory, "_open_store", lambda *a, **kw: None, raising=True)
-    resets: list[bool] = []
-    monkeypatch.setattr(memory, "_reset_analysis_session",
-                        lambda: resets.append(True), raising=True)
 
-    memory.on_session_end()
-
-    assert resets == [True]
+    memory.on_session_end()  # darf nicht werfen
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +75,7 @@ def test_legacy_count_in_docstring_matches_registry():
     data = json.loads(registry.read_text(encoding="utf-8"))
     total = sum(len(entries) for entries in data.values())
 
-    assert total == 51
+    assert total == 31
     assert str(total) in (usage.is_scout_tool.__doc__ or "")
 
 

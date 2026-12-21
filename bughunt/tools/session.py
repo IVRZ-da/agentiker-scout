@@ -842,7 +842,7 @@ def bug_hunt_export(args: dict, **kwargs) -> str:
 
 
 def bug_hunt_stats(args: dict, **kwargs) -> str:
-    """Statistics about findings in a session + Risk-Score via analysis_risk."""
+    """Statistics about findings in a session (Zaehler, Top-Dateien, Status)."""
     core = base._get_core()
     session_id = str(args.get("session_id") or "").strip()
     if not session_id:
@@ -879,27 +879,5 @@ def bug_hunt_stats(args: dict, **kwargs) -> str:
         "scope": session.scope, "project": session.project,
         "session_status": session.status,
     }
-
-    # Risk-Score via analysis_risk (falls verfügbar)
-    project_path = session.project
-    if project_path and project_path != "/test":
-        try:
-            # R20-01: der Einzelname ist seit der analysis-Fusion weg und steht nicht
-            # in der Alias-Tabelle (die deckt nur code_intel ab).
-            # R21-B1: ohne Format-Injektion — der analysis-Dispatcher bewirbt
-            # ``format`` nur fuer architecture/diff/ui_gap und weist es fuer
-            # ``risk`` ab. Vorher kam hier immer ein risk_error zurueck.
-            risk_result = base._call_tool("analysis", inject_format=False,
-                                          op="risk", path=project_path)
-            if isinstance(risk_result, dict) and risk_result.get("risk_score") is not None:
-                result["risk_score"] = risk_result["risk_score"]
-                result["risk_level"] = risk_result.get("risk_level", "unknown")
-            elif isinstance(risk_result, dict) and risk_result.get("error"):
-                # R18-B9: der Helper meldet Ausfaelle als error-Dict statt als
-                # Exception. Die fehlende Bewertung war damit unsichtbar.
-                result["risk_error"] = str(risk_result.get("error"))[:200]
-        except Exception as exc:
-            # R12-03: vorher stiller Ausfall. Jetzt sichtbar im Ergebnis.
-            result["risk_error"] = f"{type(exc).__name__}: {exc}"[:200]
 
     return base._ok(result)

@@ -107,27 +107,6 @@ def test_atomic_write_rejects_nan(tmp_path):
 # ── R19-A3 ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("payload,expected", [
-    ({"notes_count": 3}, 0),
-    ({"sources_count": 2}, 0),
-    ({"warnings_count": 1}, 0),
-    ({"count": 0}, 0),
-    ({"total": 7}, 0),
-    ({"items": [], "recommendations_count": 4}, 0),
-    ({"hot_path_count": 2}, 2),
-    ({"items": [1, 2]}, 2),
-    ({"a": 1, "b": None}, 1),
-    (None, 0),
-])
-def test_finding_count_ignores_spurious_counts(payload, expected):
-    from scout.analysis.tools.report import _finding_count
-
-    assert _finding_count({} if payload is None else payload) == expected
-
-
-# ── R19-A4 ───────────────────────────────────────────────────────────
-
-
 def test_invalid_session_id_message_is_capped(caplog):
     """Fehlertext und Logzeile bleiben kurz (R19-A4)."""
     huge = "x" * 100000
@@ -404,42 +383,6 @@ def test_session_lock_ignores_orphaned_inode(store, monkeypatch):
 
 
 # ── R19-D1/D2 ────────────────────────────────────────────────────────
-
-
-def test_call_tool_direct_forwards_timeout(monkeypatch):
-    """Das timeout des Aufrufers erreicht das Tool (R19-D1)."""
-    import scout.shared.registry as reg
-    from scout.analysis.tools import base as ab
-
-    seen = {}
-
-    class FakeRegistry:
-        def dispatch(self, name, args):
-            seen["args"] = dict(args)
-            return {}
-
-    monkeypatch.setattr(reg, "registry", FakeRegistry())
-    ab._call_tool_direct("code_unused_finder", path="/tmp/x", kinds=["imports"],
-                         max_files=5, timeout=7)
-    assert seen["args"].get("timeout") == 7
-
-
-def test_shared_pattern_scan_forwards_timeout(monkeypatch):
-    """Das Budget erreicht grep_batch in der Shared-Sektion (R19-D2)."""
-    import scout.shared.grep_batch as gb
-    import scout.shared.patterns as sp
-    from scout.analysis.tools import base as ab
-
-    seen = {}
-    monkeypatch.setattr(sp, "get_patterns_for_analysis",
-                        lambda **kw: [{"pattern_id": "p1", "scan_query": "x_marker"}])
-    monkeypatch.setattr(gb, "grep_batch",
-                        lambda patterns, path, **kw: (seen.update(kw), {})[1])
-    ab._run_shared_pattern_scans(path="/tmp/x", timeout=5)
-    assert seen.get("timeout") == 5
-
-
-# ── R19-D3 ───────────────────────────────────────────────────────────
 
 
 def test_research_caps_sources(monkeypatch):

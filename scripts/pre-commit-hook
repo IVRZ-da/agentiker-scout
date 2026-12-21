@@ -604,24 +604,6 @@ def check_changelog(staged_files: list[str]) -> bool:
 # ── 🔴 Selective Testing ──────────────────────────────
 
 MODULE_TEST_MAP = {
-    # Domänen: analysis
-    "analysis/analysis_tools.py": ["test_analysis/analysis_tools", "test_analysis/analysis_core"],
-    "analysis/analysis_core.py": ["test_analysis/analysis_core"],
-    "analysis/analysis_intent.py": ["test_analysis/analysis_core"],
-    "analysis/analysis_profiles.py": ["test_analysis/analysis_core"],
-    "analysis/analysis_session.py": ["test_analysis/analysis_core"],
-    "analysis/__init__.py": ["test_analysis/analysis_core"],
-    "analysis/tools/ui_discovery.py": ["test_analysis/ui_discovery"],
-    "analysis/tools/ui_gap.py": ["test_analysis/ui_gap"],
-    "analysis/tools/mapping.py": ["test_analysis/mapping"],
-    "analysis/tools/base.py": ["test_analysis/analysis_tools"],
-    "analysis/tools/schemas.py": ["test_analysis/analysis_tools"],
-    "analysis/tools/extractors/__init__.py": ["test_analysis/extractors"],
-    "analysis/tools/extractors/medusa_admin.py": ["test_analysis/extractors"],
-    "analysis/tools/extractors/nextjs.py": ["test_analysis/extractors"],
-    "analysis/tools/extractors/medusa_api.py": ["test_analysis/extractors"],
-    "analysis/tools/extractors/go_handler.py": ["test_analysis/extractors"],
-    "analysis/tools/__init__.py": ["test_analysis/analysis_tools"],
     # Domänen: bughunt
     "bughunt/bughunt_core.py": ["test_bughunt/core"],
     "bughunt/bughunt_tools.py": ["test_bughunt/tools_basic", "test_bughunt/tools_advanced", "test_bughunt/tools_mgmt"],
@@ -641,19 +623,19 @@ MODULE_TEST_MAP = {
     "research/tools/schedule.py": ["test_research/tools_v2"],
     "research/tools/__init__.py": ["test_research/tools"],
     # Shared layer
-    "shared/patterns.py": ["test_bughunt/shared_patterns"],
+    "shared/patterns.py": ["test_shared/test_patterns", "test_bughunt/shared_patterns"],
     "shared/patterns_research.py": ["test_bughunt/shared_patterns"],
-    "shared/intent.py": ["test_analysis/analysis_core"],
+    "shared/intent.py": ["test_intent_hints", "test_shared/test_hook_contract"],
     "shared/cache.py": ["test_bughunt/tools_basic"],
-    "shared/__init__.py": ["test_analysis/analysis_core"],
+    "shared/__init__.py": ["all"],
     "shared/framework_detector.py": ["test_framework_detector"],
     "shared/pattern_loader.py": ["test_pattern_loader"],
     "shared/yaml_rule_loader.py": ["test_yaml_rule_loader"],
     "shared/dependency_scanner.py": ["test_dependency_scanner"],
-    "shared/registry.py": ["test_analysis/analysis_core"],
+    "shared/registry.py": ["test_alias_fallback", "test_registry_drift"],
     # Core modules
     "__init__.py": ["test_bughunt/structure", "test_auto_discovery"],
-    "_fmt.py": ["test_analysis/fmt", "test_bughunt/tools_basic"],
+    "_fmt.py": ["test_bughunt/tools_basic"],
     # Scripts / config — conftest wirkt auf jede Suite, der Hook auf alle Checks.
     "conftest.py": ["all"],
     "pyproject.toml": ["all"],
@@ -695,7 +677,7 @@ def resolve_test_file(tf: str) -> str | None:
         datei = kandidat if kandidat.endswith(".py") else f"{kandidat}.py"
         if os.path.exists(os.path.join(REPO_ROOT, "tests", datei)):
             return f"tests/{datei}"
-    # Ganze Verzeichnisse sind erlaubt (z.B. "test_analysis")
+    # Ganze Verzeichnisse sind erlaubt (z.B. "test_bughunt")
     for kandidat in kandidaten:
         if os.path.isdir(os.path.join(REPO_ROOT, "tests", kandidat)):
             return f"tests/{kandidat}"

@@ -16,7 +16,6 @@ import pytest
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
 LINTER = PLUGIN_DIR / "scripts" / "lint_tool_contracts.py"
 REGISTRY = PLUGIN_DIR / "scout_tool_registry.json"
-ANALYSIS_SCHEMAS = PLUGIN_DIR / "analysis" / "tools" / "schemas_data.json"
 
 
 @pytest.fixture(scope="module")
@@ -46,7 +45,7 @@ def test_linter_sees_all_tools(lint_result: dict) -> None:
     konsolidiert (delete/tag/verify/merge/compare -> research_update(action=...),
     export_all -> research_export(all=true), auto/schedule -> P4).
     """
-    assert lint_result["tools"] == 51, lint_result["tools"]
+    assert lint_result["tools"] == 31, lint_result["tools"]
 
 
 def test_descriptions_are_substantial() -> None:
@@ -60,7 +59,6 @@ def test_response_format_tools_declare_enum() -> None:
     """Wer response_format anbietet, muss beide Werte erlauben."""
     reg = json.loads(REGISTRY.read_text(encoding="utf-8"))
     schemas = [e["schema"] for domain in reg.values() for e in domain]
-    schemas += list(json.loads(ANALYSIS_SCHEMAS.read_text(encoding="utf-8")).values())
 
     checked = 0
     for schema in schemas:
@@ -71,7 +69,7 @@ def test_response_format_tools_declare_enum() -> None:
         checked += 1
         assert rf.get("enum") == ["concise", "detailed"], schema.get("name")
         assert rf.get("default") == "detailed", schema.get("name")
-    assert checked >= 15, f"nur {checked} Tools mit response_format"
+    assert checked >= 8, f"nur {checked} Tools mit response_format"
 
 
 def test_no_tool_exceeds_param_budget() -> None:

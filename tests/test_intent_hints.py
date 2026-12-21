@@ -33,8 +33,10 @@ def test_namespace_mode_uses_op_style(monkeypatch):
     monkeypatch.delenv(namespaces.NAMESPACES_ENV, raising=False)
     contexts = intent._contexts_for_mode()
     assert 'bughunt(op="start"' in contexts["bug"]
-    assert 'analysis(op="inspect"' in contexts["code"]
     assert 'research(op="start"' in contexts["research"]
+    # code-Analyse ist code_intel — Scout liefert dafuer keinen Hint mehr.
+    assert "code" not in contexts
+    assert "framework" not in contexts
     assert "bug_hunt_start(" not in contexts["bug"]
 
 
@@ -42,7 +44,7 @@ def test_legacy_mode_uses_flat_names(monkeypatch):
     monkeypatch.setenv(namespaces.NAMESPACES_ENV, "0")
     contexts = intent._contexts_for_mode()
     assert "bug_hunt_start(project)" in contexts["bug"]
-    assert "analysis_inspect(path, depth=1-5)" in contexts["code"]
+    assert "research_start(query, depth, pattern)" in contexts["research"]
     assert 'bughunt(op=' not in contexts["bug"]
 
 
@@ -64,7 +66,7 @@ def test_hint_ops_exist_in_the_dispatchers(monkeypatch):
     specs = namespaces.build_tool_specs(namespaces.build_catalog(collect()), lambda t: None)
     enum = {s["name"]: set(s["schema"]["parameters"]["properties"]["op"]["enum"]) for s in specs}
 
-    for key, domain in (("bug", "bughunt"), ("code", "analysis"), ("research", "research")):
+    for key, domain in (("bug", "bughunt"), ("research", "research")):
         for spec_domain, op, _args, _desc in intent._INTENT_SPECS[key][1]:
             assert spec_domain in enum, spec_domain
             assert op in enum[spec_domain], f"{key}: op {op!r} fehlt in {spec_domain}"
@@ -100,7 +102,7 @@ def test_deferred_hints_carry_a_callable_payload(monkeypatch):
     monkeypatch.setattr(intent, "_tool_search_active", lambda: True)
     _reset_hint_cache()
     contexts = intent._contexts_for_mode()
-    for key, domain in (("code", "analysis"), ("bug", "bughunt"), ("research", "research")):
+    for key, domain in (("bug", "bughunt"), ("research", "research")):
         payload = _bridge_payload(contexts[key])
         call = payload["calls"][0]
         assert call["name"] == domain
@@ -117,7 +119,7 @@ def test_eager_hints_have_no_bridge_payload(monkeypatch):
     monkeypatch.setattr(intent, "_tool_search_active", lambda: False)
     _reset_hint_cache()
     contexts = intent._contexts_for_mode()
-    for key in ("code", "bug", "research", "framework"):
+    for key in ("bug", "research"):
         assert "tool_call(" not in contexts[key], f"{key} nennt tool_call trotz eager-Set"
 
 
@@ -126,7 +128,7 @@ def test_legacy_hints_have_no_bridge_payload(monkeypatch):
     monkeypatch.setenv(namespaces.NAMESPACES_ENV, "0")
     monkeypatch.setattr(intent, "_tool_search_active", lambda: False)
     _reset_hint_cache()
-    for key in ("code", "bug", "research"):
+    for key in ("bug", "research"):
         assert "tool_call(" not in intent._contexts_for_mode()[key]
 
 

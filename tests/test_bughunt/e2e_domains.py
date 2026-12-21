@@ -4,11 +4,9 @@ Wird von ``tests/test_memory_persist.py::test_domains_persist_end_to_end``
 gestartet — nicht von pytest gesammelt (kein ``test_``-Praefix).
 
 Beweist die Nahtstellen, die vorher niemand getestet hat:
-  A1  analysis: ein Analyse-Tool-Call startet die Session, Session-Ende schreibt;
-      DB-Tools und die modernen Dispatcher eingeschlossen.
   A2  research: Tracker unter SCOUT_DATA_DIR, Query aus dem Plan, sources_count,
       Status partial/complete.
-  A3  Hooks: ``_register_hooks`` verdrahtet analysis/bughunt/research und haengt
+  A3  Hooks: ``_register_hooks`` verdrahtet bughunt/research und haengt
       die Persistenz an ``on_session_finalize`` (nicht an das Turn-Ende!).
   A4  research_start -> Turn-Ende loescht den Plan NICHT.
 
@@ -28,7 +26,6 @@ os.environ["SCOUT_MEMORY_BACKEND"] = "fts5"
 from fts5_memory.store import Store  # noqa: E402
 
 import scout  # noqa: E402
-from scout.analysis import analysis_core  # noqa: E402
 from scout.shared import memory  # noqa: E402
 
 failures: list[str] = []
@@ -38,36 +35,6 @@ def check(name: str, cond: bool, detail: str = "") -> None:
     if not cond:
         failures.append(f"{name} [{detail}]")
 
-
-# ── A1: analysis ──────────────────────────────────────────────────────────
-analysis_core._analysis_session.reset()
-check("A1 vorher keine aktive Session", memory._get_analysis_session() is None)
-
-analysis_core.track_tool_call(
-    tool_name="code_symbols", args={"path": "app/main.py"}, result="", duration_ms=12)
-
-sess = memory._get_analysis_session()
-check("A1 Session nach Tool-Call aktiv", sess is not None)
-check("A1 Tools gezaehlt", bool(sess and sess.get("tools_used") == 1), str(sess))
-
-# DB-Tools muessen ebenfalls eine Session starten (Intent "db").
-analysis_core._analysis_session.reset()
-analysis_core.track_tool_call(tool_name="execute_sql", args={"sql": "select 1"}, result="")
-check("A1 DB-Tool startet Session",
-      analysis_core._analysis_session.active
-      and analysis_core._analysis_session.intent == "db")
-
-# Moderne Dispatcher muessen gezaehlt werden (sonst 0-Tool-Session).
-analysis_core._analysis_session.reset()
-analysis_core.track_tool_call(tool_name="code_lsp", args={"op": "diagnostics"}, result="")
-check("A1 code_lsp wird gezaehlt",
-      len(analysis_core._analysis_session.tools_used) == 1,
-      str(analysis_core._analysis_session.tools_used))
-
-db = DATA / "analysis.db"
-check("A1 persist_analysis schreibt", memory.persist_analysis(store=Store(db_path=db)) is True)
-rows = Store(db_path=db).search("analysis", limit=10, scope="analysis")
-check("A1 genau 1 Zeile in scope=analysis", len(rows) == 1, f"{len(rows)}")
 
 # ── A2: research ─────────────────────────────────────────────────────────
 from scout.research import research_core  # noqa: E402
@@ -123,7 +90,6 @@ post = ctx.hooks.get("post_tool_call", [])
 end = ctx.hooks.get("on_session_end", [])
 fin = ctx.hooks.get("on_session_finalize", [])
 modules = " ".join(getattr(f, "__module__", "") for f in post)
-check("A3 analysis-Tracking registriert", "analysis_core" in modules, modules[:120])
 check("A3 bughunt-Hook registriert", "bughunt_hooks" in modules)
 check("A3 research-post_tool_call registriert", rh.on_post_tool_call in post)
 

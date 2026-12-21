@@ -39,14 +39,14 @@ def _block_import(monkeypatch, predicate) -> None:
 
 
 def test_call_tool_fallback_defined_when_analysis_unavailable(monkeypatch):
-    """Ohne ``scout.analysis`` definiert das Modul einen eigenen ``_call_tool``.
+    """Ohne ``scout.shared.tool_call`` definiert das Modul einen eigenen ``_call_tool``.
 
     Das Modul wird in-process unter einem anderen Modulnamen aus derselben Datei
     ausgeführt, damit die ``except ImportError``-Zeilen tatsächlich laufen.
     """
     from scout.bughunt.tools import base as real_base
 
-    _block_import(monkeypatch, lambda name, fromlist: name.startswith("scout.analysis"))
+    _block_import(monkeypatch, lambda name, fromlist: name == "scout.shared.tool_call")
 
     spec = importlib.util.spec_from_file_location(
         "bh_base_import_fallback_probe", Path(real_base.__file__).resolve()

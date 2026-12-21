@@ -116,17 +116,6 @@ def build_handler_map() -> tuple[HandlerMap, list[str]]:
     handlers: HandlerMap = {}
     problems: list[str] = []
 
-    # analysis: Python TOOL_HANDLERS (schema, handler) tuples
-    try:
-        from scout.analysis.analysis_tools import TOOL_HANDLERS  # type: ignore[import-not-found]
-
-        for name, entry in TOOL_HANDLERS.items():
-            handler = entry[1] if isinstance(entry, (tuple, list)) else entry
-            if callable(handler):
-                handlers[name] = handler
-    except Exception as exc:  # pragma: no cover - reported, not raised
-        problems.append(f"analysis: TOOL_HANDLERS nicht ladbar: {exc}")
-
     # bughunt + research: scout_tool_registry.json
     registry_file = PLUGIN_DIR / "scout_tool_registry.json"
     try:

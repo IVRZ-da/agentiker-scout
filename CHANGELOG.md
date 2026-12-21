@@ -1,5 +1,30 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.70] — 2026-12-21
+
+Konsolidierung: die analysis-Domain ist entfernt — Code-Analyse lebt in
+agentiker-code-intel (code_meta op=framework, code_review op=ui_gap; 0.6.151).
+Scout hat nur noch die zwei Dispatcher bughunt und research (31 Tools).
+
+- Entfernt: `analysis/` (20 Ops, Sessions, Profiles, Report-Store), analysis-Hook
+  in `_register_hooks`, analysis-Tests (`tests/test_analysis/` u.a.).
+- `namespaces.GROUPS`/`DOMAIN_PREFIXES`, `shared/tool_registry.DOMAINS`,
+  `shared/usage` und `shared/memory.DOMAINS` kennen nur noch bughunt/research.
+- `shared/tool_call.py` (aus analysis/tools/base.py): `_call_tool`/`_call_tool_direct`
+  fuer code_intel-Aufrufe aus bughunt; `bughunt/tools/base.py` importiert von dort.
+- `shared/intent.py`: Intents `code` und `framework` entfernt (code_intel bringt
+  eigene Steering mit).
+- `shared/memory.py`: `persist_analysis`/`_get_analysis_session` entfernt.
+- `bughunt_hooks`: Auto-Findings haengen jetzt an `code_review(op=security_scan)`
+  (Ergebnisformat mit flacher `findings`-Liste, message/snippet-Fallbacks);
+  internes Token bleibt `analysis_security`.
+- `bug_hunt_stats`: Risk-Score von analysis_risk entfernt (kein Aequivalent);
+  `bug_hunt_history`: Timeline-Hinweis auf code_git op=git_log_symbol statt
+  analysis_timeline.
+- `shared/tool_alias.py`: code_framework/code_ui_gap ergaenzt.
+- README, SKILL.md, Scout-Tool-Registry, Evals-Golden-Tasks und Pre-Commit-Mapping
+  nachgezogen; 2924 Tests gruen.
+
 ## [0.6.69] — 2026-12-21
 
 ### Konsolidierung D: Nutzungs-Messung mit Fehlerflag wie code_intel

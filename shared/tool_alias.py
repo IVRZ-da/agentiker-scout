@@ -99,6 +99,9 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
     "code_workspace_summary": ("code_meta", "workspace_summary"),
     "code_docstring_generate": ("code_meta", "docstring_generate"),
     "code_generate_tests": ("code_meta", "generate_tests"),
+    # code_meta / code_review — aus Scout portiert (Konsolidierung 2026-12-21)
+    "code_framework": ("code_meta", "framework"),
+    "code_ui_gap": ("code_review", "ui_gap"),
 }
 
 

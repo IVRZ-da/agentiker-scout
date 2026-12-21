@@ -1,7 +1,8 @@
-"""scout plugin — unified analysis, bug-hunt, and web-research.
+"""scout plugin — bug-hunt and web-research (Konsolidierung 2026-12-21).
 
-Fusion von analysis, bughunt und deep-research mit Shared Pattern Pipeline.
-Tool-Namensräume bleiben erhalten: analysis_*, bug_hunt_*, research_*.
+Fusion von bughunt und deep-research mit Shared Pattern Pipeline; die fruehere
+analysis-Domain lebt in agentiker-code-intel (code_meta op=framework,
+code_review op=ui_gap). Tool-Namensräume: bug_hunt_*, research_*.
 """
 
 from __future__ import annotations
@@ -55,10 +56,10 @@ def _register_tools(ctx: PluginContext) -> None:
     """Registriert die Tools aus der einen Wahrheit (``shared.tool_registry``).
 
     Zwei Modi:
-    * **Namespace (Default):** 3 Dispatcher (``analysis``/``bughunt``/``research``)
+    * **Namespace (Default):** 2 Dispatcher (``bughunt``/``research``)
       mit ``op``-Enum, gebaut per Replay der echten Registrierung
       (``namespaces.py``). Sie werden eager gesetzt.
-    * **Legacy (``SCOUT_NAMESPACES=0``):** 1:1-Registrierung aller 42 Tools,
+    * **Legacy (``SCOUT_NAMESPACES=0``):** 1:1-Registrierung aller 31 Tools,
       vollstaendig deferred.
 
     In beiden Modi werden Handler, Schemas und Beschreibungen vorab aufgeloest —
@@ -242,12 +243,6 @@ def _register_hooks(ctx: PluginContext) -> None:
     # A3: Die Domain-Hooks waren nie verdrahtet — Firecrawl-Tracking,
     # Partial-Save und Security-Auto-Findings liefen ausschließlich in Tests.
     # Je Domain ein eigener Block, damit ein Defekt die anderen nicht mitreißt.
-    try:
-        from scout.analysis import analysis_core
-        ctx.register_hook("post_tool_call", analysis_core.track_tool_call)
-    except Exception as e:  # noqa: BLE001 — ein Domain-Defekt darf die anderen nicht kippen
-        logger.debug("analysis-Tracking nicht registriert: %s", e)
-
     try:
         from scout.bughunt import bughunt_hooks
         ctx.register_hook("post_tool_call", bughunt_hooks.on_post_tool_call)

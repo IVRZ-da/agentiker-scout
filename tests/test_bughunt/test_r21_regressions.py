@@ -94,32 +94,6 @@ def test_r21_c3_budget_deckelt_die_leseschleife():
     assert elapsed < 1.0, f"Leseschleife lief {elapsed:.2f}s ueber die Frist"
 
 
-def test_r21_b1_format_wird_nicht_immer_injiziert(monkeypatch):
-    """R21-B1: ``_run_tool`` setzte unbedingt ``format=json``.
-
-    Der analysis-Dispatcher bewirbt ``format`` nur fuer architecture/diff/ui_gap
-    und weist es fuer ``risk`` ab — ``bug_hunt_stats`` bekam darum nie einen
-    Risk-Score, sondern immer einen ``risk_error``.
-    """
-    from scout.analysis.tools import base
-    from scout.shared import registry as registry_mod
-
-    calls: list[dict] = []
-
-    def fake_dispatch(name, args):
-        calls.append(dict(args))
-        return {"status": "ok", "risk_score": 0.0, "risk_level": "low"}
-
-    monkeypatch.setattr(registry_mod.registry, "dispatch", fake_dispatch)
-
-    base._run_tool("analysis", inject_format=False, op="risk", path="/tmp")
-    assert calls[0] == {"op": "risk", "path": "/tmp"}, calls[0]
-
-    # Gegenprobe: fuer code_intel bleibt die Injektion.
-    base._run_tool("code_search", op="symbols", path="/tmp")
-    assert calls[1].get("format") == "json", calls[1]
-
-
 def test_r21_b3_triage_kuerzt_ueberlange_finding_ids(monkeypatch):
     """R21-B3: eine 100k-ID machte die triage-Antwort 200 222 Byte lang.
 
@@ -414,21 +388,3 @@ def test_r21_c5_kappung_gegen_den_plan(monkeypatch):
 
     assert len(out.sources) == 50, len(out.sources)
     assert out.sources_truncated == 10, out.sources_truncated
-
-
-def test_r21_c6_split_findings_trennt_funde_und_fehler():
-    """R21-C6: ``error`` gewann immer — Funde waren weg, ``partial`` unerreichbar."""
-    from scout.analysis.tools.perf_sec import _split_findings
-
-    # Funde UND Fehler im selben Dict: beides bleibt erhalten.
-    items, errs = _split_findings({"findings": [{"file": "a"}], "error": "x"})
-    assert len(items) == 1 and len(errs) == 1
-
-    # "errors" ist ein Fundstellen-Container (D-10) — error-Eintraege werden
-    # daraus abgespalten, reine Fundstellen bleiben Funde.
-    items, errs = _split_findings({"errors": [{"file": "a"}, {"error": "boom"}]})
-    assert len(items) == 1 and len(errs) == 1
-
-    # Error-Dicts in einer Liste zaehlen nicht mehr als Fund.
-    items, errs = _split_findings([{"error": "boom"}, {"file": "a"}])
-    assert len(items) == 1 and len(errs) == 1

@@ -1,7 +1,8 @@
 # 🔍 agentiker-scout — Hermes Plugin
 
-> Unified analysis, bug-hunt, and web-research plugin with shared pattern pipeline.
-> 51 tools across 3 domains — code analysis, vulnerability scanning, and autonomous web research.
+> Bug-hunt and web-research plugin with shared pattern pipeline.
+> 31 tools across 2 domains — vulnerability scanning and autonomous web research.
+> (Code analysis lives in agentiker-code-intel: ``code_meta op=framework``, ``code_review op=ui_gap``.)
 
 ## 📋 Table of Contents
 
@@ -19,15 +20,14 @@
 
 Hermes comes with basic search and read tools. When you need deeper insights — architecture analysis, vulnerability scanning, or multi-source web research — you'd normally juggle multiple tools and manual workflows.
 
-**Scout combines three capabilities into one plugin:**
+**Scout covers two capabilities in one plugin** (code analysis moved to ``agentiker-code-intel`` with the 2026-12-21 consolidation):
 
 | Domain | What it does |
 |--------|-------------|
-| **Analysis** | Code & architecture analysis — dependency graphs, complexity, dead code, security, UI gaps, trend tracking |
 | **Bug-Hunt** | Automated pattern-based vulnerability scanning — find bugs, triage, verify fixes, track history |
 | **Research** | Autonomous web research — search → scrape → synthesize → save with full lifecycle management |
 
-The **shared pattern pipeline** lets bug-hunt patterns feed into analysis scans and vice versa. Custom patterns discovered during analysis are immediately available for automated bug-hunt scans.
+The **shared pattern pipeline** lets custom patterns discovered during bug-hunt feed research and vice versa; code-scanning patterns live in code_intel (``code_review op=security_scan``).
 
 ---
 
@@ -45,11 +45,6 @@ cd agentiker-scout
 pip install "PyYAML>=6.0,<7" "packaging>=23.0,<27"
 ```
 
-### Analyse einen Codebase
-```python
-analysis_architecture(path="/path/to/project", depth=2)
-```
-
 ### Bug-Hunt starten
 ```python
 session = bug_hunt_start(project="/path/to/project", scope="quick")
@@ -62,14 +57,12 @@ bug_hunt_report(session_id=session["session_id"], format="markdown")
 research_auto(query="Neueste Medusa v2 Features 2026", depth=3)
 ```
 
-### Cross-Plugin: code-intel Analyse-Findings scouten
+### Cross-Plugin: code-intel Findings scouten
 ```python
-analysis_deadcode(path="src/")
-analysis_security(path="src/")
-# Findings automatisch in scout Pattern-Library
-bug_hunt_pattern(action="list_categories")
+code_review(op="security_scan", path="src/")   # code_intel
+bug_hunt_pattern(action="list_categories")      # scout
 ```
-```
+
 
 ---
 
@@ -77,39 +70,13 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.69-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4025%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.70-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2928%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.69
+**Version:** 0.6.70
 
-**Tests:** 4025 tests
+**Tests:** 2928 tests
 
-**Tools (51):**
-
-
-### Analysis — Code & Architecture (20 Tools)
-
-| Tool | Description |
-|------|-------------|
-| `analysis_architecture` | Full architecture analysis: workspace structure to dependency graph to hot paths to cycle detection to complexity hotspots. |
-| `analysis_ask` | Ask a natural language question about a codebase using fts5-memory context. |
-| `analysis_deadcode` | Dead code analysis: unused imports, unused functions, orphaned error handlers. |
-| `analysis_dependency_risk` | Rate dependency risks (score 0-10) for a file or project. |
-| `analysis_diff` | Compare two analysis results and show what changed — structured diff. |
-| `analysis_diff_analysis` | Compare two git refs and show changed functions with complexity delta. |
-| `analysis_framework` | Show the framework profile of a project with confidence scoring. |
-| `analysis_graph` | Generate a Mermaid diagram from analysis results (dependency, cycles, summary). |
-| `analysis_inspect` | Multi-step code analysis: symbols → definition → references → call hierarchy. |
-| `analysis_pattern_discover` | Discover code patterns that look like bugs but aren't covered by shared patterns. |
-| `analysis_performance` | Performance analysis: bottlenecks, complexity hotspots, slow paths. |
-| `analysis_report` | Generate a structured analysis report from findings and persist in the local memory. |
-| `analysis_review` | Automated code review between git refs: diff + security + complexity delta. |
-| `analysis_risk` | Multi-factor risk assessment: dependency + complexity + deadcode + security + hotspots. |
-| `analysis_security` | Security analysis: orphaned error handlers, vulnerability patterns, anti-patterns. |
-| `analysis_test_insight` | Analyze test coverage of a symbol or project, generate scaffolds. |
-| `analysis_trend` | Trend analysis over time: symbol count, dead code, complexity hotspots. |
-| `analysis_ui_gap` | UI gap analysis: backend modules without admin/storefront pages, orphan pages. |
-| `analysis_ui_inspect` | UI element analysis: A11y tree + DOM inspection + console/network check. |
-| `analysis_watch` | Set up recurring analysis watch (cron job) with change reporting. |
+**Tools (31):**
 
 
 ### Bug-Hunt — Vulnerability Scanning (14 Tools)
@@ -156,6 +123,13 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.70] — 2026-12-21
+
+Konsolidierung: die analysis-Domain ist entfernt — Code-Analyse lebt in
+agentiker-code-intel (code_meta op=framework, code_review op=ui_gap; 0.6.151).
+Scout hat nur noch die zwei Dispatcher bughunt und research (31 Tools).
+
+
 ## [0.6.69] — 2026-12-21
 
 ### Konsolidierung D: Nutzungs-Messung mit Fehlerflag wie code_intel
@@ -181,22 +155,6 @@ bug_hunt_pattern(action="list_categories")
   `analysis(op="inspect", depth=3)`, `research_start(...)` →
   `research(op="start", …)`, `code_security_scan` → `code_review(op="security_scan")`).
 
-## [0.6.67] — 2026-12-21
-
-### Konsolidierung A: System-Prompt-Sektion, Abgabe-Mapping/Baseline
-
-- **System-Prompt-Sektion** (`__init__.py`): `register()` registriert jetzt
-  `ctx.register_system_prompt_section("scout", _STEERING_TEXT)` — minimal, nur
-  bughunt-Dispatcher (Start/Finding/Triage/Report) plus Bridge-Beispiel; aeltere
-  Hermes-Versionen ohne die API bekommen nur eine Debug-Zeile. Die Sektion wandert
-  in Phase 2 mit bughunt nach code_intel. Tests:
-  `tests/test_system_prompt_section.py` (5 Tests).
-- **Abgabe-Doku** (`references/abgabe-mapping.md`, `references/abgabe-baseline.md`):
-  Op-Mapping je Domain (analysis → code_intel inkl. zwei echte Verluste
-  framework/ui_gap, research → Firecrawl, bughunt → code_intel Phase 2),
-  Streichliste, Eager-Schema- und Usage-Baseline (scout 3 Dispatcher/17.788 Zeichen,
-  code_intel 7/19.511 Zeichen von 4.900 Tokens Budget).
-
 <!-- END README_AUTO -->
 
 ---
@@ -216,7 +174,6 @@ bug_hunt_pattern(action="list_categories")
 
 Scout plugin tools can be called directly by subagents. When a subagent runs analysis, bug-hunt, or research tasks, it uses the Scout tool namespaces:
 
-- `analysis_*` — Code & Architecture Analysis
 - `bug_hunt_*` — Vulnerability Scanning
 - `research_*` — Web Research & Synthesis
 
@@ -290,10 +247,10 @@ cd ~/.hermes/plugins/agentiker-scout
 ```
 
 **Key design decisions:**
-- **Intent-Priority-Scoring** — `bug > research > analysis` — when multiple domains could handle a query, the highest-priority handler wins
-- **Shared Pattern Pipeline** — patterns from bug-hunt are available in analysis and vice versa
+- **Intent-Priority-Scoring** — `bug > research` — when multiple domains could handle a query, the highest-priority handler wins
+- **Shared Pattern Pipeline** — Patterns aus Bug-Hunt und Research
 - **Single pre_llm_call Hook** — one hook handles all 3 domains instead of 3 separate hooks
-- **Tool name compatibility** — `analysis_*`, `bug_hunt_*`, `research_*` namespaces preserved for backward compatibility
+- **Tool name compatibility** — `bug_hunt_*` und `research_*` bleiben erhalten; die analysis-Domain ist in code_intel aufgegangen
 
 ---
 

@@ -125,57 +125,6 @@ def test_nan_is_sanitized_on_load(store):
 
 # --- C6: Fehler-Dict der Sicherheitssektion ist kein "ok" -----------------
 
-def test_security_timeout_is_not_ok(monkeypatch, tmp_path):
-    import scout.shared.registry as reg_mod
-    from scout.analysis.tools import base as B
-    from scout.analysis.tools import perf_sec as PS
-
-    class _NoHost:
-        def dispatch(self, name, args=None, **kwargs):
-            return None
-
-        def get_entry(self, name):
-            return None
-
-    monkeypatch.setattr(reg_mod, "registry", _NoHost())
-    monkeypatch.setattr(reg_mod, "hermes_has_tool", lambda name: False)
-    monkeypatch.setattr(
-        B, "_run_shared_pattern_scans",
-        lambda path, kinds=None, scan_language="", timeout=None: {
-            "pattern_matches": [], "patterns_scanned": 0})
-    monkeypatch.setattr(
-        PS, "_call_tool",
-        lambda name, timeout=120, **kw: {
-            "error": f"timeout after {timeout}s", "tool": name})
-
-    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
-    result = json.loads(PS.analysis_security_tool(
-        {"path": str(tmp_path), "kinds": ["all"], "persist": False}))
-
-    assert result["status"] != "ok", (
-        "Sicherheits-Timeout darf nicht als ok gemeldet werden: %r"
-        % (result.get("status"),))
-    assert result.get("degraded") is True
-
-
-# --- C7: "skipped" ist kein Erfolg ---------------------------------------
-
-def test_skipped_section_is_not_a_failure():
-    """R20-C7: bewusst NICHT als Ausfall gezaehlt (Befund nach Pruefung verworfen).
-
-    "skipped" heisst "nicht angefordert" (z.B. kinds ohne ``error``-Parameter).
-    Als Ausfall gezaehlt kippte ein sonst sauberer Lauf auf ``status: error``
-    — siehe tests/test_analysis/test_coverage_perf_sec_paths.py.
-    """
-    from scout.analysis.tools.base import _section_failed
-
-    assert _section_failed({"status": "skipped"}) is False
-    assert _section_failed({"status": "error"}) is True
-    assert _section_failed({"status": "partial"}) is False
-
-
-# --- B1: Filter muessen Text sein ---------------------------------------
-
 def test_list_rejects_non_string_filters(store):
     from scout.bughunt.tools import session as S
 
@@ -232,27 +181,6 @@ def test_unknown_pattern_skips_tree_walk(store, monkeypatch, tmp_path):
 
 # --- R20-01: stats ruft den analysis-Dispatcher -------------------------
 
-def test_stats_calls_analysis_dispatcher(store, monkeypatch):
-    from scout.bughunt.tools import base as B
-    from scout.bughunt.tools import session as S
-
-    seen = []
-
-    def fake_call_tool(name, **kwargs):
-        seen.append((name, kwargs))
-        return {"risk_score": 7}
-
-    monkeypatch.setattr(B, "_call_tool", fake_call_tool)
-    sid = json.loads(S.bug_hunt_start(
-        {"project": "/tmp/x", "scope": "quick"}))["session_id"]
-    result = json.loads(S.bug_hunt_stats({"session_id": sid}))
-
-    assert ("analysis", {"inject_format": False, "op": "risk", "path": "/tmp/x"}) in seen, seen
-    assert result.get("risk_score") == 7
-    assert "risk_error" not in result
-
-# --- Runde 20, P3-Welle (0.6.61) ----------------------------------------
-
 def test_frameworks_filter_reports_not_applied(store, tmp_path):
     """R21-B4: ``applied`` sagt, ob der Filter Patterns entfernt hat.
 
@@ -299,16 +227,3 @@ def test_export_rejects_non_string_output(store):
 
     assert result["status"] == "error"
     assert "output" in result["error"]
-
-
-def test_call_tool_passes_timeout_as_tool_argument(monkeypatch):
-    """R20-C1: ``timeout=`` ist ein Tool-Argument, der Watchdog heisst anders."""
-    from scout.analysis.tools import base as B
-
-    seen = {}
-    monkeypatch.setattr(B, "_run_tool",
-                        lambda name, inject_format=True, **kw: seen.update(kw) or {"ok": True})
-
-    B._call_tool("irgendein_tool", timeout=5)
-
-    assert seen.get("timeout") == 5, "timeout muss beim Tool ankommen"

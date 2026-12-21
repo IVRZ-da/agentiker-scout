@@ -153,5 +153,5 @@ def test_c12_relative_hermes_home_is_resolved_for_both_roots(tmp_path, monkeypat
 def test_c13_op_is_normalized():
     assert usage._op_of({"args": {"op": "  BUG_HUNT_Scan "}}) == "scan"
     assert usage._op_of({"args": {"op": "research_save"}}) == "save"
-    assert usage._op_of({"args": json.dumps({"op": "ANALYSIS_Grep"})}) == "grep"
+    assert usage._op_of({"args": json.dumps({"op": "RESEARCH_Grep"})}) == "grep"
     assert usage._op_of({"args": {"op": "  "}}) is None

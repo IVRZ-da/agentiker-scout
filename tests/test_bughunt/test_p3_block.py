@@ -212,41 +212,6 @@ def test_same_include_set_runs_once(tmp_path):
     assert len(result["G2"]) == 1, result
 
 
-# ─── A7: Analysis-Origin ist stabil ──────────────────────────────────────
-
-def test_analysis_session_exposes_a_stable_id(tmp_path):
-    """A7: ohne eigene ID fiel der Origin auf den Intent zurueck — zwei
-    Sessions desselben Intents kollidierten und die zweite ging verloren."""
-    from fts5_memory.store import Store
-
-    import scout.shared.memory as memory_mod
-    from scout.analysis.analysis_session import _analysis_session
-
-    _analysis_session.reset()
-    _analysis_session.start("code", "erste Analyse")
-    first = _analysis_session.session_id
-    assert first, "start() muss eine ID vergeben"
-    assert memory_mod._get_analysis_session()["analysis_id"] == first
-
-    db = tmp_path / "a7.db"
-    store = Store(db_path=db)
-    assert memory_mod.persist_analysis(store=store) is True
-    # Retry derselben Session: gleicher Hash + Origin, keine zweite Zeile.
-    memory_mod.persist_analysis(store=store)
-    assert len(Store(db_path=db).search("analysis", limit=10, scope="analysis")) == 1
-
-    # Zweite Session mit denselben Zaehlern: eigener Origin, eigene Zeile.
-    _analysis_session.reset()
-    _analysis_session.start("code", "zweite Analyse")
-    assert _analysis_session.session_id != first
-    assert memory_mod.persist_analysis(store=store) is True
-    rows = Store(db_path=db).search("analysis", limit=10, scope="analysis")
-    assert len(rows) == 2, rows
-    _analysis_session.reset()
-
-
-# ─── B11: Schema-Drift ──────────────────────────────────────────────────
-
 def _schema(op: str) -> dict:
     import json as _json
 

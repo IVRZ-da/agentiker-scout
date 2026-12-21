@@ -97,16 +97,20 @@ class TestRegisterTools:
         with patch.object(Path, "exists", return_value=False):
             _register_tools(mock_plugin_context)
 
-    def test_registry_json_is_not_a_source(self, mock_plugin_context):
+    def test_registry_json_is_not_a_source(self, mock_plugin_context, tmp_path, monkeypatch):
         """Seit 0.6.0 liest _register_tools die JSON-Datei nicht mehr.
 
-        Die Wahrheit liegt in den Domaenen (shared/tool_registry.collect());
+        Die Wahrheit liegt in den Domains (shared/tool_registry.collect());
         scout_tool_registry.json ist ein erzeugtes Artefakt. Eine korrupte
         Datei darf die Registrierung also weder stoeren noch verhindern.
         """
-        with patch.object(Path, "exists", return_value=True):
-            with patch.object(Path, "read_text", return_value="corrupt json {"):
-                _register_tools(mock_plugin_context)
+        registry_file = Path(__file__).resolve().parent.parent / "scout_tool_registry.json"
+        original = registry_file.read_text(encoding="utf-8")
+        try:
+            registry_file.write_text("corrupt json {", encoding="utf-8")
+            _register_tools(mock_plugin_context)
+        finally:
+            registry_file.write_text(original, encoding="utf-8")
 
         assert mock_plugin_context.register_tool.called, "keine Tools registriert"
         names = [c.args[0] for c in mock_plugin_context.register_tool.call_args_list]

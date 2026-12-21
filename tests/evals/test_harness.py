@@ -24,8 +24,8 @@ GOLDEN = PLUGIN_DIR / "tests" / "evals" / "golden_tasks.json"
 MANIFEST = PLUGIN_DIR / "plugin.yaml"
 HARNESS = PLUGIN_DIR / "scripts" / "run_evals.py"
 
-MIN_TASKS = 12
-DOMAINS = {"bughunt", "research", "analysis"}
+MIN_TASKS = 10
+DOMAINS = {"bughunt", "research"}
 TIERS = {"local", "requires_code_intel", "requires_firecrawl"}
 
 

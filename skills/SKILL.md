@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.67
+version: 0.6.70
 author: agentiker
 license: MIT
 metadata:
@@ -10,17 +10,21 @@ metadata:
     related_skills: [plan-follow, code-intel-plugin-maintenance, hermes-plugin-development]
 ---
 
-> **Aufrufweg (seit 0.6.5):** Es gibt keine Einzel-Tools mehr, sondern **drei
-> Namespace-Dispatcher** — `analysis`, `bughunt`, `research` — jeweils mit `op=`.
+> **Aufrufweg (seit 0.6.5):** Es gibt keine Einzel-Tools mehr, sondern **zwei
+> Namespace-Dispatcher** — `bughunt`, `research` — jeweils mit `op=`. Die fruehere
+> `analysis`-Domain ist am 2026-12-21 in `agentiker-code-intel` aufgegangen
+> (`analysis_inspect` → `code_search op=inspect/overview` usw., Framework →
+> `code_meta op=framework`, UI-Gaps → `code_review op=ui_gap`; volles Mapping:
+> `references/abgabe-mapping.md`).
 > Beispiele unten in der neuen Form: `bughunt(op="scan", path=…)`,
-> `analysis(op="inspect", path=…, depth=3)`, `research(op="start", query=…)`.
-> Wo dieser Skill noch alte Namen (`bug_hunt_scan`, `analysis_inspect`, …) im
-> Fliesstext nennt, ist der **`op`-Wert** gemeint (Kurzname ohne Domain-Praefix).
+> `research(op="start", query=…)`.
+> Wo dieser Skill noch alte Namen (`bug_hunt_scan`, …) im Fliesstext nennt, ist
+> der **`op`-Wert** gemeint (Kurzname ohne Domain-Praefix).
 > `SCOUT_NAMESPACES=0` stellt die Einzel-Tools wieder her.
 
 # Scout Plugin
 
-Fusion von **analysis**, **bughunt** und **deep-research** in ein Plugin mit Shared Pattern Pipeline.
+Fusion von **bughunt** und **deep-research** in ein Plugin mit Shared Pattern Pipeline (die analysis-Domain wurde 2026-12-21 in code_intel konsolidiert).
 
 ## Architektur
 
@@ -32,43 +36,21 @@ scout/                          # Plugin-Root
 │
 ├── shared/                     # Gemeinsame Infrastruktur
 │   ├── grep_batch.py            # ein grep fuer alle Patterns (ERE `-E`, Chunking, Fixed-String-Fallback)
-│   └── paths.py                 # zentrale Datenpfade (SCOUT_DATA_DIR)
+│   ├── paths.py                 # zentrale Datenpfade (SCOUT_DATA_DIR)
+│   ├── tool_call.py             # _call_tool/_run_tool fuer code_intel-Aufrufe aus bughunt
+│   └── detectors/ … framework_detector.py, yaml_rule_loader.py, dependency_scanner.py
+│                                # Framework-Erkennung fuer bug_hunt scan (frameworks=…);
+│                                # dieselben Detektoren liegen auch in code_intel (code_meta op=framework)
 │   ├── intent.py               # 1× Keyword-Detection statt 3× (mit Prioritäts-Wertung)
-│   ├── cache.py                # TTL-Cache (intent, pattern, analysis, research)
-│   ├── memory.py               # Persistenz ins lokale fts5-memory (analysis/bughunt/
-│   │                            #   research); direkter Store-Import, kein get_entry.
+│   ├── cache.py                # TTL-Cache (intent, pattern, research)
+│   ├── memory.py               # Persistenz ins lokale fts5-memory (bughunt/research);
+│   │                            #   direkter Store-Import, kein get_entry.
 │   │                            #   Ersetzt honcho.py (geloescht), Schalter:
 │   │                            #   SCOUT_MEMORY_BACKEND=fts5|off
 │   ├── patterns.py             # Shared Pattern Repository (CRUD + Migration)
 │   └── patterns_research.py    # Research-Patterns (4 Vorlagen)
 │
-├── analysis/                   # Code-Analyse (20 analysis_* Tools)
-│   ├── analysis_core.py        # Session-Management + Memory-Persistenz
-│   ├── analysis_intent.py      # Intent-Erkennung (Legacy, von shared/intent.py abgelöst)
-│   ├── analysis_session.py     # AnalysisSession-Klasse
-│   ├── analysis_profiles.py    # Profile-System (all/code/architecture/...)
-│   ├── analysis_tools.py       # 25 Tool-Handler Re-Export Facade
-│   └── tools/                  # 15+ Tool-Module
-│       ├── base.py             # Shared Pattern Execution + Path-Validierung
-│       ├── schemas.py          # JSON-Schemas für alle 25 Tools
-│       ├── inspect.py          # analysis_inspect
-│       ├── arch_deadcode.py    # analysis_architecture, _deadcode, _dependency_risk, _risk
-│       ├── diff_trend_watch.py # analysis_diff, _trend, _watch, _diff_analysis
-│       ├── perf_sec.py         # analysis_performance, _security, _ask
-│       ├── framework_query_move.py # analysis_framework, _code_query, _code_move
-│       ├── graph_patterns.py   # analysis_graph, _pattern_discover
-│       ├── report.py           # analysis_report
-│       ├── ui_gap.py           # analysis_ui_gap
-│       ├── ui_discovery.py     # UI-Layer-Erkennung
-│       ├── mapping.py          # Coverage-Matrix
-│       # timeline.py entfernt (0.6.0: code_timeline direkt nutzen)
-│       # duplicates.py entfernt (0.6.0: code_duplicates direkt nutzen)
-│       ├── review.py           # analysis_review
-│       # graph_query.py entfernt (0.6.0: code_graph_query direkt nutzen)
-│       ├── test_insight.py     # analysis_test_insight
-│       # migration.py entfernt (0.6.0: code_migration direkt nutzen)
-│
-├── bughunt/                    # Bug-Scans (13 bug_hunt_* Tools)
+├── bughunt/                    # Bug-Scans (14 bug_hunt_* Tools)
 ├── research/                   # Web-Recherche (17 research_* Tools)
 │   ├── planner.py              # Fragen zerlegen, Budget verteilen (pure)
 │   ├── fetcher.py              # Firecrawl-Client (urllib, Retry, Degradation)
@@ -87,9 +69,8 @@ scout/                          # Plugin-Root
 │
 ├── tests/                      # Zahl: scripts/generate_readme.py --check
 │   ├── conftest.py             # Shared Mock-Infrastruktur
-│   ├── test_analysis/          # 25 Tool-Tests
-│   ├── test_bughunt/           # 542 Tests
-│   └── test_research/          # 281 Tests
+│   ├── test_bughunt/           # Bug-Hunt-Suite
+│   └── test_research/          # Research-Suite
 │
 ├── skills/SKILL.md             # Companion Skill
 ├── CHANGELOG.md
@@ -101,17 +82,17 @@ scout/                          # Plugin-Root
 ```
 bughunt(op="close") → _auto_deduce_patterns() → shared/patterns.save_pattern()
                                                       │
-analysis(op="security"/"deadcode") → shared/patterns.run() ◄──┘
-                                                      │
-analysis(op="pattern_discover") → scannt → vergleicht ◄─────┘
-                                                      │
 research(op="start", pattern=...) → patterns_research.get() ←┘
 research(op="save") → findings → _auto_deduce_patterns() ────┘
 ```
 
-## Tools (3 Dispatcher, 50 Ops)
+Die Code-Scan-Strecke (analysis security/deadcode und pattern_discover) gibt es in
+Scout nicht mehr; `code_review(op="security_scan")` in code_intel ist die Quelle.
 
-Seit v0.6.5 sind die 50 Einzel-Tools zu **drei Namespace-Dispatchern** fusioniert
+## Tools (2 Dispatcher, 31 Ops)
+
+Seit der Konsolidierung (0.6.70) gibt es **zwei Namespace-Dispatcher** (`bughunt` 14 Ops,
+`research` 17 Ops); sie gingen 0.6.5 aus 50 Einzel-Tools hervor
 (Analogie zu code_intel v0.6.25). Jeder Dispatcher nimmt `op` plus die Parameter des
 gewählten Ops. **Ob du sie direkt aufrufst oder über `tool_call`, entscheidet nicht das
 Plugin, sondern `tools.tool_search.enabled` in der config:** `off` = alle Plugin-Tools
@@ -122,20 +103,18 @@ Session, in der es das Tool nicht gibt (und umgekehrt).
 
 | Dispatcher | Ops | Aufgabe |
 |---|---:|---|
-| `analysis` | 20 | Code- & Architektur-Analyse |
-| `bughunt` | 13 | Vulnerability-Scanning, Findings, Fixes |
+| `bughunt` | 14 | Vulnerability-Scanning, Findings, Fixes |
 | `research` | 17 | Web-Recherche, Belegsuche |
 
 ```python
-analysis(op="inspect", path="/srv/app", depth=3)
 bughunt(op="start", project="/srv/app")
 bughunt(op="scan", preset="medusa-full")   # genau eines: preset ODER patterns
 research(op="start", query="...", depth=3)
 ```
 
-Die alten Namen (`analysis_inspect`, `bug_hunt_scan`, …) funktionieren weiter als
+Die alten Namen (`bug_hunt_scan`, `research_save`, …) funktionieren weiter als
 `op`-Wert — nicht mehr als eigener Tool-Name. `SCOUT_NAMESPACES=0` stellt die
-1:1-Registrierung aller 50 Tools wieder her (deferred, ohne Core-Rebind).
+1:1-Registrierung aller 31 Tools wieder her (deferred, ohne Core-Rebind).
 
 **Scan-Typen (op=`scan`):** grep, code_security_scan, code_search_by_error, code_todo_finder, code_duplicates, code_merge_conflict, code_search, code_diagnostics
 
@@ -584,11 +563,11 @@ Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round
 | Duplikate finden | `code_duplicates` | `grep` + manuell | AST-Vergleich |
 | TODO/FIXME finden | `code_todo_finder` | `grep -rn "TODO"` | Git-basiert, strukturiert |
 | Grosse Refactorings | `code_refactor` / `code_batch_refactor` | `sed` / `patch` | AST-bewusst, Dry-Run |
-| Plugin/Projekt analysieren | `analysis(op="inspect", depth=3)` | `search_files` + `read_file` | All-in-one: Symbole + Struktur + Diagnostics |
-| Architektur-Checks | `analysis(op="architecture")` | `grep` + `tree` | Abhängigkeitsgraph + Zyklen |
-| Dead Code erkennen | `analysis(op="deadcode")` | `grep` nach Imports | AST-gestützt, Cross-File |
-| Performance-Hotspots | `analysis(op="performance")` | Manuelle Analyse | Complexity + Hot Paths |
-| Security-Scan | `analysis(op="security")` oder `code_review(op="security_scan")` | `grep` nach Secrets | Pattern-basiert, 30+ Rules |
+| Plugin/Projekt analysieren | `code_search(op="search", path=…)` (code_intel) | `search_files` + `read_file` | All-in-one: Symbole + Struktur + Diagnostics |
+| Architektur-Checks | `code_graph(op="dependency_graph")` (code_intel) | `grep` + `tree` | Abhängigkeitsgraph + Zyklen |
+| Dead Code erkennen | `code_review(op="unused_finder")` (code_intel) | `grep` nach Imports | AST-gestützt, Cross-File |
+| Performance-Hotspots | `code_graph(op="hot_paths")` (code_intel) | Manuelle Analyse | Complexity + Hot Paths |
+| Security-Scan | `code_review(op="security_scan")` (code_intel) | `grep` nach Secrets | Pattern-basiert, 30+ Rules |
 | Bug-Hunt automatisieren | `bughunt(op="scan", patterns=[…])` | `grep`+`regex` + manuelle Findings | 67 Built-in Patterns, auto-categorize |
 | Bug-Hunt Session verwalten | `bughunt(op="start|finding|list|triage")` | Todo-Liste | Strukturiert, persistiert, exportierbar |
 | Web-Recherche | `research(op="auto", query=y)` oder `mcp__firecrawl__firecrawl_search` | `web_search` | Tiefe Recherche, auto-synthetisiert |
@@ -598,7 +577,6 @@ Abschlussbericht: [references/hunt-to-fix-round.md](references/hunt-to-fix-round
 Die Tool-Definitionen liegen bei der Domaene, nicht in einer zentralen Datei:
 
 ```
-analysis    analysis/analysis_tools.py::TOOL_HANDLERS   (Schema + Handler)
 bughunt     bughunt/data/tool_schemas.json              (Name, Handler, Schema)
 research    research/data/tool_schemas.json             (dito)
 ```
@@ -620,8 +598,8 @@ entferntes Tool macht 5 Tests rot).
 
 - **`data/` im `.gitignore` löscht eine ganze Domäne.** Das Muster ohne Anker
   ignoriert `bughunt/data/` und `research/data/` mit — die Schemas kommen nie ins
-  Repo, `collect()` sieht nur noch `analysis`, und für Katalog-Nutzer registriert
-  die Domäne gar nicht (kein Fehler, nur ein fehlendes Tool). Auf `/data/` ankern,
+  Repo, `collect()` sieht dann nur noch die andere Domäne, und für Katalog-Nutzer
+  registriert die Domäne gar nicht (kein Fehler, nur ein fehlendes Tool). Auf `/data/` ankern,
   ebenso `/data/sessions/` und `/data/patterns/`. `bughunt/data/patterns_data.json`
   ist dagegen Code (die Built-in-Patterns) und bleibt versioniert.
 - **Eine unvollständige JSON schrumpft das `op`-Enum still.** Die Datei ist die
@@ -630,13 +608,11 @@ entferntes Tool macht 5 Tests rot).
   Nach jeder Tool-Änderung `len(exportierte Handler)` gegen `len(JSON-Einträge)`
   stellen, dann `scripts/gen_tool_registry.py` und `scripts/generate_readme.py`
   nachziehen (sonst ist der Drift-Test rot). Beim Nachziehen Zähl-Pins in Tests
-  und Lint (`== 42`, Domain-Map `{analysis, bughunt, research}`) mittziehen.
+  und Lint (`== 31`, Domain-Map `{bughunt, research}`) mittziehen.
 
-**Die drei Domaenen speichern ihre Schemas in verschiedenen Formen.** Ein Skript,
-das `entry["schema"]["properties"]` annimmt, aendert nur eine von drei:
+**Beide Domaenen speichern ihre Schemas im selben Format** (Liste von Einträgen):
 
 ```
-analysis   analysis/tools/schemas_data.json   {KEY: {name, description, parameters: {properties}}}
 bughunt    bughunt/data/tool_schemas.json     [{name, handler_module, handler_name, schema: {parameters: {properties}}}]
 research   research/data/tool_schemas.json    [{name, …, schema: {parameters: {properties}}}]
 ```
@@ -781,10 +757,15 @@ Der Session-Store ist eine JSON-Datei pro Session. Vier Regeln beim Arbeiten dar
 
 ### Persistenz: fts5-memory (ersetzt das abgeschaltete Host-Memory)
 
+> **Hinweis (0.6.70):** Die analysis-Domain ist entfernt. Beispiele mit
+> `_analysis_session`/`persist_analysis` in diesem Abschnitt sind historische
+> Lehren; die aktuellen Getter sind `_get_bughunt_session_obj` und
+> `_get_research_session`.
+
 Session-Zusammenfassungen gehen beim Session-Ende ins lokale `agentiker-fts5-memory`.
 Das frueher genutzte Host-Memory ist im Betrieb abgeschaltet (`{}`-Block in der
 Config, keine Unit, keine zugehoerigen Tools) — jeder Code, der dorthin persistiert,
-ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis`,
+ist still tot. `shared/memory.py` exportiert `on_session_end`,
 `persist_bughunt`, `persist_research`, `search_memory`, `memory_available`.
 
 - **Direkt importieren, nicht `get_entry`.** `from fts5_memory.store import Store`.
@@ -805,7 +786,7 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
 - **API:** `Store(db_path=None, read_only=False)`; `add(content, source, origin,
   scope, skill)` ist idempotent per Inhalts-Hash und liefert `None` bei Duplikat;
   `search(query, limit, scope, skill)`; `close()`. DB: `~/.hermes/fts5_memory/memory.db`.
-- **Scope = Domain** (`analysis`, `bughunt`, `research`), **Origin =
+- **Scope = Domain** (`bughunt`, `research`), **Origin =
   `scout/<domain>/<session-id>`** bzw. der Aufrufzeitpunkt, wenn es keine Session-ID
   gibt. Ohne eigene Kennung landen alle Laeufe einer Domain in EINEM Origin, und
   `forget_origin` loescht die ganze Historie auf einmal.
@@ -875,11 +856,11 @@ ist still tot. `shared/memory.py` exportiert `on_session_end`, `persist_analysis
   `scope="analysis"`. Der alte `persist_analysis_session` in `analysis_core` (nie
   registriert, haette beim Nachregistrieren doppelt geschrieben) und `memory_hint`
   (nie aufgerufen) sind entfernt. Eine Domain, ein Handler, ein Payload.
-- **Ein neuer Turn-Stand ist kein neuer Fakt.** `analysis` schreibt ueber
+- **Ein neuer Turn-Stand ist kein neuer Fakt.** `persist()` schreibt fuer jede Domain ueber
   `store.replace_origins` statt `add`: der alte Stand wird `valid_until`, der neue
-  gueltig. Ohne das liefert `search(scope='analysis')` Zwischenstaende als
+  gueltig. Ohne das liefert `search(scope=…)` Zwischenstaende als
   konkurrierende Wahrheiten. `DOMAINS` ist die einzige Quelle fuer den Loop im
-  Session-Ende — die drei Aufrufe standen vorher hart kodiert daneben.
+  Session-Ende — die Aufrufe standen vorher hart kodiert daneben.
   **Identischer Inhalt ist Erfolg, nicht Fehlschlag:** `replace_origins` meldet dann
   `{added:0, removed:0, superseded:0, reactivated:0}` und schreibt nichts. Wer daraus
   `False` macht, laesst `on_session_end` „Write fehlgeschlagen — Session bleibt fuer Retry"
@@ -950,7 +931,7 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
   Dem Nutzer sagen, statt denselben Fehler erneut zu jagen. **Erkennungsmerkmal:**
   `plugin-deploy` meldet `live now: handlers, hooks, commands`, aber ein NEUES Antwortfeld
   fehlt (z.B. `auto_findings_omitted`) oder ein neuer Fehlertext kommt nicht — dann ist
-  das Submodul gecacht (`bughunt.tools.scan`, `shared.grep_batch`, `analysis.tools.*`),
+  das Submodul gecacht (`bughunt.tools.scan`, `shared.grep_batch`, `shared.tool_call`),
   nicht der Handler. Der Fix ist im Frischprozess belegt, live erst nach Neustart.
 - **Argumente in Fehlertexten und Antworten an EINER Stelle kuerzen.**
   `base.short_arg(value, limit=64)` liefert `…(len=N)` fuer lange Eingaben,
@@ -1119,9 +1100,9 @@ verworfen statt persistiert") ist derselbe Befund in Prosa.
 
 | Schnelle Web-Suche | `mcp_firecrawl_firecrawl_search` | `web_search` | Firecrawl ist FIRST laut SOUL.md |
 | DB Health-Check | `mcp_postgres_mcp_analyze_db_health` | Manuelle Queries | Indizes, Connections, Vacuums in einem |
-| UI Gap Analysis | `analysis(op="ui_gap")` | Manuelles Form-Vergleichen | Backend vs Frontend automatisch |
-| Code Review zwischen Branches | `analysis(op="review")` oder `code_review(op="review_assistant")` | Manuelles Diff-Checken | Security + Complexity + Dead Code |
-| Framework erkennen | `analysis(op="framework")` | `package.json` + `go.mod` lesen | Automatischer Tech-Stack |
+| UI Gap Analysis | `code_review(op="ui_gap")` (code_intel) | Manuelles Form-Vergleichen | Backend vs Frontend automatisch |
+| Code Review zwischen Branches | `code_review(op="review_assistant")` (code_intel) | Manuelles Diff-Checken | Security + Complexity + Dead Code |
+| Framework erkennen | `code_meta(op="framework")` (code_intel) | `package.json` + `go.mod` lesen | Automatischer Tech-Stack |
 | Nach Session-Details suchen | `session_search(query=...)` | `grep` über die Session-Dateien | FTS5, schnell, strukturiert |
 
 ### 🔴 Wann NIEMALS grep im Terminal
@@ -1168,7 +1149,7 @@ Ein `pre_llm_call` Hook ersetzt 3 separate Hooks. Bei Keyword-Overlap gewinnt di
 # ~/.hermes/config.yaml
 plugins:
   enabled:
-    - scout  # statt analysis, bughunt, deep-research
+    - scout  # statt bughunt, deep-research; analysis -> code_intel
 
 skills:
   external_dirs:
@@ -1212,7 +1193,7 @@ Drei Fallen beim Aufruf fremder Plugins:
   code_intel (ab 0.6.25) registriert nur noch 7 Namespace-Dispatcher; `code_symbols`
   usw. laufen in `Unknown tool`. Ein Alias-Layer, den nur einzelne Aufrufer benutzen,
   ist wirkungslos: er existierte, hing aber an 2 von ~50 Stellen — der Rest lieferte
-  `Unknown tool: code_symbols` und die Analysis-Tools gaben still leere Listen zurueck
+  `Unknown tool: code_symbols` und code-intel-Tools gaben still leere Listen zurueck
   („✅ success" mit `symbols: 0`). `dispatch()` muss deshalb selbst aufloesen:
   Namen direkt probieren, bei aktivierten Namespaces auf `<dispatcher>` + `op`
   umschreiben und nach einer `Unknown tool`-Antwort in die Gegenrichtung wiederholen.
@@ -1264,10 +1245,10 @@ Registrierung:
 1. `scripts/debug_all_tools.py` ruft jeden der 50 Ops mit Fixture-Argumenten ueber
    `shared.tool_registry.collect()` auf und schreibt Status, Laufzeit, Ausgabegroesse
    und Vorschau nach `/tmp/scout_debug_report.json`. `SCOUT_TIMEOUT` begrenzt einzelne
-   Ops, `analysis|bughunt|research` als Argument filtert auf eine Domain.
+   Ops, `bughunt|research` als Argument filtert auf eine Domain.
 2. `scripts/e2e_code_intel_probe.py` stellt den Hermes-Host nach
    (`HostAdapter.dispatch_tool` + `HostRegistryView.get_entry`, dann
-   `registry.bind_context(host)`) und laesst die Analysis-Handler gegen echten
+   `registry.bind_context(host)`) und laesst die Tool-Handler gegen echten
    code_intel-Code laufen. Erwartung: Symbole > 0, Security-Findings > 0,
    Architecture-/Performance-Sections gefuellt. Laeuft mit dem Hermes-Python, nicht
    mit `/usr/bin/python3` (dort fehlen die Host-Module).

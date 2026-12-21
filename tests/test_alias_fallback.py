@@ -94,9 +94,9 @@ def test_unknown_name_still_reports_unknown(host):
     assert "Unknown tool" in str(result)
 
 
-def test_call_tool_direct_used_by_analysis(host):
-    """Der echte Aufrufpfad von analysis(op=deadcode)."""
-    from scout.analysis.tools.base import _call_tool_direct
+def test_call_tool_direct_used_by_bughunt(host):
+    """Der echte Aufrufpfad des Legacy-Alias code_unused_finder (shared.tool_call)."""
+    from scout.shared.tool_call import _call_tool_direct
 
     out = _call_tool_direct("code_unused_finder", path="/tmp/x", kinds=["imports"],
                             max_files=5, timeout=5)

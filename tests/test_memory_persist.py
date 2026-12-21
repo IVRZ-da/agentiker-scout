@@ -106,8 +106,7 @@ def test_store_failure_does_not_raise(fake_store):
     assert memory.persist("bughunt", {"session_id": "x"}, store=fake_store) is False
 
 
-def test_on_session_end_persists_all_three(monkeypatch, fake_store):
-    monkeypatch.setattr(memory, "_get_analysis_session", lambda: {"intent": "review", "findings_count": 2})
+def test_on_session_end_persists_all_domains(monkeypatch, fake_store):
     # persist_bughunt liest das Session-Objekt (einziger Weg zu den Daten)
     monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: _fake_bughunt_session())
     monkeypatch.setattr(memory, "_get_research_session", lambda: {"research_id": "r1", "query": "q"})
@@ -115,12 +114,11 @@ def test_on_session_end_persists_all_three(monkeypatch, fake_store):
     memory.on_session_end()
 
     scopes = {e["scope"] for e in fake_store.added}
-    assert scopes == {"analysis", "bughunt", "research"}
+    assert scopes == {"bughunt", "research"}
     assert fake_store.closed is True
 
 
 def test_on_session_end_skips_inactive_sessions(monkeypatch, fake_store):
-    monkeypatch.setattr(memory, "_get_analysis_session", lambda: None)
     monkeypatch.setattr(memory, "_get_bughunt_session", lambda: None)
     monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: None)
     monkeypatch.setattr(memory, "_get_research_session", lambda: None)
@@ -201,29 +199,6 @@ def test_off_blocks_search(monkeypatch):
     assert memory.search_memory("n1") == []
 
 
-def test_analysis_getter_reads_real_session():
-    """Der Getter liest die echte AnalysisSession — nicht ein Fake-Modul."""
-    from scout.analysis.analysis_session import _analysis_session
-
-    _analysis_session.reset()
-    _analysis_session.start("code", "Test")
-    try:
-        data = memory._get_analysis_session()
-        assert data is not None, "aktive Session wurde nicht erkannt"
-        assert data["intent"] == "code"
-        assert data["findings_count"] == 0
-        assert data["tools_used"] == 0
-    finally:
-        _analysis_session.reset()
-
-
-def test_analysis_getter_none_when_inactive():
-    from scout.analysis.analysis_session import _analysis_session
-
-    _analysis_session.reset()
-    assert memory._get_analysis_session() is None
-
-
 def test_bughunt_summary_from_real_session_object():
     from scout.bughunt.core.model import BugHuntSession
 
@@ -243,25 +218,6 @@ def test_bughunt_summary_from_real_session_object():
 
 def test_bughunt_summary_handles_none():
     assert memory._bughunt_summary(None) is None
-
-
-def test_on_session_end_writes_analysis_from_real_session(monkeypatch, fake_store):
-    """Ende-zu-Ende: echte AnalysisSession → Eintrag im Store."""
-    from scout.analysis.analysis_session import _analysis_session
-
-    monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: None)
-    monkeypatch.setattr(memory, "_get_research_session", lambda: None)
-    _analysis_session.reset()
-    _analysis_session.start("performance", "Test")
-    try:
-        memory.on_session_end()
-    finally:
-        _analysis_session.reset()
-
-    scopes = [entry["scope"] for entry in fake_store.added]
-    assert "analysis" in scopes, "Analyse-Session wurde nicht persistiert"
-    stored = json.loads([e for e in fake_store.added if e["scope"] == "analysis"][0]["content"])
-    assert stored["intent"] == "performance"
 
 
 def test_real_store_roundtrip(tmp_path):
@@ -303,38 +259,6 @@ def test_domains_persist_end_to_end(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS" in result.stdout
-
-
-def test_analysis_write_supersedes_the_previous_state(tmp_path):
-    """A7-Rest: ein neuer Turn-Stand ersetzt den alten statt ihn zu verdoppeln."""
-    from fts5_memory.store import Store
-
-    import scout.shared.memory as memory_mod
-    from scout.analysis.analysis_session import _analysis_session
-
-    db = tmp_path / "supersede.db"
-    store = Store(db_path=db)
-    try:
-        _analysis_session.reset()
-        _analysis_session.start("code", "erste Anfrage")
-        assert memory_mod.persist_analysis(store=store) is True
-        assert len(Store(db_path=db).search("analysis", limit=10, scope="analysis")) == 1
-
-        # Neuer Stand derselben Session: der alte wird geschlossen (valid_until).
-        _analysis_session.tools_used.append("code_search")
-        assert memory_mod.persist_analysis(store=store) is True
-        hits = Store(db_path=db).search("analysis", limit=10, scope="analysis")
-        assert len(hits) == 1, hits
-        # tools_used ist die Anzahl, nicht die Namen — der neue Stand hat 1.
-        assert '"tools_used": 1' in hits[0]["content"]
-        _analysis_session.reset()
-    finally:
-        store.close()
-
-
-# ======================================================================
-# R3-25: Store-Import im Gateway-Kontext (Plugin-Ordner steht nicht in sys.path)
-# ======================================================================
 
 
 def _gateway_like(monkeypatch, home):

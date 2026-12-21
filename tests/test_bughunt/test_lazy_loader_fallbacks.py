@@ -102,10 +102,10 @@ class TestGetFixMod:
 
 
 def test_call_tool_fallback_when_analysis_missing():
-    """Ohne analysis-Domaene liefert _call_tool einen Fehler-Dict, keinen Crash.
+    """Ohne ``scout.shared.tool_call`` liefert _call_tool einen Fehler-Dict, keinen Crash.
 
     Der Fallback entsteht beim Import — deshalb in einem eigenen Prozess, in dem
-    ein Meta-Path-Finder ``scout.analysis.tools.base`` blockiert.
+    ein Meta-Path-Finder ``scout.shared.tool_call`` blockiert.
     """
     script = f"""
 import sys, types
@@ -113,7 +113,7 @@ sys.path.insert(0, "{PLUGIN_ROOT.parent}")
 
 class Blocker:
     def find_spec(self, name, path=None, target=None):
-        if name == "scout.analysis.tools.base":
+        if name == "scout.shared.tool_call":
             raise ImportError("blockiert")
         return None
 

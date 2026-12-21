@@ -185,7 +185,7 @@ def build_fix_prompt(finding: dict, pattern: Optional[dict] = None, project_root
 - Nur die betroffene Datei editieren, keine anderen Dateien verändern
 - Nach dem Fix: Syntax-Prüfung durchführen
 - Bei Unsicherheit: Schritt für Schritt vorgehen
-- **Optional:** Nutze `analysis(op='review')` nach dem Fix um den geänderten Code zu reviewen
+- **Optional:** Nutze `code_review(op='review_assistant')` nach dem Fix um den geänderten Code zu reviewen
   (vergleicht main vs HEAD und zeigt Security/Complexity-Delta)
 """
     return prompt

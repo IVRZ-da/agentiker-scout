@@ -6,8 +6,6 @@ Satz und den Dispatcher-Handler — nicht die Handler einzeln.
 
 import json
 
-import pytest
-
 from scout import namespaces
 from scout.shared import tool_registry
 
@@ -22,41 +20,44 @@ def _call(spec, args: dict) -> dict:
 
 
 class TestItemsEnumConflict:
-    """R5-02: `items` stammte vom ersten Op."""
+    """R5-02: `items` stammte vom ersten Op — zwei Enum-Quellen duerfen sich nicht verfaelschen."""
 
-    def test_analysis_kinds_does_not_advertise_foreign_enum(self) -> None:
-        spec = _spec("analysis")
-        kinds = spec["schema"]["parameters"]["properties"]["kinds"]
-        enum = (kinds.get("items") or {}).get("enum")
-        # deadcode braucht [imports, functions, errors, all], security
-        # [errors, vulnerabilities, all] — ein gemeinsames Enum gibt es nicht.
-        assert enum != ["imports", "functions", "errors", "all"]
+    @staticmethod
+    def _tool(name, kinds_enum):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            name=name, domain="demo",
+            schema={"name": name, "description": name, "parameters": {
+                "type": "object", "required": [],
+                "properties": {"kinds": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": kinds_enum},
+                    "description": "Arten",
+                }},
+            }},
+            description=name, handler=None, handler_module="x", handler_name="y",
+        )
+
+    def _spec(self):
+        tools = [
+            self._tool("demo_a", ["imports", "functions", "errors", "all"]),
+            self._tool("demo_b", ["errors", "vulnerabilities", "all"]),
+        ]
+        return namespaces.build_dispatcher("demo", tools, lambda t: None)
+
+    def test_conflicting_items_enum_is_dropped_not_lying(self) -> None:
+        kinds = self._spec()["schema"]["parameters"]["properties"]["kinds"]
+        assert kinds.get("type") == "array"
+        # Ein gemeinsames Enum gibt es nicht -> items faellt weg, Hinweis bleibt.
+        assert "items" not in kinds
         assert "Werte je nach op" in kinds.get("description", "")
 
-    def test_security_op_reaches_vulnerability_scan(self) -> None:
-        """Der einzige wirksame Wert darf nicht im beworbenen Enum fehlen."""
-        from scout.analysis.tools.perf_sec import analysis_security_tool
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(
-                namespaces,
-                "_resolve_handler",
-                lambda tool, name: analysis_security_tool,
-                raising=False,
-            )
-            spec = _spec("analysis", resolve=lambda t: analysis_security_tool)
-            result = _call(
-                spec,
-                {"op": "security", "path": __file__, "kinds": ["vulnerabilities"]},
-            )
-        assert result.get("status") != "error", result
-
-    def test_conflict_removes_items_instead_of_lying(self) -> None:
-        """Ein Op mit eigenem items-Enum behaelt es, ein Konflikt faellt weg."""
-        spec = _spec("analysis")
+    def test_single_items_enum_is_kept(self) -> None:
+        tools = [self._tool("demo_a", ["errors", "all"])]
+        spec = namespaces.build_dispatcher("demo", tools, lambda t: None)
         kinds = spec["schema"]["parameters"]["properties"]["kinds"]
-        assert kinds.get("type") == "array"
-        assert "items" not in kinds or "vulnerabilities" in (kinds["items"].get("enum") or [])
+        assert kinds["items"]["enum"] == ["errors", "all"]
 
 
 class TestValueValidation:
@@ -135,7 +136,7 @@ class TestLegacyCoverage:
     def test_detects_missing_op_in_own_domain(self) -> None:
         catalog = {
             "bughunt": tool_registry.collect(("bughunt",)),
-            "analysis": tool_registry.collect(("analysis",)),
+            "research": tool_registry.collect(("research",)),
         }
         specs = [namespaces.build_dispatcher(d, t, lambda x: None) for d, t in catalog.items()]
         assert namespaces.legacy_coverage(catalog, specs) == []
@@ -143,10 +144,10 @@ class TestLegacyCoverage:
     def test_missing_op_is_reported_even_if_other_domain_has_it(self) -> None:
         catalog = {
             "bughunt": tool_registry.collect(("bughunt",)),
-            "analysis": tool_registry.collect(("analysis",)),
+            "research": tool_registry.collect(("research",)),
         }
         specs = [namespaces.build_dispatcher(d, t, lambda x: None) for d, t in catalog.items()]
-        # `report` aus dem bughunt-Dispatcher entfernen (analysis bietet es auch an)
+        # `report` aus dem bughunt-Dispatcher entfernen (research hat einen eigenen report-Op)
         for spec in specs:
             if spec["name"] == "bughunt":
                 enum = spec["schema"]["parameters"]["properties"]["op"]["enum"]

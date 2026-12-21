@@ -1609,62 +1609,6 @@ class TestBugHuntScanWithFindings:
 # bug_hunt_stats — Risk-Score Pfad (lines 929-935)
 # ======================================================================
 
-class TestBugHuntStatsRisk:
-    """bug_hunt_stats: Risk-Score Integration."""
-
-    def test_stats_risk_score_fetched(self, monkeypatch):
-        """Stats mit project != '/test' → risk score wird geholt."""
-        sessions, _ = _mock_core_full(monkeypatch)
-        from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/real-project")
-        sessions[s.session_id] = s.to_dict()
-
-        monkeypatch.setattr(
-            "scout.bughunt.tools.base._call_tool",
-            MagicMock(return_value={"risk_score": 7.5, "risk_level": "high"}),
-        )
-
-        result = _ok(bug_hunt_stats({"session_id": s.session_id}))
-        assert result["risk_score"] == 7.5
-        assert result["risk_level"] == "high"
-
-    def test_stats_risk_score_exception(self, monkeypatch):
-        """Stats mit project != '/test' wo _call_tool Exception wirft."""
-        sessions, _ = _mock_core_full(monkeypatch)
-        from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/real-project")
-        sessions[s.session_id] = s.to_dict()
-
-        monkeypatch.setattr(
-            "scout.bughunt.tools.base._call_tool",
-            MagicMock(side_effect=RuntimeError("risk tool unavailable")),
-        )
-
-        # Exception sollte abgefangen werden, kein risk_score im Ergebnis
-        result = _ok(bug_hunt_stats({"session_id": s.session_id}))
-        assert "risk_score" not in result
-        assert result["total"] == 0
-
-    def test_stats_risk_score_no_score_in_result(self, monkeypatch):
-        """Stats mit project != '/test' wo _call_tool kein risk_score liefert."""
-        sessions, _ = _mock_core_full(monkeypatch)
-        from scout.bughunt.bughunt_core import BugHuntSession
-        s = BugHuntSession(project="/real-project")
-        sessions[s.session_id] = s.to_dict()
-
-        monkeypatch.setattr(
-            "scout.bughunt.tools.base._call_tool",
-            MagicMock(return_value={"error": "not available"}),
-        )
-
-        result = _ok(bug_hunt_stats({"session_id": s.session_id}))
-        assert "risk_score" not in result
-
-
-# ======================================================================
-# bug_hunt_finding — P0/P1 instruction path test
-# ======================================================================
-
 class TestBugHuntFindingInstruction:
     """bug_hunt_finding: P0/P1 instruction wird gesetzt."""
 

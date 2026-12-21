@@ -1,7 +1,8 @@
-"""Namespace-Fusion (T10): 51 Tools -> 3 Dispatcher mit ``op``-Enum.
+"""Namespace-Fusion (T10): 31 Tools -> 2 Dispatcher mit ``op``-Enum.
 
-Warum drei Dispatcher: siehe ``references/tool-usage-baseline.md``
-(1.714 echte Calls; 42 Einzel-Tools waeren teurer). Sie sind **deferred** — einen
+Seit der Konsolidierung 2026-12-21: analysis ist in code_intel aufgegangen,
+Scout hat nur noch bughunt und research. Historischer Grund: siehe
+``references/tool-usage-baseline.md``. Sie sind **deferred** — einen
 oeffentlichen Weg, Plugin-Tools eager zu setzen, gibt es nicht (Katalog-Regel 9);
 jeder Aufruf laeuft ueber den ``tool_call``-Bridge.
 Diese Tests halten die drei Eigenschaften fest, die die Fusion tragen:
@@ -60,7 +61,7 @@ def registered():
 
 # ─── 1. Vollstaendigkeit ─────────────────────────────────────────────
 
-def test_three_dispatchers_instead_of_42_tools(registered):
+def test_two_dispatchers_instead_of_31_tools(registered):
     assert sorted(registered.tools) == sorted(namespaces.GROUPS)
 
 
@@ -71,7 +72,7 @@ def test_every_real_op_is_reachable(registered):
         offered.update(entry["schema"]["parameters"]["properties"]["op"]["enum"])
     missing = [namespaces.short_name(n) for n in real if namespaces.short_name(n) not in offered]
     assert not missing, f"Ops ohne Dispatcher-Eintrag: {missing}"
-    assert len(real) == 51
+    assert len(real) == 31
 
 
 def test_op_is_required_with_enum(registered):
@@ -82,9 +83,10 @@ def test_op_is_required_with_enum(registered):
 
 
 def test_parameter_union_keeps_core_parameters(registered):
-    analysis = registered.tools["analysis"]["schema"]["parameters"]["properties"]
-    assert {"path", "op"} <= set(analysis)
-    assert "depth" in analysis
+    bughunt = registered.tools["bughunt"]["schema"]["parameters"]["properties"]
+    research = registered.tools["research"]["schema"]["parameters"]["properties"]
+    assert {"op", "project"} <= set(bughunt)
+    assert {"op", "query"} <= set(research)
 
 
 def test_every_dispatcher_has_description(registered):
@@ -94,7 +96,7 @@ def test_every_dispatcher_has_description(registered):
 
 
 def test_schema_budget_is_bounded(registered):
-    """51 Tools muessen unter 20.000 Zeichen (~5.000 Tokens) bleiben."""
+    """Die Dispatcher muessen unter 20.000 Zeichen (~5.000 Tokens) bleiben."""
     total = sum(len(json.dumps(e["schema"], ensure_ascii=False)) for e in registered.tools.values())
     assert total < 20_000, f"Dispatcher-Summe {total} chars ueberschreitet das Budget"
 
@@ -204,8 +206,8 @@ def test_legacy_mode_registers_all_tools(monkeypatch):
     assert not namespaces.namespaces_enabled()
     ctx = StubCtx()
     scout.register(ctx)
-    assert len(ctx.tools) == 51, sorted(ctx.tools)[:5]
-    assert "analysis" not in ctx.tools
+    assert len(ctx.tools) == 31, sorted(ctx.tools)[:5]
+    assert "bughunt" not in ctx.tools and "research" not in ctx.tools
 
 
 def test_namespaces_enabled_default_and_switches(monkeypatch):
@@ -218,7 +220,7 @@ def test_namespaces_enabled_default_and_switches(monkeypatch):
 
 def test_catalog_replay_covers_all_domains():
     catalog = namespaces.build_catalog(collect())
-    assert {g: len(v) for g, v in catalog.items()} == {"analysis": 20, "bughunt": 14, "research": 17}
+    assert {g: len(v) for g, v in catalog.items()} == {"bughunt": 14, "research": 17}
 
 
 # ─── 4. Randfaelle der Schema-Union und der Registrierung ────────────
@@ -263,7 +265,7 @@ def test_dispatcher_reports_missing_handler():
 
 
 def test_build_tool_specs_skips_empty_domains():
-    catalog = {"analysis": [], "bughunt": [_fake_tool("bughunt_x", "bughunt", {}, [])], "research": []}
+    catalog = {"bughunt": [_fake_tool("bughunt_x", "bughunt", {}, [])], "research": []}
     specs = namespaces.build_tool_specs(catalog, lambda t: lambda a, **k: None)
     assert [s["name"] for s in specs] == ["bughunt"]
 
@@ -279,14 +281,14 @@ def test_register_namespaces_survives_broken_context():
     catalog = namespaces.build_catalog(collect())
     ctx = Broken()
     count = namespaces.register_namespaces(ctx, catalog, lambda t: lambda a, **k: None)
-    assert count == 3
-    assert sorted(ctx.tools) == ["analysis", "research"]
+    assert count == 2
+    assert sorted(ctx.tools) == ["research"]
 
 
 def test_legacy_coverage_detects_missing_op():
-    real = [_fake_tool("analysis_inspect", "analysis", {}, [])]
+    real = [_fake_tool("bug_hunt_scan", "bughunt", {}, [])]
     ok_specs = namespaces.build_tool_specs(namespaces.build_catalog(real), lambda t: None)
     assert namespaces.legacy_coverage(namespaces.build_catalog(real), ok_specs) == []
 
     stale = [{"schema": {"parameters": {"properties": {"op": {"enum": ["andere"]}}}}}]
-    assert namespaces.legacy_coverage(namespaces.build_catalog(real), stale) == ["inspect"]
+    assert namespaces.legacy_coverage(namespaces.build_catalog(real), stale) == ["scan"]

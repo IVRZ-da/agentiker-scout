@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 
-from scout.bughunt.tools import history, session
+from scout.bughunt.tools import history
 
 
 def _payload(out: str) -> dict:
@@ -32,34 +32,3 @@ def test_history_blame_error_is_reported(monkeypatch):
     text = json.dumps(body)
     assert "git_blame_error" in text, text
     assert "blame kaputt" in text, text
-
-
-def test_session_risk_error_is_reported(monkeypatch):
-    class _Sess:
-        project = "/real/project"
-        scope = "comprehensive"
-        status = "open"
-        findings = []
-
-        def to_dict(self):
-            return {}
-
-        def findings_count(self, only_open=False):
-            return {}
-
-    core = importlib.import_module("scout.bughunt.bughunt_core")
-    monkeypatch.setattr(core, "load_session", lambda sid: _Sess())
-    monkeypatch.setattr(session.base, "_get_core", lambda: core)
-
-    def boom(tool, **kw):
-        raise RuntimeError("risk kaputt")
-
-    monkeypatch.setattr(session.base, "_call_tool", boom)
-
-    out = session.bug_hunt_stats({"session_id": "s1"}) if hasattr(session, "bug_hunt_stats") else None
-    if out is None:
-        import pytest
-        pytest.skip("kein bug_hunt_stats-Einstieg in session.py")
-    text = json.dumps(_payload(out))
-    assert "risk_error" in text, text
-    assert "risk kaputt" in text, text
