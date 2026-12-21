@@ -265,6 +265,36 @@ def _register_hooks(ctx: PluginContext) -> None:
         logger.debug("research-Hooks nicht registriert: %s", e)
 
 
+# ─── System-Prompt-Sektion ───────────────────────────────────────────
+# Hermes friert registrierte Sektionen beim Session-Start ein
+# (ctx.register_system_prompt_section, nach der Memory-Sektion). Der Text ist
+# bewusst minimal und nur fuer den bughunt-Dispatcher geschrieben — analysis
+# und research gehen in der Konsolidierung an code_intel bzw. Firecrawl, die
+# Sektion wandert dann mit bughunt nach code_intel.
+
+_STEERING_SECTION_ID = "scout"
+
+_STEERING_TEXT = (
+    "## Scout (agentiker-scout)\n"
+    "Bug-Hunt-Sessions mit Befunden, Triage, Verify und Report laufen ueber den "
+    "`bughunt`-Dispatcher (deferred, ein Schritt): "
+    "tool_call({\"calls\":[{\"name\":\"bughunt\",\"arguments\":"
+    "{\"op\":\"finding\",\"severity\":\"P2\",\"title\":\"…\"}}]}).\n"
+    "Ops: start|finding|list|close|delete|scan|triage|verify|fix|report|export|"
+    "history|pattern|stats. Bei `tool_search` den Namen `bughunt` suchen, nicht "
+    "die Frage.\n"
+)
+
+
+def _register_steering_section(ctx) -> None:  # noqa: F821
+    """Registriert die Scout-Sektion; aeltere Hermes-Versionen ohne die API
+    bekommen nur eine Debug-Zeile, kein Fehler."""
+    try:
+        ctx.register_system_prompt_section(_STEERING_SECTION_ID, _STEERING_TEXT)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("Scout-Sektion nicht registriert: %s", e)
+
+
 # ─── Namespace-Paket ───────────────────────────────────────────────
 # Hermes laedt Plugins unter einem eigenen Modulnamen. Damit die absoluten
 # 'from scout.X import Y'-Importe funktionieren, wird 'scout' als
@@ -323,3 +353,4 @@ def register(ctx: PluginContext) -> None:
     _ensure_dirs()
     _register_tools(ctx)
     _register_hooks(ctx)
+    _register_steering_section(ctx)

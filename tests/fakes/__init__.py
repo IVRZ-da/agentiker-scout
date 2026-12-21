@@ -177,8 +177,11 @@ class MockPluginContext:
         self.hooks: dict[str, Any] = {}
         self.skills: list[dict] = []
         self.tools: dict[str, Any] = {}
+        self.sections: dict[str, Any] = {}
         self.register_tool = MagicMock(side_effect=self._register_tool_impl)
         self.register_hook = MagicMock(side_effect=self._register_hook_impl)
+        self.register_system_prompt_section = MagicMock(
+            side_effect=self._register_section_impl)
 
     def _register_tool_impl(self, name: str, toolset: str, schema: dict,
                             handler: Callable, **kwargs: Any) -> None:
@@ -189,6 +192,9 @@ class MockPluginContext:
 
     def _register_hook_impl(self, name: str, cb: Callable) -> None:
         self.hooks[name] = cb
+
+    def _register_section_impl(self, section_id: str, content, **kwargs) -> None:
+        self.sections[section_id] = {"content": content, **kwargs}
 
     def register_skill(self, name: str, path: str,
                        description: str) -> None:

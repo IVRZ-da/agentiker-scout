@@ -1,5 +1,21 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.67] — 2026-12-21
+
+### Konsolidierung A: System-Prompt-Sektion, Abgabe-Mapping/Baseline
+
+- **System-Prompt-Sektion** (`__init__.py`): `register()` registriert jetzt
+  `ctx.register_system_prompt_section("scout", _STEERING_TEXT)` — minimal, nur
+  bughunt-Dispatcher (Start/Finding/Triage/Report) plus Bridge-Beispiel; aeltere
+  Hermes-Versionen ohne die API bekommen nur eine Debug-Zeile. Die Sektion wandert
+  in Phase 2 mit bughunt nach code_intel. Tests:
+  `tests/test_system_prompt_section.py` (5 Tests).
+- **Abgabe-Doku** (`references/abgabe-mapping.md`, `references/abgabe-baseline.md`):
+  Op-Mapping je Domain (analysis → code_intel inkl. zwei echte Verluste
+  framework/ui_gap, research → Firecrawl, bughunt → code_intel Phase 2),
+  Streichliste, Eager-Schema- und Usage-Baseline (scout 3 Dispatcher/17.788 Zeichen,
+  code_intel 7/19.511 Zeichen von 4.900 Tokens Budget).
+
 ## [0.6.66] — 2026-12-19
 
 ### Nachzug: S020 geschaerft, Hooks-Baseline, Finding-Klasse
