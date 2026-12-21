@@ -75,6 +75,15 @@ def test_hint_ops_exist_in_the_dispatchers(monkeypatch):
             assert op in enum[spec_domain], f"{key}: op {op!r} fehlt in {spec_domain}"
 
 
+def test_research_hint_names_firecrawl_and_memory(monkeypatch):
+    """Recherche laeuft ueber Firecrawl MCP; Altbestand liegt in fts5_memory."""
+    monkeypatch.delenv(namespaces.NAMESPACES_ENV, raising=False)
+    hint = intent._contexts_for_mode()["research"]
+    assert "firecrawl_search" in hint and "firecrawl_scrape" in hint
+    assert "fts5_memory_search" in hint and "scope=research" in hint
+    assert "research(op=" not in hint and "research_start(" not in hint
+
+
 def test_unknown_intent_returns_none():
     assert intent._contexts_for_mode().get("gibtsnicht") is None
 

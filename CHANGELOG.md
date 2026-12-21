@@ -1,5 +1,14 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.72] — 2026-12-21
+
+Recherche-Pfad auf Firecrawl umgestellt (nach dem research-Abgang):
+- `shared/intent.py`: research-Hint nennt Firecrawl MCP (`firecrawl_search`,
+  `firecrawl_scrape`, `firecrawl_extract`) und fuer den Altbestand
+  `fts5_memory_search` mit `scope=research`.
+- README/SKILL: Recherche-Abschnitt auf Firecrawl + fts5_memory umgeschrieben.
+- Test `test_research_hint_names_firecrawl_and_memory` (Hint-Vertrag).
+
 ## [0.6.71] — 2026-12-21
 
 Konsolidierung: die research-Domain ist entfernt. Recherche laeuft ueber Firecrawl MCP

@@ -1,7 +1,7 @@
 ---
 name: agentiker-scout
 description: "Bug-Hunt mit Scout: Scan-Presets, Triage, Fix-Pipeline."
-version: 0.6.71
+version: 0.6.72
 author: agentiker
 license: MIT
 metadata:

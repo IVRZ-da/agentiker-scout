@@ -175,7 +175,7 @@ def _build_contexts() -> dict[str, str]:
         "research": (
             "[SCOUT] Research-Intent erkannt. Scout hat keine Recherche-Tools mehr — "
             "nutze Firecrawl MCP (firecrawl_search, firecrawl_scrape, firecrawl_extract); "
-            "alte Ergebnisse liegen in fts5_memory (scope=research)."
+            "alte Ergebnisse liegen in fts5_memory (fts5_memory_search, scope=research)."
         ),
         "debug": (
             "[SCOUT] Debug-/UI-Intent erkannt. Chrome DevTools MCP verfügbar:\n"

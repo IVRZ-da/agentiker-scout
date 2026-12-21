@@ -2,7 +2,7 @@
 
 > Bug-hunt plugin with shared pattern pipeline.
 > 14 tools across 1 domain — vulnerability scanning via the `bughunt` namespace dispatcher (`op=...`).
-> (Research lives in Firecrawl MCP + fts5_memory scope `research`; code analysis lives in agentiker-code-intel: `code_meta op=framework`, `code_review op=ui_gap`.)
+> (Research runs through Firecrawl MCP (`firecrawl_search`, `firecrawl_scrape`, `firecrawl_extract`) and fts5_memory scope `research` (`fts5_memory_search`); code analysis lives in agentiker-code-intel: `code_meta op=framework`, `code_review op=ui_gap`.)
 
 ## 📋 Table of Contents
 
@@ -64,11 +64,11 @@ bug_hunt_pattern(action="list_categories")      # scout
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.71-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2366%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.72-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2367%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.71
+**Version:** 0.6.72
 
-**Tests:** 2366 tests
+**Tests:** 2367 tests
 
 **Tools (14):**
 
@@ -93,6 +93,15 @@ bug_hunt_pattern(action="list_categories")      # scout
 | `bug_hunt_stats` | Summarise a session: findings by severity, by status, by category and the top affected files. |
 
 ### Recent Changelog
+
+## [0.6.72] — 2026-12-21
+
+Recherche-Pfad auf Firecrawl umgestellt (nach dem research-Abgang):
+- `shared/intent.py`: research-Hint nennt Firecrawl MCP (`firecrawl_search`,
+  `firecrawl_scrape`, `firecrawl_extract`) und fuer den Altbestand
+  `fts5_memory_search` mit `scope=research`.
+- README/SKILL: Recherche-Abschnitt auf Firecrawl + fts5_memory umgeschrieben.
+- Test `test_research_hint_names_firecrawl_and_memory` (Hint-Vertrag).
 
 ## [0.6.71] — 2026-12-21
 
@@ -121,18 +130,6 @@ Konsolidierung: die analysis-Domain ist entfernt — Code-Analyse lebt in
 agentiker-code-intel (code_meta op=framework, code_review op=ui_gap; 0.6.151).
 Scout hat nur noch die zwei Dispatcher bughunt und research (31 Tools).
 
-
-## [0.6.69] — 2026-12-21
-
-### Konsolidierung D: Nutzungs-Messung mit Fehlerflag wie code_intel
-
-- `shared/usage.py`: `_is_error()` aus code_intel übernommen — Fehlerflag aus dem
-  Host-Vertrag (`status` ok/error, `error_type`, `error_message`, `is_error`,
-  `error`) statt nur `error`/`is_error`. Jede Zeile traegt jetzt zusaetzlich
-  `status`. Vorher stand in jeder Zeile `error=false`, auch bei gescheiterten
-  Aufrufen.
-- Tests (`tests/test_usage_log.py`): 6 neue Faelle (status error/ok, Alias-Werte,
-  error_type ohne status, explizite Flags, `args`-Schluessel).
 
 <!-- END README_AUTO -->
 
