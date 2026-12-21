@@ -71,6 +71,32 @@ def _normalize_op(op: str) -> str | None:
     return value
 
 
+#: ``status``-Werte, die keinen Fehler bedeuten (Host-Vertrag, wie code_intel).
+_OK_STATUS = frozenset({"ok", "success", "completed", "succeeded", ""})
+
+
+def _is_error(kwargs: dict[str, Any]) -> bool:
+    """Fehlerflag aus dem Host-Vertrag ableiten.
+
+    Der Host liefert ``status`` (``ok``/``error``) plus ``error_type`` und
+    ``error_message`` — kein ``error``/``is_error``. Vorher stand deshalb in
+    jeder Zeile ``error=false``; die Auswertung hielt gescheiterte Aufrufe
+    fuer Erfolge (uebernommen aus code_intel/usage.py).
+    """
+    for key in ("is_error", "error"):
+        value = kwargs.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() not in _OK_STATUS
+    status = kwargs.get("status")
+    if isinstance(status, str):
+        return status.strip().lower() not in _OK_STATUS
+    return bool(kwargs.get("error_type") or kwargs.get("error_message"))
+
+
 def _op_of(kwargs: dict[str, Any]) -> str | None:
     """``op`` aus den Tool-Argumenten, egal ob dict oder JSON-String.
 
@@ -104,7 +130,8 @@ def on_post_tool_call(**kwargs: Any) -> None:
             "tool": name,
             "op": _op_of(kwargs),
             "session_id": kwargs.get("session_id"),
-            "error": bool(kwargs.get("error") or kwargs.get("is_error")),
+            "error": _is_error(kwargs),
+            "status": kwargs.get("status") if isinstance(kwargs.get("status"), str) else None,
         }
         path = log_path()
         path.parent.mkdir(parents=True, exist_ok=True)

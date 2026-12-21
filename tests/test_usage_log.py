@@ -57,3 +57,44 @@ def test_never_raises_on_bad_payload(logfile):
     usage.on_post_tool_call()  # ohne tool_name
     (row,) = _rows(logfile)
     assert row["op"] is None
+
+
+# ─── Fehlerflag (Host-Vertrag: status/error_type/error_message) ───────────
+
+def test_status_error_sets_error_flag(logfile):
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "scan"}, status="error",
+                            error_type="ValueError", error_message="kaputt")
+    row = _rows(logfile)[0]
+    assert row["error"] is True
+    assert row["status"] == "error"
+
+
+def test_status_ok_keeps_error_flag_false(logfile):
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"}, status="ok")
+    row = _rows(logfile)[0]
+    assert row["error"] is False
+    assert row["status"] == "ok"
+
+
+def test_status_alias_values_are_not_errors(logfile):
+    for status in ("success", "completed", "succeeded", "", " OK "):
+        usage.on_post_tool_call(tool_name="analysis", args={"op": "inspect"}, status=status)
+    assert [r["error"] for r in _rows(logfile)] == [False] * 5
+
+
+def test_error_type_without_status_is_an_error(logfile):
+    usage.on_post_tool_call(tool_name="analysis", args={"op": "inspect"},
+                            error_message="timeout")
+    assert _rows(logfile)[0]["error"] is True
+
+
+def test_explicit_is_error_and_error_string(logfile):
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"}, is_error=True)
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"}, error=False)
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "list"}, error="error")
+    assert [r["error"] for r in _rows(logfile)] == [True, False, True]
+
+
+def test_args_key_is_read_like_the_host_sends_it(logfile):
+    usage.on_post_tool_call(tool_name="analysis", args={"op": "framework"})
+    assert _rows(logfile)[0]["op"] == "framework"

@@ -1,5 +1,17 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.69] — 2026-12-21
+
+### Konsolidierung D: Nutzungs-Messung mit Fehlerflag wie code_intel
+
+- `shared/usage.py`: `_is_error()` aus code_intel übernommen — Fehlerflag aus dem
+  Host-Vertrag (`status` ok/error, `error_type`, `error_message`, `is_error`,
+  `error`) statt nur `error`/`is_error`. Jede Zeile traegt jetzt zusaetzlich
+  `status`. Vorher stand in jeder Zeile `error=false`, auch bei gescheiterten
+  Aufrufen.
+- Tests (`tests/test_usage_log.py`): 6 neue Faelle (status error/ok, Alias-Werte,
+  error_type ohne status, explizite Flags, `args`-Schluessel).
+
 ## [0.6.68] — 2026-12-21
 
 ### Konsolidierung A: Skill-Frontmatter und Dispatcher-Beispiele

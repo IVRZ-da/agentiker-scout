@@ -77,11 +77,11 @@ bug_hunt_pattern(action="list_categories")
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.68-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4019%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.69-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-4025%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.68
+**Version:** 0.6.69
 
-**Tests:** 4019 tests
+**Tests:** 4025 tests
 
 **Tools (51):**
 
@@ -156,6 +156,18 @@ bug_hunt_pattern(action="list_categories")
 
 ### Recent Changelog
 
+## [0.6.69] — 2026-12-21
+
+### Konsolidierung D: Nutzungs-Messung mit Fehlerflag wie code_intel
+
+- `shared/usage.py`: `_is_error()` aus code_intel übernommen — Fehlerflag aus dem
+  Host-Vertrag (`status` ok/error, `error_type`, `error_message`, `is_error`,
+  `error`) statt nur `error`/`is_error`. Jede Zeile traegt jetzt zusaetzlich
+  `status`. Vorher stand in jeder Zeile `error=false`, auch bei gescheiterten
+  Aufrufen.
+- Tests (`tests/test_usage_log.py`): 6 neue Faelle (status error/ok, Alias-Werte,
+  error_type ohne status, explizite Flags, `args`-Schluessel).
+
 ## [0.6.68] — 2026-12-21
 
 ### Konsolidierung A: Skill-Frontmatter und Dispatcher-Beispiele
@@ -184,11 +196,6 @@ bug_hunt_pattern(action="list_categories")
   framework/ui_gap, research → Firecrawl, bughunt → code_intel Phase 2),
   Streichliste, Eager-Schema- und Usage-Baseline (scout 3 Dispatcher/17.788 Zeichen,
   code_intel 7/19.511 Zeichen von 4.900 Tokens Budget).
-
-## [0.6.66] — 2026-12-19
-
-### Nachzug: S020 geschaerft, Hooks-Baseline, Finding-Klasse
-
 
 <!-- END README_AUTO -->
 
