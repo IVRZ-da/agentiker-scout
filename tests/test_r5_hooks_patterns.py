@@ -22,12 +22,6 @@ class TestDispatcherRecognition:
     def test_code_review_other_op_passes_through(self) -> None:
         assert bughunt_hooks._dispatcher_tool_name("code_review", {"op": "duplicates"}) == "code_review"
 
-    def test_research_dispatcher_maps_to_legacy_name(self) -> None:
-        assert (
-            bughunt_hooks._dispatcher_tool_name("research", {"op": "save"})
-            == "research_save"
-        )
-
     def test_bughunt_still_maps(self) -> None:
         assert bughunt_hooks._dispatcher_tool_name("bughunt", {"op": "scan"}) == "bug_hunt_scan"
 

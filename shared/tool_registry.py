@@ -3,7 +3,6 @@
 Vorher gab es drei Stellen, an denen Tools definiert waren:
 
 * ``bughunt/data/tool_schemas.json`` — Name, Handler-Pfad, Schema
-* ``research/data/tool_schemas.json`` — dito
 
 Diese Datei sammelt sie in **eine** Liste gleicher Form. Alles andere
 (Manifest, README, Lint, Evals) ist damit ein Artefakt, kein zweiter Ort fuer
@@ -21,12 +20,11 @@ logger = logging.getLogger(__name__)
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 
-DOMAINS = ("bughunt", "research")
+DOMAINS = ("bughunt",)
 
 #: Wo eine Domaene ihre Tool-Schemas ablegt.
 DOMAIN_SCHEMA_FILES = {
     "bughunt": PLUGIN_DIR / "bughunt" / "data" / "tool_schemas.json",
-    "research": PLUGIN_DIR / "research" / "data" / "tool_schemas.json",
 }
 
 #: Reihenfolge, in der Domaenen im Manifest erscheinen.

@@ -124,16 +124,6 @@ EXPORTS_DIR: Path = BUGHUNT_DIR / "exports"
 PATTERNS_DIR: Path = BUGHUNT_DIR / "patterns"
 CUSTOM_PATTERNS_FILE: Path = PATTERNS_DIR / "custom_patterns.json"
 
-# Research
-RESEARCH_DIR: Path = DATA_ROOT / "research"
-PLANS_DIR: Path = RESEARCH_DIR / "plans"
-RESULTS_DIR: Path = RESEARCH_DIR / "results"
-RESEARCH_TRACKER_FILE: Path = RESEARCH_DIR / "_tracker.json"
-
-# Analysis
-ANALYSIS_DIR: Path = DATA_ROOT / "analysis"
-
-
 def _all_dirs() -> tuple[Path, ...]:
     """Aktuelle Verzeichnisliste — bewusst berechnet, nicht als Modul-Konstante.
 
@@ -146,10 +136,6 @@ def _all_dirs() -> tuple[Path, ...]:
         SESSIONS_DIR,
         EXPORTS_DIR,
         PATTERNS_DIR,
-        RESEARCH_DIR,
-        PLANS_DIR,
-        RESULTS_DIR,
-        ANALYSIS_DIR,
     )
 
 
@@ -272,9 +258,6 @@ def describe() -> dict[str, str]:
         "sessions": str(SESSIONS_DIR),
         "exports": str(EXPORTS_DIR),
         "custom_patterns": str(CUSTOM_PATTERNS_FILE),
-        "research_plans": str(PLANS_DIR),
-        "research_results": str(RESULTS_DIR),
-        "analysis": str(ANALYSIS_DIR),
         "plugin_dir": str(PLUGIN_DIR),
     }
 
@@ -288,11 +271,6 @@ PATH_ATTRS = (
     "EXPORTS_DIR",
     "PATTERNS_DIR",
     "CUSTOM_PATTERNS_FILE",
-    "RESEARCH_DIR",
-    "PLANS_DIR",
-    "RESULTS_DIR",
-    "RESEARCH_TRACKER_FILE",
-    "ANALYSIS_DIR",
 )
 
 
@@ -305,7 +283,6 @@ def reload_paths() -> dict[str, Path]:
     ``PATH_ATTRS`` als Namensliste.
     """
     global DATA_ROOT, BUGHUNT_DIR, SESSIONS_DIR, EXPORTS_DIR, PATTERNS_DIR, CUSTOM_PATTERNS_FILE
-    global RESEARCH_DIR, PLANS_DIR, RESULTS_DIR, RESEARCH_TRACKER_FILE, ANALYSIS_DIR
     global LEGACY_ROOT
 
     DATA_ROOT = resolve_data_root()
@@ -315,10 +292,5 @@ def reload_paths() -> dict[str, Path]:
     EXPORTS_DIR = BUGHUNT_DIR / "exports"
     PATTERNS_DIR = BUGHUNT_DIR / "patterns"
     CUSTOM_PATTERNS_FILE = PATTERNS_DIR / "custom_patterns.json"
-    RESEARCH_DIR = DATA_ROOT / "research"
-    PLANS_DIR = RESEARCH_DIR / "plans"
-    RESULTS_DIR = RESEARCH_DIR / "results"
-    RESEARCH_TRACKER_FILE = RESEARCH_DIR / "_tracker.json"
-    ANALYSIS_DIR = DATA_ROOT / "analysis"
 
     return {name: globals()[name] for name in PATH_ATTRS}

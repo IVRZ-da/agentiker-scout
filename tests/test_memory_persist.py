@@ -91,14 +91,14 @@ def test_persist_uses_scope_origin_and_source(fake_store):
 
 def test_backend_off_writes_nothing(fake_store, monkeypatch):
     monkeypatch.setenv(memory.BACKEND_ENV, "off")
-    assert memory.persist("analysis", {"intent": "x"}, store=fake_store) is False
+    assert memory.persist("bughunt", {"intent": "x"}, store=fake_store) is False
     assert fake_store.added == []
 
 
 def test_persist_without_store_is_false(monkeypatch):
     monkeypatch.delenv(memory.BACKEND_ENV, raising=False)
     monkeypatch.setattr(memory, "_open_store", lambda read_only=False: None)
-    assert memory.persist("research", {"query": "q"}) is False
+    assert memory.persist("bughunt", {"query": "q"}) is False
 
 
 def test_store_failure_does_not_raise(fake_store):
@@ -109,19 +109,17 @@ def test_store_failure_does_not_raise(fake_store):
 def test_on_session_end_persists_all_domains(monkeypatch, fake_store):
     # persist_bughunt liest das Session-Objekt (einziger Weg zu den Daten)
     monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: _fake_bughunt_session())
-    monkeypatch.setattr(memory, "_get_research_session", lambda: {"research_id": "r1", "query": "q"})
 
     memory.on_session_end()
 
     scopes = {e["scope"] for e in fake_store.added}
-    assert scopes == {"bughunt", "research"}
+    assert scopes == {"bughunt"}
     assert fake_store.closed is True
 
 
 def test_on_session_end_skips_inactive_sessions(monkeypatch, fake_store):
     monkeypatch.setattr(memory, "_get_bughunt_session", lambda: None)
     monkeypatch.setattr(memory, "_get_bughunt_session_obj", lambda: None)
-    monkeypatch.setattr(memory, "_get_research_session", lambda: None)
     memory.on_session_end()
     assert fake_store.added == []
 
@@ -136,7 +134,7 @@ def test_on_session_end_off_does_not_open_store(monkeypatch):
 def test_own_store_is_closed(monkeypatch):
     store = FakeStore()
     monkeypatch.setattr(memory, "_open_store", lambda: store)
-    memory.persist("analysis", {"intent": "x"})
+    memory.persist("bughunt", {"intent": "x"})
     assert store.closed is True
 
 
@@ -234,7 +232,7 @@ def test_real_store_roundtrip(tmp_path):
         store.close()
 
 def test_domains_persist_end_to_end(tmp_path):
-    """A1/A2/A3 aus Runde 2: analysis und research schreiben wirklich.
+    """A1/A2/A3 aus Runde 2: bughunt schreibt wirklich (analysis/research sind abgegeben).
 
     Frischprozess, weil der laufende Prozess Module cachet und die
     Session-Singletons teilt — genau deshalb blieben diese Loecher unentdeckt.

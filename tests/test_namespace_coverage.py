@@ -48,15 +48,14 @@ def test_no_phantom_ops():
 def test_no_op_duplicated_within_a_namespace():
     """Ops sind namespace-lokal eindeutig.
 
-    ``start`` existiert bewusst in ``bughunt`` (Session) und ``research`` (Recherche) —
-    die Adressierung ist ``<namespace>(op=...)``, also kollisionsfrei.
+    Die Ops sind innerhalb des ``bughunt``-Dispatchers eindeutig.
     """
     total = 0
     for spec in _specs():
         ops = spec["schema"]["parameters"]["properties"]["op"]["enum"]
         assert len(ops) == len(set(ops)), f"{spec['name']}: doppelter op"
         total += len(ops)
-    assert total == 31
+    assert total == 14
 
 
 def test_each_domain_maps_to_its_own_prefix():

@@ -24,8 +24,8 @@ GOLDEN = PLUGIN_DIR / "tests" / "evals" / "golden_tasks.json"
 MANIFEST = PLUGIN_DIR / "plugin.yaml"
 HARNESS = PLUGIN_DIR / "scripts" / "run_evals.py"
 
-MIN_TASKS = 10
-DOMAINS = {"bughunt", "research"}
+MIN_TASKS = 5
+DOMAINS = {"bughunt"}
 TIERS = {"local", "requires_code_intel", "requires_firecrawl"}
 
 
@@ -140,9 +140,9 @@ def test_placeholders_have_capture_source(spec: dict) -> None:
 
 
 def test_local_tier_tasks_exist(spec: dict) -> None:
-    """Mindestens 10 Tasks muessen ohne externe Abhaengigkeit laufen."""
+    """Mindestens 5 Tasks muessen ohne externe Abhaengigkeit laufen."""
     local = [t for t in spec["tasks"] if t.get("tier") == "local"]
-    assert len(local) >= 10, f"nur {len(local)} lokale Tasks"
+    assert len(local) >= 5, f"nur {len(local)} lokale Tasks"
 
 
 # ---------------------------------------------------------------------------

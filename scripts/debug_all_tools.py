@@ -155,37 +155,6 @@ def main():
                         "out_len": 0, "preview": "", "error": "",
                         "note": "spawnt Subagent — separat testen"})
 
-    if not only or only == "research":
-        print("\n=== research ===")
-        st = call("research_start", {"query": "Medusa v2 Plugin Registrierung",
-                                     "mode": "plan", "depth": 1, "max_sources": 3})
-        rid = None
-        if isinstance(st, dict):
-            rid = st.get("research_id") or st.get("id")
-        if not rid:
-            m = re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", str(st))
-            rid = m.group(0) if m else None
-        print(f"    research_id={rid}")
-        if rid:
-            call("research_save", {"research_id": rid, "summary": "Debug-Zusammenfassung",
-                                   "status": "partial",
-                                   "findings": [{"title": "probe", "detail": "x"}],
-                                   "sources": [{"url": "https://example.com", "title": "ex"}],
-                                   "tags": ["debug"]})
-            call("research_update", {"research_id": rid, "action": "tag",
-                                     "tags": ["debug2"], "tag_action": "add"})
-        else:
-            for nm in ("research_save", "research_update"):
-                RESULTS.append({"tool": nm, "args": {}, "status": "skipped", "ms": 0,
-                                "out_len": 0, "preview": "", "error": "",
-                                "note": "keine research_id aus research_start"})
-        call("research_status", {})
-        call("research_search", {"query": "Debug", "limit": 3})
-        call("research_stats", {})
-        call("research_export", {"format": "markdown"})
-        call("research_synthesize", {"query": "Plugin Registrierung bei Medusa"})
-        call("research_cleanup", {"action": "plans"})
-
     # ---- Auswertung ----
     bad = [r for r in RESULTS if r["status"] in ("error", "suspect", "timeout",
                                                  "resolve_error", "empty")]

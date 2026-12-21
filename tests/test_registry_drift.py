@@ -44,7 +44,7 @@ def registry_map():
 def test_collect_finds_all_domains(tools):
     domains = {tool.domain for tool in tools}
     assert domains == set(DOMAINS), domains
-    assert len(tools) == 31, f"erwartet 31 Tools, gefunden {len(tools)}"
+    assert len(tools) == 14, f"erwartet 14 Tools, gefunden {len(tools)}"
 
 
 def test_no_duplicate_names(tools):
@@ -147,8 +147,8 @@ def test_readme_tool_count_is_current(tools):
 
 
 def test_each_json_domain_owns_its_schemas():
-    """bughunt/research tragen ihre Schemas selbst — keine zentrale Datei."""
-    for domain in ("bughunt", "research"):
+    """bughunt traegt seine Schemas selbst — keine zentrale Datei."""
+    for domain in ("bughunt",):
         path = DOMAIN_SCHEMA_FILES[domain]
         assert path.exists(), f"{domain}: {path.name} fehlt"
         entries = json.loads(path.read_text(encoding="utf-8"))
@@ -274,10 +274,10 @@ def test_validate_reports_structural_problems():
 
     tools = [
         ToolDef(name="BAD-NAME", domain="bughunt", schema={"parameters": {}}),
-        ToolDef(name="BAD-NAME", domain="research", schema={"parameters": {}}),
-        ToolDef(name="ohne_schema", domain="research", schema={}),
+        ToolDef(name="BAD-NAME", domain="bughunt", schema={"parameters": {}}),
+        ToolDef(name="ohne_schema", domain="bughunt", schema={}),
         ToolDef(name="json_ohne_modul", domain="bughunt", schema={"parameters": {}}),
-        ToolDef(name="kaputte_params", domain="research", schema={"parameters": "nein"}),
+        ToolDef(name="kaputte_params", domain="bughunt", schema={"parameters": "nein"}),
     ]
     problems = validate(tools)
 
@@ -297,8 +297,8 @@ def test_collect_survives_broken_domain(monkeypatch, tmp_path):
     broken.write_text("{kein json", encoding="utf-8")
     monkeypatch.setitem(tr.DOMAIN_SCHEMA_FILES, "bughunt", broken)
     tools = tr.collect()
-    # bughunt faellt aus, research bleibt
-    assert {t.domain for t in tools} == {"research"}
+    # einzige Domain faellt aus -> leere Liste statt Absturz
+    assert tools == []
 
 
 def test_json_domain_missing_file_is_skipped(tmp_path, monkeypatch):

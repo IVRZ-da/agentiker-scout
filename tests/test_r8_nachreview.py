@@ -13,7 +13,6 @@ from pathlib import Path
 from scout import namespaces
 from scout.bughunt import bughunt_hooks
 from scout.bughunt.bughunt_fix import _absolute_target, _outside_project
-from scout.research.orchestrator import Page, _min_overlap, _terms, extract_findings
 from scout.shared import tool_registry
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -29,44 +28,6 @@ def _spec(domain, resolve=None):
 
 def _call(spec, args=None, **kwargs):
     return json.loads(spec["handler"](args, **kwargs))
-
-
-# --------------------------------------------------------------- R8-15
-NOISE = "Der Speicherverbrauch einer Anwendung laesst sich mit Profilern messen. " * 6
-REAL = """Hierarchical navigable small world (HNSW) is a graph-based index structure used for approximate nearest neighbour search.
-The HNSW index memory usage grows linearly with the number of vectors and the chosen M parameter.
-IVF indexes partition the vector space into clusters, which reduces memory consumption compared with HNSW but lowers recall.
-A comparison of HNSW and IVF shows that HNSW offers better recall at the same query latency.
-Memory profiling of the index shows that the graph layer dominates the memory footprint in HNSW deployments.
-"""
-
-
-def test_r8_15_long_query_keeps_real_findings():
-    """Eine normale Frage (8+ Woerter) darf eine relevante Seite nicht leeren."""
-    query = "Vergleich HNSW Index gegen IVF Speicherverbrauch 2026"
-    findings = extract_findings(Page(url="u", title="t", content=REAL), query)
-    assert len(findings) >= 3, [f.text[:60] for f in findings]
-
-
-def test_r8_15_single_keyword_is_no_finding():
-    """Die Rauschseite (ein zufaelliges Stichwort) bleibt ohne Fundstelle."""
-    query = "Vergleich HNSW Index gegen IVF Speicherverbrauch 2026"
-    assert extract_findings(Page(url="u", title="t", content=NOISE), query) == []
-
-
-def test_r8_15_threshold_is_absolute_not_ratio():
-    """Die Schwelle haengt nicht mehr an der Laenge der Frage."""
-    short = _min_overlap(_terms("hnsw ivf"))
-    long = _min_overlap(_terms("Vergleich HNSW Index gegen IVF Speicherverbrauch 2026 Latenz Recall"))
-    assert short == 2 and long == 2
-    single = _min_overlap(_terms("hnsw"))
-    assert single == 1
-
-
-def test_r8_15_filler_words_do_not_inflate_the_query():
-    terms = _terms("Wie verhaelt sich der Speicherverbrauch von HNSW gegenueber IVF fuer mehr Nutzer")
-    assert "speicherverbrauch" in terms
-    assert not ({"wie", "sich", "mehr", "fuer"} & terms), terms
 
 
 # --------------------------------------------------------------- R8-10

@@ -80,16 +80,12 @@ class TestTTLCache:
 
 class TestClearAll:
     def test_clears_all_global_caches(self):
-        from scout.shared.cache import analysis_cache, intent_cache, pattern_cache, research_cache
+        from scout.shared.cache import intent_cache, pattern_cache
         intent_cache.set("x", "1")
         pattern_cache.set("y", [{"a": 1}])
-        analysis_cache.set("z", "data")
-        research_cache.set("w", "info")
         clear_all()
         assert intent_cache.get("x") is None
         assert pattern_cache.get("y") is None
-        assert analysis_cache.get("z") is None
-        assert research_cache.get("w") is None
 
 
 # ======================================================================
@@ -242,17 +238,3 @@ class TestPatterns:
                 save_pattern({"name": "generic pat"})
                 results = get_patterns_for_analysis()
                 assert len(results) == 1
-
-
-class TestPatternsResearch:
-    def test_research_patterns_dict_not_empty(self):
-        from scout.shared.patterns_research import RESEARCH_PATTERNS
-        assert len(RESEARCH_PATTERNS) > 0
-        assert "eu-cbd-regulation" in RESEARCH_PATTERNS
-
-    def test_research_pattern_has_required_keys(self):
-        from scout.shared.patterns_research import RESEARCH_PATTERNS
-        for pid, pat in RESEARCH_PATTERNS.items():
-            assert "name" in pat
-            assert "category" in pat
-            assert "description" in pat

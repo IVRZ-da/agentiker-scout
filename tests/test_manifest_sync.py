@@ -68,6 +68,6 @@ def test_generator_is_idempotent():
 
 def test_declared_tool_count_is_plausible(manifest):
     """Sicherung gegen versehentlich geleerte Manifest-Listen."""
-    # Fusions-Stand: 3 Dispatcher (analysis, bughunt, research)
-    assert len(manifest.get("provides_tools") or []) == 2
+    # Fusions-Stand: 1 Dispatcher (bughunt); analysis -> code_intel, research -> Firecrawl
+    assert manifest.get("provides_tools") == ["bughunt"]
     assert len(manifest.get("provides_hooks") or []) == 3

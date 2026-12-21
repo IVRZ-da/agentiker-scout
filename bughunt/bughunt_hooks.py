@@ -597,7 +597,7 @@ def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
     F3-Auto-Findings feuerten nie. Aus ``bughunt`` + ``op=scan`` wird
     ``bug_hunt_scan``.
 
-    R5-05: ``research`` wurde nicht aufgeloest, obwohl es genauso dispatcht.
+    R5-05: der ``bughunt``-Dispatcher wird auf seine Legacy-Namen aufgeloest.
     Seit der Konsolidierung loest ``code_review`` + ``op=security_scan`` auf den
     internen Namen ``analysis_security`` auf: die Auto-Findings haengen an
     diesem Token, die Security-Quelle ist aber code_intel (die analysis-Domain
@@ -608,7 +608,6 @@ def _dispatcher_tool_name(tool_name: str, args: Any) -> str:
         return "analysis_security"
     prefixes = {
         "bughunt": "bug_hunt_",
-        "research": "research_",
     }
     prefix = prefixes.get(tool_name)
     if prefix and op:

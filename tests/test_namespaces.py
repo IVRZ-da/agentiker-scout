@@ -61,7 +61,7 @@ def registered():
 
 # ─── 1. Vollstaendigkeit ─────────────────────────────────────────────
 
-def test_two_dispatchers_instead_of_31_tools(registered):
+def test_one_dispatcher_instead_of_14_tools(registered):
     assert sorted(registered.tools) == sorted(namespaces.GROUPS)
 
 
@@ -72,7 +72,7 @@ def test_every_real_op_is_reachable(registered):
         offered.update(entry["schema"]["parameters"]["properties"]["op"]["enum"])
     missing = [namespaces.short_name(n) for n in real if namespaces.short_name(n) not in offered]
     assert not missing, f"Ops ohne Dispatcher-Eintrag: {missing}"
-    assert len(real) == 31
+    assert len(real) == 14
 
 
 def test_op_is_required_with_enum(registered):
@@ -84,9 +84,8 @@ def test_op_is_required_with_enum(registered):
 
 def test_parameter_union_keeps_core_parameters(registered):
     bughunt = registered.tools["bughunt"]["schema"]["parameters"]["properties"]
-    research = registered.tools["research"]["schema"]["parameters"]["properties"]
     assert {"op", "project"} <= set(bughunt)
-    assert {"op", "query"} <= set(research)
+    assert "research" not in registered.tools
 
 
 def test_every_dispatcher_has_description(registered):
@@ -206,7 +205,7 @@ def test_legacy_mode_registers_all_tools(monkeypatch):
     assert not namespaces.namespaces_enabled()
     ctx = StubCtx()
     scout.register(ctx)
-    assert len(ctx.tools) == 31, sorted(ctx.tools)[:5]
+    assert len(ctx.tools) == 14, sorted(ctx.tools)[:5]
     assert "bughunt" not in ctx.tools and "research" not in ctx.tools
 
 
@@ -220,7 +219,7 @@ def test_namespaces_enabled_default_and_switches(monkeypatch):
 
 def test_catalog_replay_covers_all_domains():
     catalog = namespaces.build_catalog(collect())
-    assert {g: len(v) for g, v in catalog.items()} == {"bughunt": 14, "research": 17}
+    assert {g: len(v) for g, v in catalog.items()} == {"bughunt": 14}
 
 
 # ─── 4. Randfaelle der Schema-Union und der Registrierung ────────────
@@ -271,18 +270,17 @@ def test_build_tool_specs_skips_empty_domains():
 
 
 def test_register_namespaces_survives_broken_context():
-    """Ein werfender Context darf die anderen Dispatcher nicht blockieren."""
+    """Ein werfender Context darf register_namespaces nicht abbrechen."""
     class Broken(StubCtx):
         def register_tool(self, name, *a, **k):
-            if name == "bughunt":
-                raise RuntimeError("kaputt")
-            super().register_tool(name, *a, **k)
+            raise RuntimeError("kaputt")
 
     catalog = namespaces.build_catalog(collect())
     ctx = Broken()
     count = namespaces.register_namespaces(ctx, catalog, lambda t: lambda a, **k: None)
-    assert count == 2
-    assert sorted(ctx.tools) == ["research"]
+    # register_namespaces meldet die Anzahl der Specs, nicht der Erfolge
+    assert count == 1
+    assert ctx.tools == {}
 
 
 def test_legacy_coverage_detects_missing_op():

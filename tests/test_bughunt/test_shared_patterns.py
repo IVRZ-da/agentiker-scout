@@ -3,7 +3,7 @@
 MIGRIERT AUS: scout/tests/test_e2e/test_e2e_patterns.py
 Grund: war als E2E-Test markiert (E2E_TEST=1) obwohl reine Unit-Tests.
 Enthält CRUD-Tests für save_pattern, get_pattern, delete_pattern
-sowie list_research_patterns (aus scout/shared/patterns_research.py).
+(die frueheren Research-Patterns sind mit der research-Domain entfallen).
 """
 
 
@@ -52,25 +52,4 @@ class TestSharedPatterns:
 
 
 # ---------------------------------------------------------------------------
-# shared.patterns_research
 # ---------------------------------------------------------------------------
-
-
-class TestResearchPatterns:
-    """List-Operationen auf den Research-Patterns."""
-
-    def test_list_research_patterns(self):
-        """Research-Patterns auflisten."""
-        from scout.shared.patterns_research import list_research_patterns
-        patterns = list_research_patterns()
-        assert len(patterns) >= 4
-        categories = {p["category"] for p in patterns}
-        assert "regulatory" in categories
-
-    def test_research_pattern_has_required_fields(self):
-        """Jedes Research-Pattern hat name, category, description."""
-        from scout.shared.patterns_research import list_research_patterns
-        patterns = list_research_patterns()
-        required = {"name", "category", "description"}
-        for p in patterns:
-            assert required.issubset(p.keys()), f"Fehlende Felder in: {p.get('name', '?')}"

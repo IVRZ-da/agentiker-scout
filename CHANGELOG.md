@@ -1,5 +1,26 @@
 # Scout Plugin — CHANGELOG
 
+## [0.6.71] — 2026-12-21
+
+Konsolidierung: die research-Domain ist entfernt. Recherche laeuft ueber Firecrawl MCP
++ fts5_memory; der Altbestand (25 results, 12 plans) wurde nach fts5_memory migriert
+(scope `research`, origin `scout-research/<id>`).
+
+- Entfernt: `research/` (17 Ops: planner, fetcher, orchestrator, hooks, tools),
+  `shared/patterns_research.py`, research-Hooks in `_register_hooks`, `fmt_research_status`,
+  research-Caches, research-Pfade in `shared/paths.py`, research-Tests (`tests/test_research/`
+  und 14 Einzeldateien).
+- `namespaces.GROUPS`/`DOMAIN_PREFIXES`, `shared/tool_registry.DOMAINS`, `shared/usage`,
+  `shared/memory.DOMAINS` → nur noch `bughunt` (14 Tools, 1 Dispatcher).
+- `shared/memory.py`: `_get_research_session`/`persist_research` entfernt;
+  `_bughunt_summary` traegt jetzt das Feld `project` (Suche nach Projektnamen).
+- `shared/intent.py`: research-Hint verweist auf Firecrawl MCP + fts5_memory (scope research).
+- `shared/tool_alias.py`: unveraendert (code_framework/code_ui_gap bleiben).
+- `shared/cache.py`: analysis/research-Caches entfernt.
+- `scout_tool_registry.json` (14 Tools), README, SKILL.md, plugin.yaml (provides_tools nur
+  bughunt), Pre-Commit-MODULE_TEST_MAP, Lint/README-Skripte, Evals-Golden-Tasks (5 lokale
+  bughunt-Tasks) nachgezogen; 2365 Tests gruen.
+
 ## [0.6.70] — 2026-12-21
 
 Konsolidierung: die analysis-Domain ist entfernt — Code-Analyse lebt in

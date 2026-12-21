@@ -385,31 +385,6 @@ def test_session_lock_ignores_orphaned_inode(store, monkeypatch):
 # ── R19-D1/D2 ────────────────────────────────────────────────────────
 
 
-def test_research_caps_sources(monkeypatch):
-    """max_sources ist ein Deckel; der Rest wird gezaehlt (R19-D3)."""
-    from scout.research import orchestrator as O
-    from scout.research.fetcher import Fetcher, Page, SearchHit
-
-    counter = [0]
-
-    def search(_query, limit=5):
-        hits = []
-        for _ in range(limit):
-            counter[0] += 1
-            hits.append(SearchHit(url=f"https://e{counter[0]}.test/p"))
-        return hits
-
-    fetcher = Fetcher(search_fn=search,
-                      scrape_fn=lambda url: Page(
-                          url=url, title="T",
-                          content="Eine konkrete Aussage zur Frage. " * 8,
-                          status=200))
-    outcome = O.run_research("Testfrage", depth=4, max_sources=1, fetcher=fetcher)
-    assert len(outcome.sources) == 1
-    assert outcome.sources_truncated >= 1
-    assert outcome.as_dict()["sources_truncated"] == outcome.sources_truncated
-
-
 # ── R19-D4 ───────────────────────────────────────────────────────────
 
 

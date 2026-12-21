@@ -1,8 +1,8 @@
-"""scout plugin — bug-hunt and web-research (Konsolidierung 2026-12-21).
+"""scout plugin — bug-hunt (Konsolidierung 2026-12-21).
 
-Fusion von bughunt und deep-research mit Shared Pattern Pipeline; die fruehere
-analysis-Domain lebt in agentiker-code-intel (code_meta op=framework,
-code_review op=ui_gap). Tool-Namensräume: bug_hunt_*, research_*.
+Die frueheren Domains analysis (jetzt agentiker-code-intel: code_meta op=framework,
+code_review op=ui_gap) und research (jetzt Firecrawl-MCP + fts5_memory scope
+research) sind abgegeben. Tool-Namensraum: bug_hunt_*.
 """
 
 from __future__ import annotations
@@ -56,10 +56,10 @@ def _register_tools(ctx: PluginContext) -> None:
     """Registriert die Tools aus der einen Wahrheit (``shared.tool_registry``).
 
     Zwei Modi:
-    * **Namespace (Default):** 2 Dispatcher (``bughunt``/``research``)
+    * **Namespace (Default):** 1 Dispatcher (``bughunt``)
       mit ``op``-Enum, gebaut per Replay der echten Registrierung
-      (``namespaces.py``). Sie werden eager gesetzt.
-    * **Legacy (``SCOUT_NAMESPACES=0``):** 1:1-Registrierung aller 31 Tools,
+      (``namespaces.py``). Er wird eager gesetzt.
+    * **Legacy (``SCOUT_NAMESPACES=0``):** 1:1-Registrierung aller 14 Tools,
       vollstaendig deferred.
 
     In beiden Modi werden Handler, Schemas und Beschreibungen vorab aufgeloest —
@@ -226,7 +226,7 @@ def _register_hooks(ctx: PluginContext) -> None:
             if probe is None:
                 logger.warning(
                     "Scout-Persistenz inaktiv: fts5-memory nicht erreichbar "
-                    "(Backend=%s) — analysis/bughunt/research schreiben nichts ins Memory.",
+                    "(Backend=%s) — bughunt schreibt nichts ins Memory.",
                     memory_mod.backend(),
                 )
     except Exception as e:  # noqa: BLE001 — ein Defekt darf den Rest nicht kippen
@@ -249,15 +249,6 @@ def _register_hooks(ctx: PluginContext) -> None:
     except Exception as e:  # noqa: BLE001
         logger.debug("bughunt-Hooks nicht registriert: %s", e)
 
-    try:
-        from scout.research import research_hooks
-        ctx.register_hook("post_tool_call", research_hooks.on_post_tool_call)
-        # Partial-Save + Tracker-Reset nur am Session-Ende. Vorher stand das auf
-        # on_session_end (= Turn-Ende): jede offene Recherche wurde nach dem
-        # ersten Turn als "partial" gesichert, der Plan geloescht.
-        ctx.register_hook("on_session_finalize", research_hooks.on_session_end)
-    except Exception as e:  # noqa: BLE001
-        logger.debug("research-Hooks nicht registriert: %s", e)
 
 
 # ─── System-Prompt-Sektion ───────────────────────────────────────────
@@ -338,7 +329,7 @@ def register(ctx: PluginContext) -> None:
     pip-Aufruf zur Laufzeit mehr.
     """
     # Plugin-Dispatch an die echte Hermes-Tool-Registry binden
-    # (analysis/research/bughunt rufen fts5_memory_search, code_search_by_error, ...).
+    # (bughunt ruft fts5_memory_search, code_search_by_error, ...).
     from scout.shared import registry as _registry_mod
 
     binder = getattr(_registry_mod.registry, "bind_context", None)

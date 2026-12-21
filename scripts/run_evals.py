@@ -116,7 +116,7 @@ def build_handler_map() -> tuple[HandlerMap, list[str]]:
     handlers: HandlerMap = {}
     problems: list[str] = []
 
-    # bughunt + research: scout_tool_registry.json
+    # bughunt: scout_tool_registry.json
     registry_file = PLUGIN_DIR / "scout_tool_registry.json"
     try:
         registry = json.loads(registry_file.read_text(encoding="utf-8"))

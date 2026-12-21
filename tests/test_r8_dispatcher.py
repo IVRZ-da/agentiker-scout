@@ -222,29 +222,7 @@ def real_fmt():
 
 
 class TestToolStatusVersusRecordStatus:
-    def test_r8_a04_failed_record_is_an_error_but_keeps_its_data_status(self, real_fmt):
-        payload = json.loads(real_fmt.fmt_research_status({"status": "failed", "research_id": "r1"}))
-        # Rueckwaertskompatibilitaet: Leser des Datenstatus sehen weiter `failed`.
-        assert payload["status"] == "failed"
-        assert payload["record_status"] == "failed"
-        assert payload["ok"] is False
-        assert bughunt_hooks._is_error_result(json.dumps(payload)) is True
 
-    def test_r8_a04_completed_record_is_a_success(self, real_fmt):
-        payload = json.loads(real_fmt.fmt_research_status({"status": "completed"}))
-        assert payload["status"] == "completed"
-        assert payload["ok"] is True
-        assert bughunt_hooks._is_error_result(json.dumps(payload)) is False
-
-    def test_r8_a04_not_found_is_an_error(self, real_fmt):
-        payload = json.loads(real_fmt.fmt_research_status({"status": "not_found"}))
-        assert payload["ok"] is False
-        assert bughunt_hooks._is_error_result(json.dumps(payload)) is True
-
-    def test_r8_a04_default_status_stays_a_success(self, real_fmt):
-        payload = json.loads(real_fmt.fmt_research_status({"research_id": "r1"}))
-        assert payload["status"] == "ok"
-        assert bughunt_hooks._is_error_result(json.dumps(payload)) is False
 
     def test_r8_a04_ok_field_wins_over_data_status(self):
         assert bughunt_hooks._is_error_result(

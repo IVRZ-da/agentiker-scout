@@ -1,9 +1,9 @@
-"""namespaces.py — 2 Dispatcher (bughunt, research) statt 33 Einzel-Tools (Analogie zu code_intel v0.6.25).
+"""namespaces.py — 1 Dispatcher (bughunt) statt 14 Einzel-Tools (Analogie zu code_intel v0.6.25).
 
-Warum: 42 Tool-Schemata sind nur dann billig, solange sie deferred sind. Jede Nutzung
+Warum: 14 Tool-Schemata sind nur dann billig, solange sie deferred sind. Jede Nutzung
 kostet dann aber einen Bridge-Turn (``tool_describe`` → ``tool_call``). Die Messung in
 ``references/tool-usage-baseline.md`` zeigt 1.714 echte Calls — der Bridge-Umweg ist der
-Kostentreiber, nicht die Anzahl der Tools. Drei Dispatcher mit ``op``-Enum sind billig und behalten die gesamte Funktionsflaeche.
+Kostentreiber, nicht die Anzahl der Tools. Der Dispatcher mit ``op``-Enum ist billig und behaelt die gesamte Funktionsflaeche.
 Sie sind **deferred**, solange Hermes die Bridge aktiv laesst (Standard). Einen Weg gibt
 es aber: ``tools.tool_search.enabled: off`` (config.yaml) schaltet die Deferral global ab
 — ``should_activate()`` liefert dann False, ``assemble_tool_defs()`` reicht alle Tools
@@ -19,7 +19,7 @@ Aufbau (bewusst kein zweites Mapping):
   verfuegbaren Ops).
 * ``SCOUT_NAMESPACES=0`` stellt die 1:1-Registrierung wieder her.
 
-Der Dispatcher-Name ist der Domain-Name (``bughunt``, ``research``), der
+Der Dispatcher-Name ist der Domain-Name (``bughunt``), der
 ``op`` ist entweder der volle Tool-Name (``bug_hunt_scan``) oder der Kurzname
 (``scan``) — beides wird akzeptiert.
 """
@@ -34,14 +34,13 @@ from typing import Any, Callable, Iterable
 logger = logging.getLogger("scout")
 
 NAMESPACES_ENV = "SCOUT_NAMESPACES"
-GROUPS: tuple[str, ...] = ("bughunt", "research")
+GROUPS: tuple[str, ...] = ("bughunt",)
 
 # Domain -> akzeptierte Tool-Praefixe. ``bughunt`` ist der Sonderfall: die Domain
 # heisst ohne Unterstrich, die Tools beginnen aber mit ``bug_hunt_``. Beide Formen
 # werden akzeptiert, damit Umbenennungen in der Registry nichts unerreichbar machen.
 DOMAIN_PREFIXES: dict[str, tuple[str, ...]] = {
     "bughunt": ("bug_hunt_", "bughunt_"),
-    "research": ("research_",),
 }
 
 # Deckel fuer die Kurzbeschreibung eines Ops im Dispatcher-Schema. Ohne Deckel kostet

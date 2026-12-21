@@ -73,9 +73,6 @@ def _install_fmt_mock() -> None:
     )
     fmt_mod.fmt_table = lambda *a, **kw: ""
     fmt_mod.fmt_code = lambda code, lang="", **kw: f"```{lang}\n{code}\n```"
-    fmt_mod.fmt_research_status = lambda d, title=None: json.dumps(
-        {"status": "ok", **(d or {})}, ensure_ascii=False
-    )
     # response_format-Helfer: ans echte Modul delegieren (Logik nicht doppeln)
     fmt_mod.condense = fm["condense"]
     fmt_mod.condense_json = fm["condense_json"]
@@ -116,13 +113,9 @@ _KEEP = frozenset({
     "scout.shared",
     "scout.shared.detectors",
     "scout.shared.registry",
-    "scout.analysis",
-    "scout.analysis.tools",
     "scout.bughunt",
     "scout.bughunt.core",
     "scout.bughunt.core.model",
-    "scout.research",
-    "scout.research.tools",
     "scout._fmt",
 })
 
@@ -157,37 +150,3 @@ def mock_fmt() -> dict[str, Any]:
 def mock_plugin_context() -> MockPluginContext:
     """Erzeugt einen MockPluginContext fuer register()-Tests."""
     return MockPluginContext()
-
-
-@pytest.fixture
-def real_registry():
-    """Erzeugt eine RealDispatchRegistry mit echten Scout-Tool-Handlern.
-
-    Registriert ausgewählte Handler aus analysis_tools.TOOL_HANDLERS.
-    sys.modules-Patching übernimmt test_integration.py selbst.
-    """
-    from scout.analysis.analysis_tools import TOOL_HANDLERS as ANALYSIS_HANDLERS
-    from tests.fakes import RealDispatchRegistry
-
-    reg = RealDispatchRegistry()
-    for tool_name in ("analysis_diff", "analysis_report", "analysis_inspect",
-                      "analysis_architecture", "analysis_deadcode",
-                      "analysis_performance", "analysis_security",
-                      "analysis_framework", "analysis_risk", "analysis_review"):
-        if tool_name in ANALYSIS_HANDLERS:
-            schema, handler = ANALYSIS_HANDLERS[tool_name]
-            reg.register(tool_name, handler, schema)
-
-    return reg
-
-
-@pytest.fixture(autouse=True)
-def research_retry_delay_zero(monkeypatch):
-    """R22-D1: Such-Retry wartet im Betrieb 2 s — im Test auf 0 setzen.
-
-    Tests, die das Nachfassen zaehlen, setzen den Wert selbst (0) und
-    pruefen die Aufrufzahl statt der Wartezeit.
-    """
-    from scout.research import orchestrator
-
-    monkeypatch.setattr(orchestrator, "SEARCH_RETRY_DELAY", 0.0)

@@ -1,8 +1,8 @@
 # 🔍 agentiker-scout — Hermes Plugin
 
-> Bug-hunt and web-research plugin with shared pattern pipeline.
-> 31 tools across 2 domains — vulnerability scanning and autonomous web research.
-> (Code analysis lives in agentiker-code-intel: ``code_meta op=framework``, ``code_review op=ui_gap``.)
+> Bug-hunt plugin with shared pattern pipeline.
+> 14 tools across 1 domain — vulnerability scanning via the `bughunt` namespace dispatcher (`op=...`).
+> (Research lives in Firecrawl MCP + fts5_memory scope `research`; code analysis lives in agentiker-code-intel: `code_meta op=framework`, `code_review op=ui_gap`.)
 
 ## 📋 Table of Contents
 
@@ -18,16 +18,15 @@
 
 ## ✨ Why?
 
-Hermes comes with basic search and read tools. When you need deeper insights — architecture analysis, vulnerability scanning, or multi-source web research — you'd normally juggle multiple tools and manual workflows.
+Hermes comes with basic search and read tools. When you need structured vulnerability scanning — patterns, sessions, triage, verify, reports — you'd normally juggle multiple tools and manual workflows.
 
-**Scout covers two capabilities in one plugin** (code analysis moved to ``agentiker-code-intel`` with the 2026-12-21 consolidation):
+**Scout covers one capability** (analysis moved to ``agentiker-code-intel`` and research to Firecrawl MCP + fts5_memory with the 2026-12-21 consolidation):
 
 | Domain | What it does |
 |--------|-------------|
 | **Bug-Hunt** | Automated pattern-based vulnerability scanning — find bugs, triage, verify fixes, track history |
-| **Research** | Autonomous web research — search → scrape → synthesize → save with full lifecycle management |
 
-The **shared pattern pipeline** lets custom patterns discovered during bug-hunt feed research and vice versa; code-scanning patterns live in code_intel (``code_review op=security_scan``).
+The **shared pattern pipeline** feeds custom patterns from bug-hunt sessions into future scans; code-scanning patterns live in code_intel (``code_review op=security_scan``).
 
 ---
 
@@ -52,11 +51,6 @@ bug_hunt_scan(session_id=session["session_id"], patterns=["security", "errors"])
 bug_hunt_report(session_id=session["session_id"], format="markdown")
 ```
 
-### Autonome Recherche
-```python
-research_auto(query="Neueste Medusa v2 Features 2026", depth=3)
-```
-
 ### Cross-Plugin: code-intel Findings scouten
 ```python
 code_review(op="security_scan", path="src/")   # code_intel
@@ -70,13 +64,13 @@ bug_hunt_pattern(action="list_categories")      # scout
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.70-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2928%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.71-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2366%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.70
+**Version:** 0.6.71
 
-**Tests:** 2928 tests
+**Tests:** 2366 tests
 
-**Tools (31):**
+**Tools (14):**
 
 
 ### Bug-Hunt — Vulnerability Scanning (14 Tools)
@@ -98,30 +92,28 @@ bug_hunt_pattern(action="list_categories")      # scout
 | `bug_hunt_pattern` | Read or manage the pattern catalogue: list patterns, show one in detail, list categories, or save a new custom pattern from a confirmed finding. |
 | `bug_hunt_stats` | Summarise a session: findings by severity, by status, by category and the top affected files. |
 
-
-### Research — Web Research & Synthesis (17 Tools)
-
-| Tool | Description |
-|------|-------------|
-| `research_auto` | Run a research end to end: search, page reads, finding extraction and save. |
-| `research_cleanup` | Remove stale research artefacts: orphaned plans (started but never saved) or all leftover files. |
-| `research_compare` | Compare two or three stored researches: status, counts, tags, shared and unique sources. |
-| `research_delete` | Delete a research with its plan and result files. |
-| `research_export` | Render one research result as markdown or plain text. |
-| `research_export_all` | Export every stored research into one document, newest first. |
-| `research_merge` | Merge several researches into one, de-duplicating findings and sources. |
-| `research_save` | Store the result of a research session: summary, findings and sources. |
-| `research_schedule` | Register a recurring research run with the Hermes cron scheduler. |
-| `research_search` | Full-text search across all stored research results (BM25 ranking, no external dependency). |
-| `research_start` | Open a research session and either plan it or run it end to end. |
-| `research_stats` | Aggregate numbers over the whole research store: sessions by status, total findings and sources, most used tags. |
-| `research_status` | Show the state of one research session, or list all sessions with their status. |
-| `research_synthesize` | Build a cross-cutting answer from several stored research results. |
-| `research_tag` | Manage the tags of a research: add, remove, set or clear. |
-| `research_update` | Modify, delete, tag, verify, merge or compare stored research results. |
-| `research_verify` | Check every source URL of a stored research and flag findings without a URL. |
-
 ### Recent Changelog
+
+## [0.6.71] — 2026-12-21
+
+Konsolidierung: die research-Domain ist entfernt. Recherche laeuft ueber Firecrawl MCP
++ fts5_memory; der Altbestand (25 results, 12 plans) wurde nach fts5_memory migriert
+(scope `research`, origin `scout-research/<id>`).
+
+- Entfernt: `research/` (17 Ops: planner, fetcher, orchestrator, hooks, tools),
+  `shared/patterns_research.py`, research-Hooks in `_register_hooks`, `fmt_research_status`,
+  research-Caches, research-Pfade in `shared/paths.py`, research-Tests (`tests/test_research/`
+  und 14 Einzeldateien).
+- `namespaces.GROUPS`/`DOMAIN_PREFIXES`, `shared/tool_registry.DOMAINS`, `shared/usage`,
+  `shared/memory.DOMAINS` → nur noch `bughunt` (14 Tools, 1 Dispatcher).
+- `shared/memory.py`: `_get_research_session`/`persist_research` entfernt;
+  `_bughunt_summary` traegt jetzt das Feld `project` (Suche nach Projektnamen).
+- `shared/intent.py`: research-Hint verweist auf Firecrawl MCP + fts5_memory (scope research).
+- `shared/tool_alias.py`: unveraendert (code_framework/code_ui_gap bleiben).
+- `shared/cache.py`: analysis/research-Caches entfernt.
+- `scout_tool_registry.json` (14 Tools), README, SKILL.md, plugin.yaml (provides_tools nur
+  bughunt), Pre-Commit-MODULE_TEST_MAP, Lint/README-Skripte, Evals-Golden-Tasks (5 lokale
+  bughunt-Tasks) nachgezogen; 2365 Tests gruen.
 
 ## [0.6.70] — 2026-12-21
 
@@ -142,19 +134,6 @@ Scout hat nur noch die zwei Dispatcher bughunt und research (31 Tools).
 - Tests (`tests/test_usage_log.py`): 6 neue Faelle (status error/ok, Alias-Werte,
   error_type ohne status, explizite Flags, `args`-Schluessel).
 
-## [0.6.68] — 2026-12-21
-
-### Konsolidierung A: Skill-Frontmatter und Dispatcher-Beispiele
-
-- `skills/SKILL.md`: Frontmatter nach Hermes-Spec erweitert (`license`,
-  `metadata.hermes.{tags,related_skills}` statt Top-Level-Tags), Version auf
-  0.6.68. Kopf-Hinweis: drei Namespace-Dispatcher (`analysis`, `bughunt`,
-  `research`) mit `op=`, alte Namen nur noch als `op`-Wert.
-- Alle Legacy-Aufrufbeispiele im Skill auf Dispatcher-Form umgeschrieben
-  (`bug_hunt_scan(...)` → `bughunt(op="scan", …)`, `analysis_inspect(depth=3)` →
-  `analysis(op="inspect", depth=3)`, `research_start(...)` →
-  `research(op="start", …)`, `code_security_scan` → `code_review(op="security_scan")`).
-
 <!-- END README_AUTO -->
 
 ---
@@ -163,25 +142,22 @@ Scout hat nur noch die zwei Dispatcher bughunt und research (31 Tools).
 
 | Limitation | Description |
 |------------|-------------|
-| **Analysis Depth** | Deep analysis of very large monorepos (>500 files) may require increased timeouts. |
 | **Bug-Hunt False Positives** | Automated pattern-based scanning may produce false positives; findings should be manually triaged before action. |
-| **Web Research Reliability** | Autonomous research depends on external website availability, site structure changes, and may produce incomplete results on JavaScript-heavy pages. |
-| **Tool Dependencies** | Some analysis and bug-hunt features require `ast-grep`, `tree-sitter`, and `ruff` to be installed alongside the plugin. |
+| **Tool Dependencies** | Some bug-hunt features require `ast-grep`, `tree-sitter`, and `ruff` to be installed alongside the plugin. |
 
 ---
 
 ## 🔄 Subagent-Integration
 
-Scout plugin tools can be called directly by subagents. When a subagent runs analysis, bug-hunt, or research tasks, it uses the Scout tool namespaces:
+Scout plugin tools can be called directly by subagents. When a subagent runs a bug-hunt task, it uses the Scout `bughunt` namespace dispatcher (`op=...`) or the legacy `bug_hunt_*` names (`SCOUT_NAMESPACES=0`):
 
-- `bug_hunt_*` — Vulnerability Scanning
-- `research_*` — Web Research & Synthesis
+- `bughunt(op="start"|"finding"|"scan"|"triage"|"verify"|"fix"|"report"|"export"|"history"|"pattern"|"stats"|"list"|"delete"|"close")`
 
 **Empfohlene Workflows:**
 
-1. **Bug-Hunt Sub-Agent:** Startet `bug_hunt_start` → `bug_hunt_scan` → `bug_hunt_report`
-2. **Research Sub-Agent:** Startet `research_start` → `research_search` → `research_synthesize`
-3. **Analysis Sub-Agent:** Runs `analysis_architecture` → `analysis_report` for architecture documentation
+1. **Bug-Hunt Sub-Agent:** `bughunt(op="start", project=…)` → `bughunt(op="scan", session_id=…)` → `bughunt(op="report", session_id=…)`
+2. **Research** läuft nicht mehr über Scout: Firecrawl MCP (`firecrawl_search`, `firecrawl_scrape`, `firecrawl_extract`) + fts5_memory (scope `research`)
+3. **Code-Analyse** läuft über agentiker-code-intel (`code_search`, `code_meta op=framework`, `code_review op=ui_gap`)
 
 > **Inspired** by [agentiker-code-intel](https://git.agentiker.de/johannes/agentiker-code-intel) — shared pattern pipeline concept
 
@@ -215,35 +191,24 @@ cd ~/.hermes/plugins/agentiker-scout
 ```
 ┌─────────────────────────────────────────────────────┐
 │                     Scout Plugin                     │
-├────────────┬──────────────────┬──────────────────────┤
-│  Analysis  │    Bug-Hunt      │      Research        │
-│  13 Tools  │    13 Tools      │     17 Tools         │
-│            │                  │                      │
-│ • Inspect  │ • Start/Finding  │ • Auto-Research      │
-│ • Arch     │ • Scan/Patterns  │ • Search/Save        │
-│ • Deadcode │ • Triage/Verify  │ • Synthesize/Merge   │
-│ • Security │ • Report/Export  │ • Schedule/Export    │
-│ • UI Gap   │ • Fix/History    │ • Compare/Verify     │
-│ • Risk     │                  │                      │
-└────────────┴──────────────────┴──────────────────────┘
-       │               │                  │
-       └───────────────┴──────────────────┘
-                       │
-           ┌───────────▼───────────┐
-           │  Shared Pattern       │
-           │  Pipeline             │
-           │  (patterns_core.py)   │
-           │  • 45+ Built-in       │
-           │  • Custom Patterns    │
-           │  • Framework-Aware    │
-           └───────────────────────┘
-                       │
-           ┌───────────▼───────────┐
-           │  Persistence          │
-           │  • fts5 memory        │
-           │  • JSON (Research)    │
-           │  • SQLite (Patterns)  │
-           └───────────────────────┘
+├──────────────────────────┬──────────────────────────┐
+│        Bug-Hunt          │   Shared Pattern Pipeline │
+│        14 Tools          │   (patterns_core.py)      │
+│                          │   • 67 Built-in Patterns  │
+│ • Start/Finding          │   • Custom Patterns       │
+│ • Scan/Patterns          │   • Framework-Aware       │
+│ • Triage/Verify          │                           │
+│ • Fix/Report/Export      │   Persistence             │
+│ • History/Stats/List     │   • fts5 memory           │
+│ • Close/Delete           │   • SQLite (Patterns)     │
+└──────────────────────────┴──────────────────────────┘
+```
+
+**Key design decisions:**
+- **Intent-Priority-Scoring** — `bug > research` — a bug-hunt intent wins over the research hint
+- **Shared Pattern Pipeline** — Patterns aus Bug-Hunt-Sessions fliessen in spaetere Scans
+- **Single pre_llm_call Hook** — ein Hook statt frueher drei Domain-Hooks
+- **Tool names** — `bughunt(op=…)` als Dispatcher (default), `bug_hunt_*` als Legacy (`SCOUT_NAMESPACES=0`)
 ```
 
 **Key design decisions:**

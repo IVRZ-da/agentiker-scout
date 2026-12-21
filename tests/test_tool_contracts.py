@@ -39,13 +39,11 @@ def test_linter_has_no_violations(lint_result: dict) -> None:
 
 
 def test_linter_sees_all_tools(lint_result: dict) -> None:
-    """51 Tools = 20 analysis + 14 bughunt + 17 research (Stand 0.6.33).
+    """14 Tools = bughunt (Stand 0.6.71).
 
-    Vorher 56: sechs 1:1-code_intel-Wrapper gestrichen, research von 17 auf 9
-    konsolidiert (delete/tag/verify/merge/compare -> research_update(action=...),
-    export_all -> research_export(all=true), auto/schedule -> P4).
+    analysis (20) -> agentiker-code-intel, research (17) -> Firecrawl + fts5_memory.
     """
-    assert lint_result["tools"] == 31, lint_result["tools"]
+    assert lint_result["tools"] == 14, lint_result["tools"]
 
 
 def test_descriptions_are_substantial() -> None:
@@ -69,7 +67,7 @@ def test_response_format_tools_declare_enum() -> None:
         checked += 1
         assert rf.get("enum") == ["concise", "detailed"], schema.get("name")
         assert rf.get("default") == "detailed", schema.get("name")
-    assert checked >= 8, f"nur {checked} Tools mit response_format"
+    assert checked >= 5, f"nur {checked} Tools mit response_format"
 
 
 def test_no_tool_exceeds_param_budget() -> None:

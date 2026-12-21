@@ -22,17 +22,16 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 class ScoutReadmeGenerator(ReadmeGenerator):
 
     def get_tools(self) -> list[dict]:
-        """Extract tools from scout_tool_registry.json (bughunt + research)."""
+        """Extract tools from scout_tool_registry.json (bughunt)."""
         tools = []
 
-        # Bughunt + Research from registry
+        # Bughunt from registry
         registry_file = self.plugin_dir / "scout_tool_registry.json"
         if registry_file.exists():
             with open(registry_file) as f:
                 registry = json.load(f)
             DOMAIN_LABELS = {
                 "bughunt": "Bug-Hunt — Vulnerability Scanning",
-                "research": "Research — Web Research & Synthesis",
             }
             for domain, entries in registry.items():
                 label = DOMAIN_LABELS.get(domain, domain)

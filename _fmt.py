@@ -106,39 +106,6 @@ def fmt_json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
 
-#: Datenstatus eines Recherche-Records, der einen Fehlschlag bedeutet
-#: (A-04/B-08). Alles andere ist ein Erfolg des Werkzeugaufrufs.
-_RECORD_ERROR_STATES = frozenset({"error", "failed", "failure", "not_found"})
-
-
-def fmt_research_status(data: dict, title: str | None = None) -> str:
-    """Format research status with optional title.
-
-    A-04/B-08: ``status`` ist der *Datenstatus* des Recherche-Records. Frueher
-    ueberschrieb die Nutzlast das ``status: "ok"`` der Huelle, und
-    ``_is_error_result`` las genau dieses Feld als Werkzeug-Verdikt: ein
-    gespeicherter Record mit ``status="failed"`` galt als Werkzeugfehler (und
-    wurde nicht getrackt), ein ``not_found`` galt als Erfolg.
-
-    ``status`` bleibt als Datenstatus erhalten (Leser-Kompatibilitaet);
-    zusaetzlich traegt die Antwort ``record_status`` und ein eigenes
-    ``ok``-Feld, an dem die Fehlerklassifikation haengt.
-    """
-    result: dict[str, Any] = {"status": "ok"}
-    if title:
-        result["title"] = title
-    if isinstance(data, dict):
-        result.update(data)
-    # R15-16: ein explizit gesetztes record_status gewinnt — vorher wurde es
-    # aus status neu abgeleitet und war damit nur ein Duplikat.
-    record_status = str(
-        result.get("record_status") or result.get("status") or ""
-    ).strip().lower()
-    result["record_status"] = record_status
-    result["ok"] = record_status not in _RECORD_ERROR_STATES
-    return json.dumps(result, ensure_ascii=False, default=str)
-
-
 # ---------------------------------------------------------------------------
 # response_format: concise | detailed
 # ---------------------------------------------------------------------------

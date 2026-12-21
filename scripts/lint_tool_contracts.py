@@ -43,12 +43,6 @@ ARG_FREE_OK = {
     "bug_hunt_stats",
     "bug_hunt_history",
     "bug_hunt_pattern",
-    "research_stats",
-    "research_status",
-    "research_search",
-    "research_cleanup",
-    "research_export_all",
-    "research_export",
 }
 
 # Tools, die eine Liste/einen Report liefern -> response_format lohnt (R7).
@@ -58,11 +52,6 @@ RESPONSE_FORMAT_TOOLS = {
     "bug_hunt_history",
     "bug_hunt_stats",
     "bug_hunt_pattern",
-    "research_search",
-    "research_status",
-    "research_stats",
-    "research_export",
-    "research_compare",
 }
 
 RETURN_HINTS = (

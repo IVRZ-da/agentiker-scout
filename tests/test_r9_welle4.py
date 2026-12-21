@@ -306,38 +306,13 @@ class TestKeywordNormalization:
 # ======================================================================
 
 
-class TestResearchDeleteSchedule:
-    def test_schedule_entry_is_removed(self):
-        from scout.research.tools import crud
-
-        crud._register_schedule("abc123", "cannabis markt", "7d")
-        assert "abc123" in (crud._read_json(crud._schedules_file()) or {})
-
-        crud._write_json(crud.PLANS_DIR / "abc123.json", {"id": "abc123"})
-        result = json.loads(crud.research_delete({"research_id": "abc123"}))
-        assert result["status"] == "ok"
-        assert result["deleted_schedule"] is True
-        assert "abc123" not in (crud._read_json(crud._schedules_file()) or {})
-
-
 # ======================================================================
 # R9-23: null-Argumente stuerzen nicht mehr
 # ======================================================================
 
 
 class TestNullArguments:
-    def test_research_delete_with_null_id(self):
-        from scout.research.tools import crud
 
-        result = json.loads(crud.research_delete({"research_id": None}))
-        assert result["status"] == "error"
-        assert "erforderlich" in result["error"]
-
-    def test_research_start_with_null_query(self):
-        from scout.research.tools import crud
-
-        result = json.loads(crud.research_start({"query": None}))
-        assert result["status"] == "error"
 
     def test_bughunt_list_with_null_session_id(self):
         from scout.bughunt.tools.session import bug_hunt_list

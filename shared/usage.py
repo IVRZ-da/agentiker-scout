@@ -24,8 +24,8 @@ LOG_ENV = "PLUGIN_USAGE_LOG"
 
 # Dispatcher-Namen (Namespace-Modus) und deren Legacy-Präfixe (SCOUT_NAMESPACES=0).
 # Achtung: die Legacy-Namen heißen ``bug_hunt_*`` (mit Unterstrich), nicht ``bughunt_*``.
-_DOMAINS = ("bughunt", "research")
-_LEGACY_PREFIXES = ("bug_hunt_", "research_")
+_DOMAINS = ("bughunt",)
+_LEGACY_PREFIXES = ("bug_hunt_",)
 
 
 def _default_log() -> Path:
@@ -49,7 +49,7 @@ def log_path() -> Path:
 
 
 def is_scout_tool(name: str) -> bool:
-    """True für die zwei Dispatcher und ihre 31 Legacy-Einzelnamen."""
+    """True für den bughunt-Dispatcher und seine 14 Legacy-Einzelnamen."""
     return name in _DOMAINS or name.startswith(_LEGACY_PREFIXES)
 
 

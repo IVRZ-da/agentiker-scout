@@ -2,8 +2,7 @@
 
 gate-allow-honcho: Dieses Modul dokumentiert, was es ersetzt.
 
-Beim Session-Ende werden zwei Zusammenfassungen geschrieben (bughunt,
-research).
+Beim Session-Ende wird die Bughunt-Zusammenfassung geschrieben.
 
 Warum der Weg ueber den direkten Import geht
 --------------------------------------------
@@ -39,7 +38,7 @@ DEFAULT_BACKEND = "fts5"
 VALID_BACKENDS = ("fts5", "off")
 
 #: Domains, die beim Session-Ende persistiert werden.
-DOMAINS = ("bughunt", "research")
+DOMAINS = ("bughunt",)
 
 _warned: set[str] = set()
 
@@ -327,6 +326,7 @@ def _bughunt_summary(obj: Any) -> Optional[dict]:
                   if isinstance(f, dict) and f.get("severity")]
     return {
         "session_id": str(data.get("session_id") or ""),
+        "project": str(data.get("project") or ""),
         "findings_count": len(findings),
         "severity": min(severities, key=lambda s: order.get(s, 9)) if severities else "unknown",
         # A4: ohne status/summary war der DB-Eintrag nicht vom Zwischenstand
@@ -361,26 +361,6 @@ def _get_bughunt_session_obj() -> Any:
     return None
 
 
-def _get_research_session() -> Optional[dict]:
-    try:
-        from scout.research.research_core import get_active_research
-        research = get_active_research()
-        if research:
-            # A2: research_core liefert "sources_count"; der fruehere Zugriff auf
-            # eine "sources"-Liste machte die Zahl immer 0.
-            sources_count = research.get("sources_count")
-            if sources_count is None:
-                sources_count = len(research.get("sources") or [])
-            return {
-                "research_id": research.get("id", research.get("research_id", "")),
-                "query": research.get("query", ""),
-                "sources_count": int(sources_count or 0),
-                "status": research.get("status", "unknown"),
-            }
-    except Exception:  # noqa: BLE001
-        logger.debug("scout.memory: keine aktive Research-Session")
-    return None
-
 
 def persist_bughunt(store: Any = None, session: Any = None) -> bool:
     """Bughunt-Session persistieren; die Session wird nur einmal geladen.
@@ -405,12 +385,6 @@ def persist_bughunt(store: Any = None, session: Any = None) -> bool:
     return written
 
 
-def persist_research(store: Any = None) -> bool:
-    session = _get_research_session()
-    if not session:
-        return False
-    return persist("research", {"type": "deep_research", **session}, store=store)
-
 
 def on_post_tool_call(**kwargs: Any) -> None:
     """Leichtgewichtiges Tracking: Tool-Name → Domain, nur als Debug-Log.
@@ -429,8 +403,6 @@ def on_post_tool_call(**kwargs: Any) -> None:
         return
     prefixes = {
         "bug_hunt_": "bughunt",
-        "research_": "research",
-        "firecrawl_": "research",
     }
     for prefix, domain in prefixes.items():
         if tool_name.startswith(prefix):
@@ -453,7 +425,6 @@ def on_session_end(**kwargs: Any) -> None:
     # A8: DOMAINS ist die einzige Quelle — die Aufrufe standen hier hart kodiert.
     _persisters = {
         "bughunt": persist_bughunt,
-        "research": persist_research,
     }
     written: dict[str, bool] = {}
     try:

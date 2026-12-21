@@ -146,11 +146,3 @@ def test_persist_closes_store_on_unserializable_payload(monkeypatch):
     monkeypatch.setattr(memory, "_open_store", lambda read_only=False: store)
     assert memory.persist("bughunt", {"bad": {1, 2}}) is False
     assert store.closed == 1
-
-
-def test_research_export_all_accepts_text():
-    from scout.research.tools.export import research_export_all
-
-    out = json.loads(research_export_all({"format": "text"}))
-    assert out.get("status") in (None, "ok") or "format" in out
-    assert "muss" not in json.dumps(out)

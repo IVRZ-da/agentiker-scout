@@ -1,10 +1,9 @@
 """R2 (0.6.33): eine Fehlerklassifikation fuer alle Hooks.
 
-Vorher gab es zwei Kopien mit auseinanderlaufenden Regeln:
-``bughunt_hooks._is_error_result`` (nur JSON-Strings, kannte ``ok`` und
-``record_status``) und ``research_hooks._is_error_result`` (auch dicts, kannte
-nur ``status``). Hier steht die Vereinigung als Tabelle, plus der Nachweis,
-dass beide Hooks dieselbe Funktion benutzen.
+Frueher gab es zwei Kopien mit auseinanderlaufenden Regeln (bughunt_hooks und
+research_hooks). Hier steht die Vereinigung als Tabelle, plus der Nachweis, dass
+der bughunt-Hook dieselbe Funktion benutzt. (Die research-Domain ist inzwischen
+entfernt, research_hooks gibt es nicht mehr.)
 """
 
 import json
@@ -12,7 +11,6 @@ import json
 import pytest
 
 from scout.bughunt import bughunt_hooks
-from scout.research import research_hooks
 from scout.shared import result as result_mod
 from scout.shared.result import is_error_result
 
@@ -93,33 +91,11 @@ def test_bughunt_hook_uses_shared_predicate():
     assert bughunt_hooks._is_error_result is result_mod.is_error_result
 
 
-def test_research_hook_uses_shared_predicate():
-    assert research_hooks.is_error_result is result_mod.is_error_result
-    # Die lokale Kopie ist entfallen, nicht nur umbenannt.
-    assert not hasattr(research_hooks, "_is_error_result")
-
-
 def test_only_one_definition_in_repo():
     """Keine Datei ausser shared/result.py definiert die Funktion neu."""
     import inspect
 
-    for module in (bughunt_hooks, research_hooks):
+    for module in (bughunt_hooks,):
         source = inspect.getsource(module)
         assert "def _is_error_result" not in source
         assert "def is_error_result" not in source
-
-
-def test_research_save_partial_payload_is_not_an_error():
-    """Ein echter partial-Save (ohne error-Feld) bleibt ein Erfolg."""
-    payload = {"research_id": "r1", "status": "partial", "sources_count": 3}
-    assert is_error_result(json.dumps(payload)) is False
-
-
-def test_fmt_research_status_roundtrip():
-    """fmt_research_status setzt ok/record_status konsistent zur Klassifikation."""
-    from scout import _fmt
-
-    assert is_error_result(_fmt.fmt_research_status({"status": "failed"})) is True
-    assert is_error_result(_fmt.fmt_research_status({"status": "not_found"})) is True
-    assert is_error_result(_fmt.fmt_research_status({"status": "completed"})) is False
-    assert is_error_result(_fmt.fmt_research_status({"research_id": "r1"})) is False

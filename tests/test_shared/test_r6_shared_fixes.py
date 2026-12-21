@@ -64,10 +64,10 @@ def test_records_op_from_host_args_key(tmp_path, monkeypatch):
     monkeypatch.setenv(usage.LOG_ENV, str(log))
 
     usage.on_post_tool_call(tool_name="bughunt", args={"op": "scan"})
-    usage.on_post_tool_call(tool_name="research", args='{"op": "save"}')
+    usage.on_post_tool_call(tool_name="bughunt", args='{"op": "list"}')
 
     rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-    assert [r["op"] for r in rows] == ["scan", "save"]
+    assert [r["op"] for r in rows] == ["scan", "list"]
 
 
 def test_legacy_count_in_docstring_matches_registry():
@@ -75,7 +75,7 @@ def test_legacy_count_in_docstring_matches_registry():
     data = json.loads(registry.read_text(encoding="utf-8"))
     total = sum(len(entries) for entries in data.values())
 
-    assert total == 31
+    assert total == 14
     assert str(total) in (usage.is_scout_tool.__doc__ or "")
 
 

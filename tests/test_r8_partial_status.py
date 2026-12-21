@@ -139,25 +139,29 @@ def test_fmt_partial_keeps_existing_keys_and_adds_reason():
     assert payload["gaps"] == ["a.py"]
 
 
-def test_memory_persist_outcome_uses_fmt_partial():
+def test_memory_persist_outcome_uses_fmt_partial(monkeypatch):
+    from scout.shared import memory as mem_mod
     from scout.shared.memory import persist_outcome
 
-    raw = persist_outcome({"bughunt": True, "research": False})
+    # Mit nur noch einer Domain (bughunt) ist ein Teilerfolg nicht erreichbar;
+    # die Form bleibt fuer eine spaetere zweite Domain getestet.
+    monkeypatch.setattr(mem_mod, "DOMAINS", ("bughunt", "other"))
+    raw = persist_outcome({"bughunt": True, "other": False})
     payload = json.loads(raw)
 
     assert payload["status"] == "partial"
     assert payload["ok"] is True
     assert payload["reason"] == payload["message"]
     assert payload["written"] == ["bughunt"]
-    assert payload["failed"] == ["research"]
+    assert payload["failed"] == ["other"]
     # exakt die gemeinsame Huelle, kein zweites Format
     expected = json.loads(_fmt.fmt_partial(
         payload["message"],
-        {"written": ["bughunt"], "failed": ["research"]}))
+        {"written": ["bughunt"], "failed": ["other"]}))
     assert payload == expected
 
     # Alle Domains geschrieben -> Erfolg, kein Teilerfolg.
-    assert json.loads(persist_outcome({d: True for d in ("bughunt", "research")}))[
+    assert json.loads(persist_outcome({d: True for d in mem_mod.DOMAINS}))[
         "status"] == "ok"
     # Nichts geschrieben (leerer Lauf) -> keine Meldung, kein Teilerfolg.
     assert persist_outcome({}) == ""

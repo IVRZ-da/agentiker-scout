@@ -1,7 +1,7 @@
 """Intent-Hints nennen nur Tool-Namen, die im aktiven Modus existieren.
 
 Die ``[SCOUT]``-Blöcke landen im Prompt (``pre_llm_call``). Vor der Fusion nannten sie
-42 Einzelnamen; mit ``SCOUT_NAMESPACES=0`` gilt das weiterhin. Beides muss stimmen —
+14 Einzelnamen; mit ``SCOUT_NAMESPACES=0`` gilt das weiterhin. Beides muss stimmen —
 ein Hint auf ein nicht existierendes Tool ist ein toter Verweis, den das Modell
 brav zu benutzen versucht.
 """
@@ -33,7 +33,9 @@ def test_namespace_mode_uses_op_style(monkeypatch):
     monkeypatch.delenv(namespaces.NAMESPACES_ENV, raising=False)
     contexts = intent._contexts_for_mode()
     assert 'bughunt(op="start"' in contexts["bug"]
-    assert 'research(op="start"' in contexts["research"]
+    # research hat keine Scout-Tools mehr: der Hint nennt Firecrawl MCP.
+    assert "firecrawl_search" in contexts["research"]
+    assert 'research(op=' not in contexts["research"]
     # code-Analyse ist code_intel — Scout liefert dafuer keinen Hint mehr.
     assert "code" not in contexts
     assert "framework" not in contexts
@@ -44,7 +46,8 @@ def test_legacy_mode_uses_flat_names(monkeypatch):
     monkeypatch.setenv(namespaces.NAMESPACES_ENV, "0")
     contexts = intent._contexts_for_mode()
     assert "bug_hunt_start(project)" in contexts["bug"]
-    assert "research_start(query, depth, pattern)" in contexts["research"]
+    assert "research_start(" not in contexts["research"]
+    assert "firecrawl_search" in contexts["research"]
     assert 'bughunt(op=' not in contexts["bug"]
 
 
@@ -66,7 +69,7 @@ def test_hint_ops_exist_in_the_dispatchers(monkeypatch):
     specs = namespaces.build_tool_specs(namespaces.build_catalog(collect()), lambda t: None)
     enum = {s["name"]: set(s["schema"]["parameters"]["properties"]["op"]["enum"]) for s in specs}
 
-    for key, domain in (("bug", "bughunt"), ("research", "research")):
+    for key, domain in (("bug", "bughunt"),):
         for spec_domain, op, _args, _desc in intent._INTENT_SPECS[key][1]:
             assert spec_domain in enum, spec_domain
             assert op in enum[spec_domain], f"{key}: op {op!r} fehlt in {spec_domain}"
@@ -102,7 +105,7 @@ def test_deferred_hints_carry_a_callable_payload(monkeypatch):
     monkeypatch.setattr(intent, "_tool_search_active", lambda: True)
     _reset_hint_cache()
     contexts = intent._contexts_for_mode()
-    for key, domain in (("bug", "bughunt"), ("research", "research")):
+    for key, domain in (("bug", "bughunt"),):
         payload = _bridge_payload(contexts[key])
         call = payload["calls"][0]
         assert call["name"] == domain

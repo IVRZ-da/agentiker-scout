@@ -41,9 +41,9 @@ def test_accepts_json_string_arguments(logfile):
 
 
 def test_counts_legacy_tool_names(logfile):
-    usage.on_post_tool_call(tool_name="research_save")
+    usage.on_post_tool_call(tool_name="bug_hunt_save")
     usage.on_post_tool_call(tool_name="bug_hunt_scan")
-    assert [r["tool"] for r in _rows(logfile)] == ["research_save", "bug_hunt_scan"]
+    assert [r["tool"] for r in _rows(logfile)] == ["bug_hunt_save", "bug_hunt_scan"]
 
 
 def test_ignores_foreign_tools(logfile):
@@ -96,5 +96,5 @@ def test_explicit_is_error_and_error_string(logfile):
 
 
 def test_args_key_is_read_like_the_host_sends_it(logfile):
-    usage.on_post_tool_call(tool_name="research", args={"op": "save"})
-    assert _rows(logfile)[0]["op"] == "save"
+    usage.on_post_tool_call(tool_name="bughunt", args={"op": "scan"})
+    assert _rows(logfile)[0]["op"] == "scan"

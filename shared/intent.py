@@ -1,8 +1,8 @@
-"""Shared intent detection — single pre_llm_call hook for all 3 domains.
+"""Shared intent detection — single pre_llm_call hook.
 
-Fasst die Keyword-Detection aus analysis (intent_helpers.py),
-bughunt (bughunt_hooks.py pre_llm_call) und deep-research (research_hooks.py pre_llm_call)
-zusammen. Vermeidet 3× Hook-Overhead + dedupliziert Keywords.
+Fasst die Keyword-Detection des frueheren bughunt- und research-Hooks zusammen.
+Vermeidet doppelten Hook-Overhead + dedupliziert Keywords. Research-Tools hat Scout
+nicht mehr (Firecrawl-MCP); der Hint nennt seit 0.6.71 Firecrawl.
 """
 
 from __future__ import annotations
@@ -66,8 +66,8 @@ for domain, keywords in INTENT_MAP.items():
 # ─── Intent Context Builder ─────────────────────────────────────────────
 #
 # Die Hints nennen konkrete Tool-Namen. Seit der Namespace-Fusion (v0.6.5) heissen die
-# Tools ``analysis``/``bughunt``/``research`` mit ``op``-Parameter; mit
-# ``SCOUT_NAMESPACES=0`` sind es wieder die 42 Einzelnamen. Die Hints werden deshalb
+# Tools ``bughunt`` mit ``op``-Parameter; mit
+# ``SCOUT_NAMESPACES=0`` sind es wieder die 14 Einzelnamen. Die Hints werden deshalb
 # aus ``(domain, op, args, beschreibung)`` gebaut statt als feste Strings — sonst
 # verweisen sie nach jedem Moduswechsel ins Leere (tote Namen im Prompt sind der
 # Normalfall, siehe plugin-tool-surface-economics).
@@ -76,7 +76,7 @@ for domain, keywords in INTENT_MAP.items():
 def _bridge_preamble(domain: str, op: str, extra: str = "") -> str:
     """Kopierbares Aufrufmuster für die deferred Dispatcher (v0.6.7).
 
-    Seit v0.6.6 sind ``analysis``/``bughunt``/``research`` deferred: sie stehen nicht im
+    Seit v0.6.6 ist der ``bughunt``-Dispatcher deferred: er steht nicht im
     Tool-Set, nur im Tool-Search-Katalog. Ein Hint, der nur ``bughunt(op="scan")`` nennt,
     verweist damit ins Leere — das Modell müsste erst ``tool_search`` raten. Deshalb steht
     der fertige ``tool_call``-Block im Hint: ein Turn statt drei.
@@ -112,27 +112,18 @@ _INTENT_SPECS: dict[str, tuple[str, list[tuple[str, str, str, str]]]] = {
         ("bughunt", "report", "format", "Report generieren"),
         ("bughunt", "pattern", "list|save", "Pattern-Bibliothek"),
     ]),
-    "research": ("Research-Intent", [
-        ("research", "start", "query, depth, pattern", "Recherche starten"),
-        ("research", "save", "id, summary, findings", "Ergebnisse speichern"),
-        ("research", "search", "query", "Lokale Recherchen durchsuchen"),
-        ("research", "synthesize", "query", "lokale Synthese"),
-        ("research", "update", "id, findings", "Recherche fortschreiben"),
-        ("research", "status", "id", "Fortschritt prüfen"),
-    ]),
 }
 
 _PREAMBLE_ARGS: dict[str, tuple[str, str, str]] = {
     "bug": ("bughunt", "start", '"project":"<projektpfad>"'),
-    "research": ("research", "start", '"query":"<thema>"'),
 }
 
 
 def _tool_search_active() -> bool:
     """True, wenn Hermes Plugin-Tools hinter die ``tool_call``-Bridge gelegt hat.
 
-    ``namespaces_enabled()`` beantwortet nur, wie die Tools *heissen* (drei Dispatcher
-    vs. 42 Einzelnamen) — nicht, ob sie direkt aufrufbar sind. Mit
+    ``namespaces_enabled()`` beantwortet nur, wie die Tools *heissen* (ein Dispatcher
+    vs. 14 Einzelnamen) — nicht, ob sie direkt aufrufbar sind. Mit
     ``tools.tool_search.enabled: off`` liegen alle Plugin-Tools eager im Tool-Set und
     ``tool_call`` existiert gar nicht; ein Hint mit ``tool_call(...)`` verweist dann ins
     Leere. Deshalb hier den echten Bridge-Status fragen statt zu raten.
@@ -180,6 +171,11 @@ def _build_contexts() -> dict[str, str]:
             "- firecrawl_search(query, limit) — Web-Suche\n"
             "- firecrawl_scrape(url) — Seite extrahieren\n"
             "- firecrawl_extract(urls, prompt) — Strukturierte Extraktion"
+        ),
+        "research": (
+            "[SCOUT] Research-Intent erkannt. Scout hat keine Recherche-Tools mehr — "
+            "nutze Firecrawl MCP (firecrawl_search, firecrawl_scrape, firecrawl_extract); "
+            "alte Ergebnisse liegen in fts5_memory (scope=research)."
         ),
         "debug": (
             "[SCOUT] Debug-/UI-Intent erkannt. Chrome DevTools MCP verfügbar:\n"

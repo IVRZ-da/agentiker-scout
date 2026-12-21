@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from typing import Any, Generic, Optional, TypeVar
+from typing import Generic, Optional, TypeVar
 
 T = TypeVar("T")
 
@@ -59,13 +59,9 @@ class TTLCache(Generic[T]):
 # Global cache instances (one per domain domain + shared)
 intent_cache: TTLCache[str | None] = TTLCache[str | None](ttl=60.0)
 pattern_cache: TTLCache[list[dict]] = TTLCache[list[dict]](ttl=120.0)
-analysis_cache: TTLCache[Any] = TTLCache[Any](ttl=60.0)
-research_cache: TTLCache[Any] = TTLCache[Any](ttl=300.0)
 
 
 def clear_all() -> None:
     """Clear all caches (for testing)."""
     intent_cache.clear()
     pattern_cache.clear()
-    analysis_cache.clear()
-    research_cache.clear()

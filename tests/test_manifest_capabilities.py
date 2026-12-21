@@ -82,6 +82,6 @@ def test_generator_check_passes():
     assert "OK" in result.stdout
 
 
-def test_manifest_lists_two_dispatchers(manifest):
-    """Nach der Konsolidierung: 2 Dispatcher (bughunt, research), nicht 31 Einzel-Tools."""
-    assert len(manifest.get("provides_tools") or []) == 2
+def test_manifest_lists_one_dispatcher(manifest):
+    """Nach der Konsolidierung: 1 Dispatcher (bughunt), nicht 14 Einzel-Tools."""
+    assert manifest.get("provides_tools") == ["bughunt"]
